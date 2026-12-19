@@ -18,7 +18,7 @@ from frappe import _
 from frappe.permissions import has_user_permission
 from frappe.utils import cint, flt, getdate
 
-from controlling import capabilities
+from controlling import capabilities, management_lines
 
 # reason: rank. The first one of a line carries its amount, so amounts by main reason add up.
 REASONS = (
@@ -31,7 +31,9 @@ REASONS = (
 	"CC_DEFAULT",
 	"REF_MISSING",
 	"REF_AMOUNT",
+	"RUN_CONSUMED",
 )
+INFORMATION = {"RUN_CONSUMED"}  # says where the amount went; not something to correct
 PL = "Profit and Loss"
 BATCH = 1000
 
@@ -48,12 +50,19 @@ REASON_OF_PROOF = {AMOUNT: "REF_AMOUNT", UNCERTAIN: "SPLIT_UNCERTAIN", NONE: "RE
 
 
 def read(filters):
-	"""{lines, currency, mapping_note, restricted} for the filters of the coverage report."""
+	"""{lines, currency, mapping_note, restricted, changed_runs} for the filters of the coverage report.
+
+	`amount` of a line is what the ledger holds, `open` what no applied Allocation Run has moved yet."""
 	filters = frappe._dict(filters)
 	check_filters(filters)
 	accounts = get_accounts(filters.company)
 	centers = get_cost_centers(filters.company)
-	mapping, mapping_note = capabilities.statement_mapping(filters.company)
+	mapping, mapping_note = (
+		capabilities.statement_mapping(filters.company) if cint(filters.get("mapping", 1)) else (None, None)
+	)
+	consumed = management_lines.consumed(
+		filters.company, filters.from_date, filters.to_date, lock=filters.get("lock")
+	)
 	lines, restricted = read_ledger(filters, accounts)
 	currency = frappe.get_cached_value("Company", filters.company, "default_currency")
 
@@ -63,7 +72,11 @@ def read(filters):
 		line.amount = flt(line.debit) - flt(line.credit)
 		line.report_type = account.report_type
 		line.required = account.required
-		line.reasons = []
+		moved = consumed.get(line.name)
+		line.consumed = flt(moved.amount) if moved else 0.0
+		line.open = line.amount - line.consumed
+		line.runs = moved.runs if moved else None
+		line.reasons = ["RUN_CONSUMED"] if moved else []
 		line.proof = line.source_rows = line.source_row = line.item = line.allocated_from = None
 		if line.cost_center:
 			if not center or center.is_group:
@@ -84,8 +97,19 @@ def read(filters):
 		if line.proof in REASON_OF_PROOF:
 			line.reasons.append(REASON_OF_PROOF[line.proof])
 		line.reasons.sort(key=REASONS.index)
+	# only now: the shares of a split voucher are proven together, including those on other cost centers
+	chosen = frappe.parse_json(filters.get("cost_center") or "[]")
+	if chosen:
+		tops = [centers[c] for c in chosen if c in centers]
+		inside = {c.name for c in centers.values() if any(t.lft <= c.lft and c.rgt <= t.rgt for t in tops)}
+		lines = [line for line in lines if line.cost_center in inside]
 	return frappe._dict(
-		lines=lines, currency=currency, mapped=bool(mapping), mapping_note=mapping_note, restricted=restricted
+		lines=lines,
+		currency=currency,
+		mapped=bool(mapping),
+		mapping_note=mapping_note,
+		restricted=restricted,
+		changed_runs=management_lines.changed_runs(filters.company, filters.from_date, filters.to_date),
 	)
 
 
@@ -124,7 +148,7 @@ def get_cost_centers(company):
 		for c in frappe.get_all(
 			"Cost Center",
 			filters={"company": company},
-			fields=["name", "is_group", "controlling_coverage_treatment"],
+			fields=["name", "is_group", "lft", "rgt", "controlling_coverage_treatment"],
 		)
 	}
 	for c in centers.values():
@@ -167,7 +191,6 @@ def read_ledger(filters, accounts):
 			query = query.where(gle[field] == filters[field])
 	standard = frappe._dict(
 		company=filters.company,
-		cost_center=frappe.parse_json(filters.get("cost_center") or "[]"),
 		finance_book=filters.get("finance_book"),
 		include_default_book_entries=cint(filters.get("include_default_book_entries", 1)),
 	)
@@ -175,11 +198,15 @@ def read_ledger(filters, accounts):
 		"GL Entry", query, getdate(filters.from_date), not cint(filters.get("include_closing")), standard
 	)
 	sql, params = query.walk()
+	everything = sql
 	match = build_match_conditions("GL Entry")
 	if match:
 		sql += " and " + match
 	sql += " order by `tabGL Entry`.`posting_date`, `tabGL Entry`.`name`"
-	return frappe.db.sql(sql, params, as_dict=True), bool(match)
+	lines = frappe.db.sql(sql, params, as_dict=True)
+	# a permission for a whole company, say, has conditions but hides nothing of it
+	hidden = match and frappe.db.sql(f"select count(*) from ({everything}) t", params)[0][0] != len(lines)
+	return lines, bool(hidden)
 
 
 def selected_accounts(filters, accounts):

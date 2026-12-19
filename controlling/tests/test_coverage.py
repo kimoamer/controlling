@@ -80,6 +80,35 @@ class TestCoverage(FrappeTestCase):
 				"Packing - TCFA": (400, cov.SPLIT, "Utilities - TCFA"),
 			},
 		)
+		# stock rows hold no amount: the shares prove each other, also when the filter asks for one of them
+		frappe.get_doc(
+			doctype="Item",
+			item_code="_Test Coverage Stock",
+			item_group="All Item Groups",
+			stock_uom="Nos",
+			is_stock_item=1,
+		).insert()
+		frappe.get_doc(
+			doctype="Stock Entry",
+			company=self.factory,
+			stock_entry_type="Material Receipt",
+			set_posting_time=1,
+			posting_date="2026-04-03",
+			items=[
+				{
+					"item_code": "_Test Coverage Stock",
+					"qty": 10,
+					"basic_rate": 100,
+					"t_warehouse": "Stores - TCFA",
+					"cost_center": "Utilities - TCFA",
+					"expense_account": "Stock Adjustment - TCFA",
+				}
+			],
+		).insert().submit()
+		data = self.read(
+			self.factory, from_date="2026-04-03", to_date="2026-04-30", cost_center=["Preparation - TCFA"]
+		)
+		self.assertEqual([(line.amount, line.proof) for line in data.lines], [(-600, cov.SPLIT)])
 		# before the rule starts the amount is still on its source
 		march = self.read(self.factory, account="Utility Expenses - TCFA")
 		self.assertEqual({line.proof for line in march.lines}, {cov.ROW})

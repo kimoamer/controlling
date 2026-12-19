@@ -1,0 +1,186 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "field:figure_name",
+ "creation": "2026-12-19 18:30:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "figure_name",
+  "unit",
+  "target_type",
+  "cb1",
+  "source",
+  "aggregation",
+  "sb1",
+  "document_type",
+  "table_field",
+  "date_field",
+  "cb2",
+  "target_field",
+  "quantity_field",
+  "factor",
+  "sb2",
+  "description"
+ ],
+ "fields": [
+  {
+   "fieldname": "figure_name",
+   "fieldtype": "Data",
+   "label": "Key Figure",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "unit",
+   "fieldtype": "Link",
+   "label": "Unit",
+   "options": "UOM",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "target_type",
+   "fieldtype": "Select",
+   "label": "Measured For",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "options": "Cost Center\nItem Group\nItem\nProject\nCustomer"
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Source",
+   "reqd": 1,
+   "in_list_view": 1,
+   "default": "Approved Readings",
+   "options": "Approved Readings\nDocuments",
+   "description": "Documents: read from submitted documents, so nobody types the figure again."
+  },
+  {
+   "fieldname": "aggregation",
+   "fieldtype": "Select",
+   "label": "Reading Method",
+   "reqd": 1,
+   "default": "Total of the Period",
+   "options": "Total of the Period\nIn Force at Period End\nNumber of Rows",
+   "description": "In Force at Period End: for levels such as area or headcount, entered once for a long period."
+  },
+  {
+   "fieldname": "sb1",
+   "fieldtype": "Section Break",
+   "label": "Documents",
+   "depends_on": "eval:doc.source=='Documents'"
+  },
+  {
+   "fieldname": "document_type",
+   "fieldtype": "Link",
+   "label": "Document",
+   "options": "DocType",
+   "mandatory_depends_on": "eval:doc.source=='Documents'"
+  },
+  {
+   "fieldname": "table_field",
+   "fieldtype": "Data",
+   "label": "Table in the Document",
+   "description": "Field name of the table. Blank: the fields are on the document itself."
+  },
+  {
+   "fieldname": "date_field",
+   "fieldtype": "Data",
+   "label": "Date Field",
+   "mandatory_depends_on": "eval:doc.source=='Documents'",
+   "description": "On the document itself."
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "target_field",
+   "fieldtype": "Data",
+   "label": "Beneficiary Field",
+   "mandatory_depends_on": "eval:doc.source=='Documents'"
+  },
+  {
+   "fieldname": "quantity_field",
+   "fieldtype": "Data",
+   "label": "Quantity Field",
+   "mandatory_depends_on": "eval:doc.source=='Documents' && doc.aggregation!='Number of Rows'"
+  },
+  {
+   "fieldname": "factor",
+   "fieldtype": "Float",
+   "label": "Multiply By",
+   "default": "1",
+   "precision": "9",
+   "description": "Converts the document's unit to the unit above, such as 0.016666667 for minutes to hours."
+  },
+  {
+   "fieldname": "sb2",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-19 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Statistical Key Figure",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1,
+   "delete": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1,
+   "delete": 1
+  },
+  {
+   "role": "Accounts User",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Auditor",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

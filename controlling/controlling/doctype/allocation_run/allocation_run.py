@@ -1,0 +1,90 @@
+import frappe
+from frappe import _
+from frappe.model.document import Document
+from frappe.utils import getdate
+
+from controlling import allocation, capabilities, management_lines, rules
+
+
+class AllocationRun(Document):
+	"""Draft: a preview, recalculated on every save. Submitted: applied. Cancelled: reversed."""
+
+	def validate(self):
+		cycle = self.check_cycle()
+		submitting = self._action == "submit"
+		if submitting:
+			# one approval at a time per company: two cycles may want the same ledger lines
+			frappe.db.get_value("Company", self.company, "name", for_update=True)
+		result = allocation.compute(cycle, self.from_date, self.to_date, lock=submitting)
+		if submitting:
+			self.check_approval(result)
+			self.status = "In Effect"
+			self.lines = result.lines
+			return
+		self.set("segments", result.segments)
+		self.set("shares", result.shares)
+		self.moved = result.moved
+		self.problems = "\n".join(result.problems)
+		self.status = "Blocked" if result.problems else "Preview"
+		self.fingerprint = result.fingerprint
+		self.versions = ", ".join(f"{app} {version}" for app, version in capabilities.versions().items())
+
+	def check_cycle(self):
+		cycle = frappe.get_doc("Allocation Cycle", self.cycle)
+		self.company = cycle.company
+		if cycle.docstatus != 1:
+			frappe.throw(_("{0} is not approved").format(cycle.name))
+		start, end = getdate(self.from_date), getdate(self.to_date)
+		if start > end:
+			frappe.throw(_("From Date must be on or before To Date"))
+		if start < getdate(cycle.valid_from) or (cycle.valid_to and end > getdate(cycle.valid_to)):
+			frappe.throw(
+				_("{0} is valid from {1} to {2}").format(
+					cycle.name, cycle.valid_from, cycle.valid_to or _("no end")
+				)
+			)
+		return cycle
+
+	def check_approval(self, result):
+		rules.check_approver(self)
+		if result.problems:
+			frappe.throw("<br>".join(result.problems), title=_("Not ready for approval"))
+		if result.fingerprint != self.fingerprint:
+			frappe.throw(
+				_(
+					"The ledger, the readings or another run changed since this preview. Refresh it and review the new figures."
+				),
+				title=_("The preview is out of date"),
+			)
+
+	def on_submit(self):
+		management_lines.insert(self, self.lines)
+
+	def on_cancel(self):
+		self.db_set("status", "Reversed")
+
+	def on_trash(self):
+		frappe.db.delete(management_lines.LINE, {"allocation_run": self.name})
+
+	@frappe.whitelist()
+	def refresh_preview(self):
+		self.check_permission("write")
+		self.save()
+
+
+@frappe.whitelist()
+def start(cycle, from_date, to_date):
+	"""The run of this cycle and period: its open draft, the applied one when nothing is left, or a new draft."""
+	frappe.has_permission("Allocation Run", "create", throw=True)
+	frappe.has_permission("Allocation Cycle", "read", doc=cycle, throw=True)
+	same = {"cycle": cycle, "from_date": from_date, "to_date": to_date}
+	draft = frappe.db.get_value("Allocation Run", {**same, "docstatus": 0})
+	if draft:
+		return draft
+	applied = frappe.db.get_value("Allocation Run", {**same, "docstatus": 1})
+	run = frappe.get_doc(doctype="Allocation Run", **same)
+	if applied:
+		doc = frappe.get_doc("Allocation Cycle", cycle)
+		if not allocation.compute(doc, from_date, to_date).moved:
+			return applied
+	return run.insert().name

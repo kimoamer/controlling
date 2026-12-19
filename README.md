@@ -2,9 +2,15 @@
 
 Cost center coverage, allocation and management accounting on top of the ERPNext ledger.
 
-Version 0.1.0 measures the ledger and changes nothing: open **Cost Center and Statement Coverage**, choose a
-company and a period, and it shows how much is on a real cost center, mapped to a statement line and proven by
-document rows, with every exception and its voucher.
+Nothing here posts to the ledger. Open the **Controlling** workspace:
+
+1. **Cost Center and Statement Coverage** shows how much is on a real cost center, mapped to a statement line
+   and proven by document rows, with every exception and its voucher.
+2. **Allocation Cycle** holds the policy: what to take, by which basis, to whom. Someone else approves it.
+3. **Allocation Run** previews a cycle for a period. Submitting puts it in effect, cancelling reverses it.
+4. **Cost After Allocation** shows each cost center before and after, down to products or customers.
+
+The same code serves any activity; `controlling/tests/demo.py` builds a university and a factory from settings.
 
 - [How the report, fields and documents fit together](docs/integration.md)
 - [Changelog](CHANGELOG.md)

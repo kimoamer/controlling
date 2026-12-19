@@ -1,0 +1,226 @@
+{
+ "actions": [],
+ "autoname": "ALR-.YYYY.-.#####",
+ "creation": "2026-12-19 18:30:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "cycle",
+  "company",
+  "currency",
+  "cb1",
+  "from_date",
+  "to_date",
+  "cb2",
+  "status",
+  "moved",
+  "sb0",
+  "problems",
+  "sb1",
+  "segments",
+  "sb2",
+  "shares",
+  "sb3",
+  "fingerprint",
+  "versions",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "cycle",
+   "fieldtype": "Link",
+   "label": "Allocation Cycle",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "options": "Allocation Cycle"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "options": "Company",
+   "fetch_from": "cycle.company"
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "read_only": 1,
+   "hidden": 1,
+   "options": "Currency",
+   "fetch_from": "company.default_currency"
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "from_date",
+   "fieldtype": "Date",
+   "label": "From Date",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "to_date",
+   "fieldtype": "Date",
+   "label": "To Date",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "no_copy": 1,
+   "default": "Preview",
+   "options": "Preview\nBlocked\nIn Effect\nReversed"
+  },
+  {
+   "fieldname": "moved",
+   "fieldtype": "Currency",
+   "label": "Moved Out of the Ledger's Centers",
+   "read_only": 1,
+   "options": "currency",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "sb0",
+   "fieldtype": "Section Break",
+   "depends_on": "problems"
+  },
+  {
+   "fieldname": "problems",
+   "fieldtype": "Small Text",
+   "label": "To Resolve Before Approval",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "sb1",
+   "fieldtype": "Section Break",
+   "label": "Segments"
+  },
+  {
+   "fieldname": "segments",
+   "fieldtype": "Table",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Allocation Run Segment"
+  },
+  {
+   "fieldname": "sb2",
+   "fieldtype": "Section Break",
+   "label": "Shares"
+  },
+  {
+   "fieldname": "shares",
+   "fieldtype": "Table",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Allocation Run Share"
+  },
+  {
+   "fieldname": "sb3",
+   "fieldtype": "Section Break",
+   "label": "Audit",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "fingerprint",
+   "fieldtype": "Data",
+   "label": "Fingerprint of the Figures",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "versions",
+   "fieldtype": "Data",
+   "label": "Versions",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Allocation Run",
+   "print_hide": 1
+  }
+ ],
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-12-19 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Allocation Run",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Accounts User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1,
+   "delete": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1,
+   "delete": 1
+  },
+  {
+   "role": "Auditor",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

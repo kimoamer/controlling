@@ -2,9 +2,10 @@
 
 import frappe
 from frappe import _
+from frappe.utils import getdate
 
 # Shape of the lines in coverage.read(). Raise it when a field is renamed, removed or changes meaning.
-CONTRACT_VERSION = 1
+CONTRACT_VERSION = 1  # 0.2.0 only added open, consumed and runs
 
 
 def versions():
@@ -26,3 +27,22 @@ def statement_mapping(company):
 	if not doc:
 		return None, _("{0} has no Financial Statement Mapping").format(company)
 	return mapping.Mapping(company, doc=doc), None
+
+
+def temporary_allocation_sources(company, from_date, to_date):
+	"""Cost centers Financial Budget already splits in its own report during the period: a run on them too
+	would show the same cost divided in two ways."""
+	if "financial_budget" not in frappe.get_installed_apps():
+		return set()
+	try:
+		from financial_budget.financial_budget.advanced_statements import mapping, temporary_allocation
+	except ImportError:
+		return set()
+	doc = mapping.get_mapping_doc(company)
+	if not temporary_allocation.enabled(doc) or not doc.allocate_actual:
+		return set()
+	if getdate(doc.allocation_from_date) > getdate(to_date) or getdate(doc.allocation_to_date) < getdate(
+		from_date
+	):
+		return set()
+	return {rule.source_cost_center for rule in doc.allocation_rules}

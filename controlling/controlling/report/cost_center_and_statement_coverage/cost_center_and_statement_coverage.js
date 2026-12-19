@@ -27,7 +27,7 @@ frappe.query_reports["Cost Center and Statement Coverage"] = {
 		{ fieldname: "voucher_no", label: __("Voucher No"), fieldtype: "Data" },
 		{ fieldname: "reason", label: __("Reason"), fieldtype: "Select",
 			options: ["", "CC_MISSING", "CC_INVALID", "CC_DEFAULT", "MAP_MISSING", "MAP_CONFLICT", "REF_MISSING",
-				"REF_AMOUNT", "SPLIT_UNCERTAIN", "FX_MISMATCH"] },
+				"REF_AMOUNT", "SPLIT_UNCERTAIN", "FX_MISMATCH", "RUN_CONSUMED"] },
 		{ fieldname: "only_exceptions", label: __("Only Exceptions"), fieldtype: "Check", default: 1,
 			depends_on: "eval:doc.view != 'Summary'" },
 		{ fieldname: "finance_book", label: __("Finance Book"), fieldtype: "Link", options: "Finance Book" },

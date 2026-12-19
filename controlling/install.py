@@ -1,7 +1,7 @@
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-# The settings the coverage report reads. Names are prefixed: no clash with another app's fields.
+# The settings of coverage and allocation. Names are prefixed: no clash with another app's fields.
 CUSTOM_FIELDS = {
 	"Account": [
 		{
@@ -21,6 +21,16 @@ CUSTOM_FIELDS = {
 			"options": "\nResponsible Center\nUnassigned",
 			"insert_after": "disabled",
 			"description": "Blank: the company's default cost center counts as unassigned, every other one as a responsible center.",
+		}
+	],
+	"Company": [
+		{
+			"fieldname": "controlling_separate_approver",
+			"label": "Separate Allocation Approver",
+			"fieldtype": "Check",
+			"default": "1",
+			"insert_after": "cost_center",
+			"description": "Whoever prepares an allocation cycle, a key figure reading or an allocation run cannot approve it.",
 		}
 	],
 }

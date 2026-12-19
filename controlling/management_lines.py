@@ -1,0 +1,120 @@
+"""What applied Allocation Runs moved. Only runs that are submitted and not reversed count."""
+
+import frappe
+from frappe.utils import flt
+
+LINE = "Management Accounting Line Item"
+
+
+def consumed(company, from_date, to_date, lock=False):
+	"""{GL Entry: amount, runs} already moved out of the ledger's lines of the period."""
+	rows = frappe.db.sql(
+		f"""select l.gl_entry, sum(-l.amount) amount, group_concat(distinct l.allocation_run) runs
+		from `tab{LINE}` l join `tabAllocation Run` r on r.name = l.allocation_run and r.docstatus = 1
+		where l.company = %s and l.posting_date between %s and %s and ifnull(l.gl_entry, '') != ''
+		group by l.gl_entry{" lock in share mode" if lock else ""}""",
+		(company, from_date, to_date),
+		as_dict=True,
+	)
+	return {r.gl_entry: r for r in rows}
+
+
+def changed_runs(company, from_date, to_date):
+	"""Applied runs of the period whose ledger lines were cancelled, replaced or changed afterwards.
+
+	ERPNext gives reposted entries new names, so what such a run moved can no longer be recognised."""
+	return frappe.db.sql_list(
+		f"""select distinct r.name from `tabAllocation Run` r
+		join `tab{LINE}` l on l.allocation_run = r.name and ifnull(l.gl_entry, '') != ''
+		left join `tabGL Entry` g on g.name = l.gl_entry
+		where r.docstatus = 1 and r.company = %s and r.from_date <= %s and r.to_date >= %s
+			and (g.name is null or g.is_cancelled = 1 or abs(g.debit - g.credit - l.source_amount) > 0.0001)
+		order by r.name""",
+		(company, to_date, from_date),
+	)
+
+
+def applied(company, from_date, to_date):
+	"""(lines of the runs wholly inside the period, names of the runs it cuts), as the user may read them."""
+	runs = frappe.get_all(
+		"Allocation Run",
+		filters={
+			"company": company,
+			"docstatus": 1,
+			"from_date": ("<=", to_date),
+			"to_date": (">=", from_date),
+		},
+		fields=["name", "from_date", "to_date"],
+	)
+	inside = [r.name for r in runs if str(r.from_date) >= str(from_date) and str(r.to_date) <= str(to_date)]
+	lines = frappe.get_list(
+		LINE,
+		filters={"allocation_run": ("in", inside or [""])},
+		fields=[
+			"allocation_run",
+			"account",
+			"cost_center",
+			"origin_cost_center",
+			"holder_type",
+			"holder",
+			"sequence",
+			"sum(amount) as amount",
+		],
+		group_by="allocation_run, account, cost_center, origin_cost_center, holder_type, holder, sequence",
+		limit_page_length=0,
+	)
+	return lines, sorted({r.name for r in runs} - set(inside))
+
+
+def insert(run, lines):
+	fields = [
+		"name",
+		"owner",
+		"creation",
+		"modified",
+		"modified_by",
+		"company",
+		"allocation_run",
+		"sequence",
+		"posting_date",
+		"account",
+		"cost_center",
+		"origin_cost_center",
+		"holder_type",
+		"holder",
+		"amount",
+		"gl_entry",
+		"source_amount",
+	]
+	user, now = frappe.session.user, frappe.utils.now()
+	frappe.db.bulk_insert(
+		LINE,
+		fields,
+		(
+			(
+				f"{run.name}-{i}",
+				user,
+				now,
+				now,
+				user,
+				run.company,
+				run.name,
+				*(
+					line.get(f)
+					for f in (
+						"sequence",
+						"posting_date",
+						"account",
+						"cost_center",
+						"origin_cost_center",
+						"holder_type",
+						"holder",
+						"amount",
+						"gl_entry",
+					)
+				),
+				flt(line.get("source_amount")),
+			)
+			for i, line in enumerate(lines, 1)
+		),
+	)

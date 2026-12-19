@@ -1,0 +1,107 @@
+# Copyright (c) 2026, kimoamer and contributors
+# For license information, please see license.txt
+
+"""The ledger by cost center, what applied allocation runs moved, and the result.
+
+Moves add up to zero, so the totals of the ledger and of the result are the same."""
+
+from collections import defaultdict
+
+import frappe
+from frappe import _
+
+from controlling import allocation, capabilities, coverage, management_lines
+from controlling.controlling.report.cost_center_and_statement_coverage.cost_center_and_statement_coverage import (
+	column,
+	money,
+)
+
+BY_ACCOUNT, BY_BENEFICIARY = "Cost Centers and Accounts", "Beneficiaries"
+
+
+def execute(filters=None):
+	filters = frappe._dict(filters or {})
+	data = coverage.read(
+		{
+			"company": filters.company,
+			"from_date": filters.from_date,
+			"to_date": filters.to_date,
+			"statement": filters.statement,
+			"mapping": 0,
+		}
+	)
+	accounts = coverage.get_accounts(filters.company)
+	lines, cut = management_lines.applied(filters.company, filters.from_date, filters.to_date)
+
+	def key(line):
+		if filters.view == BY_ACCOUNT:
+			return line.cost_center or "", line.account, "", ""
+		if filters.view == BY_BENEFICIARY:
+			detail = line.holder_type and line.holder_type != allocation.COST_CENTER
+			return line.cost_center or "", "", *((line.holder_type, line.holder) if detail else ("", ""))
+		return line.cost_center or "", "", "", ""
+
+	totals = defaultdict(lambda: {"ledger": 0.0, "given": 0.0, "received": 0.0})
+	for line in data.lines:
+		totals[key(line)]["ledger"] += line.amount
+	# net by segment: a segment that only details a center neither gives nor receives for it
+	moves = defaultdict(float)
+	for line in lines:
+		if not filters.statement or accounts[line.account].report_type == filters.statement:
+			moves[key(line), line.allocation_run, line.sequence] += line.amount
+	for (group, _run, _sequence), amount in moves.items():
+		totals[group]["received" if amount > 0 else "given"] += amount
+
+	rows = [
+		{
+			"cost_center": center,
+			"account": account,
+			"beneficiary_type": _(kind) if kind else None,
+			"beneficiary": name,
+			**amounts,
+			"result": sum(amounts.values()),
+			"currency": data.currency,
+		}
+		for (center, account, kind, name), amounts in sorted(totals.items())
+		# a beneficiary that passed everything on is already counted in those it passed it to
+		if any(abs(amount) > 0.00001 for amount in ([sum(amounts.values())] if name else amounts.values()))
+	]
+	return columns(filters.view), rows, message(data, cut)
+
+
+def columns(view):
+	out = [column("cost_center", _("Cost Center"), "Link", 240, "Cost Center")]
+	if view == BY_ACCOUNT:
+		out.append(column("account", _("Account"), "Link", 260, "Account"))
+	if view == BY_BENEFICIARY:
+		out += [
+			column("beneficiary_type", _("Beneficiary Type"), width=130),
+			column("beneficiary", _("Beneficiary"), width=200),
+		]
+	return [
+		*out,
+		money("ledger", _("Ledger")),
+		money("given", _("Allocated to Others")),
+		money("received", _("Received From Others")),
+		money("result", _("After Allocation")),
+		column("currency", _("Currency"), width=90),
+	]
+
+
+def message(data, cut):
+	notes = [_("Management view: nothing here is posted. Costs are positive, income is negative.")]
+	if cut:
+		notes.append(
+			_("Not included, their period is only partly inside this one: {0}.").format(", ".join(cut))
+		)
+	if data.changed_runs:
+		notes.append(
+			_(
+				"Ledger lines changed after these allocation runs were applied; reverse and repeat them: {0}."
+			).format(", ".join(data.changed_runs))
+		)
+	if data.restricted:
+		notes.append(_("Your user permissions limit this result; it is not the whole company."))
+	versions = ", ".join(f"{app} {version}" for app, version in capabilities.versions().items())
+	notes.append(_("Versions: {0}; data contract {1}.").format(versions, capabilities.CONTRACT_VERSION))
+	return "<br>".join(notes)

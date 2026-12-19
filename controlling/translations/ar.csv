@@ -55,3 +55,183 @@ Statement lines were not tested: {0}.,لم يُختبر ربط بنود القو
 Your user permissions limit this result; it is not the whole company.,صلاحياتك تحدّ هذه النتيجة وهي لا تمثل الشركة كاملة.
 Versions: {0}; data contract {1}.,الإصدارات: {0}. عقد البيانات {1}.
 Not permitted for company {0},غير مصرح لك بالشركة {0}
+Allocation Cycle,دورة توزيع
+Replaces,تحل محل
+The earlier revision. It ends the day before this one starts.,المراجعة السابقة. تنتهي في اليوم السابق لبداية هذه المراجعة.
+Revision,المراجعة
+Segments,المراحل
+"Run in the order of their number. A segment can use what earlier segments gave, never what later ones give.",تُنفذ بترتيب أرقامها. تستخدم المرحلة ما أعطته المراحل السابقة فقط.
+Each target belongs to the segment with the same number. A segment by key figure with no targets uses everyone who has a figure.,يتبع كل مستفيد المرحلة التي تحمل نفس الرقم. إذا كان التوزيع بمؤشر ولم تحدد مستفيدين، يُستخدم كل من له قراءة.
+Purpose and Basis,الغرض والأساس
+Allocation Run,تشغيل توزيع
+Reversed,معكوس
+Moved Out of the Ledger's Centers,المنقول من مراكز الأستاذ
+To Resolve Before Approval,مطلوب حله قبل الاعتماد
+Shares,الحصص
+Audit,المراجعة والتدقيق
+Fingerprint of the Figures,بصمة الأرقام
+Versions,الإصدارات
+Allocation Run Segment,مرحلة تشغيل التوزيع
+Segment,المرحلة
+To Resolve,مطلوب حله
+Ledger Amount,مبلغ الأستاذ
+From Earlier Segments,من مراحل سابقة
+Already Allocated by Runs,سبق توزيعه بتشغيل
+Known Beneficiary (Project),مستفيد معلوم (مشروع)
+Allocated in the Ledger,موزع في الأستاذ
+"In Doubt, Held",محجوز للمراجعة
+To Allocate,المتاح للتوزيع
+Left on the Source,المتبقي على المصدر
+Total Basis,إجمالي الأساس
+"Basis of Others, Not Used",قراءات غير مستخدمة لجهات أخرى
+Allocation Run Share,حصة تشغيل التوزيع
+Basis,الأساس
+Share %,نسبة الحصة
+Allocation Segment,مرحلة توزيع
+Take From,يأخذ من
+Earlier Segments,المراحل السابقة
+Ledger and Earlier Segments,الأستاذ والمراحل السابقة
+A group cost center takes all the centers under it.,المركز التجميعي يشمل كل المراكز التابعة له.
+Blank: every account. A group takes all the accounts under it.,فارغ: كل الحسابات. المجموعة تشمل كل الحسابات التابعة لها.
+Part of the Source %,الجزء الموزع من المصدر %
+Divide By,أساس القسمة
+Fixed Weight,وزن ثابت
+Equal Parts,أجزاء متساوية
+Key Figure,المؤشر
+Fixed Amount Only,مبالغ ثابتة فقط
+If a Figure Is Missing,عند غياب قراءة
+Count as Zero,احتسابها صفرًا
+Target Type,نوع المستفيد
+Leave Out Lines With a Project,استبعاد السطور المرتبطة بمشروع
+Their beneficiary is already known.,المستفيد منها معلوم بالفعل.
+Include Shares Already Allocated in the Ledger,تضمين الحصص الموزعة في الأستاذ
+Amounts that reached the source through ERPNext's Cost Center Allocation.,مبالغ وصلت إلى المصدر عن طريق توزيع مراكز التكلفة القياسي في ERPNext.
+Allocation Segment Target,مستفيد مرحلة التوزيع
+Percentage or Weight,النسبة أو الوزن
+Fixed Amount,مبلغ ثابت
+Taken before the rest is divided.,يُحجز قبل قسمة الباقي.
+Key Figure Reading,قراءة مؤشر
+Measured For,يُقاس لـ
+The record the figures were taken from.,السجل الذي أُخذت منه الأرقام.
+Key Figure Reading Value,قيمة قراءة المؤشر
+Beneficiary,المستفيد
+Management Accounting Line Item,سطر محاسبة إدارية
+Segment No.,رقم المرحلة
+Original Cost Center,مركز التكلفة الأصلي
+Held By Type,نوع الحامل
+Held By,الحامل
+Statistical Key Figure,مؤشر إحصائي
+"Documents: read from submitted documents, so nobody types the figure again.",المستندات: تُقرأ من المستندات المعتمدة دون إعادة إدخال.
+Approved Readings,قراءات معتمدة
+Reading Method,طريقة القراءة
+"In Force at Period End: for levels such as area or headcount, entered once for a long period.",السارية في نهاية الفترة: لقيم مثل المساحة أو عدد الموظفين، وتُدخل مرة واحدة لفترة طويلة.
+Total of the Period,مجموع الفترة
+In Force at Period End,السارية في نهاية الفترة
+Number of Rows,عدد السطور
+Table in the Document,الجدول داخل المستند
+Field name of the table. Blank: the fields are on the document itself.,اسم حقل الجدول. فارغ: الحقول موجودة على المستند نفسه.
+Date Field,حقل التاريخ
+On the document itself.,على المستند نفسه.
+Beneficiary Field,حقل المستفيد
+Quantity Field,حقل الكمية
+Multiply By,الضرب في
+"Converts the document's unit to the unit above, such as 0.016666667 for minutes to hours.",يحوّل وحدة المستند إلى الوحدة أعلاه، مثل 0.016666667 لتحويل الدقائق إلى ساعات.
+Controlling,المحاسبة الإدارية
+Key Figures,المؤشرات
+Cost After Allocation,التكلفة بعد التوزيع
+Cost Center Setup,إعداد مراكز التكلفة
+The fixed amounts are more than the source,المبالغ الثابتة أكبر من المصدر
+A target has a negative basis,يوجد مستفيد أساسه سالب
+The basis of all targets together is zero,مجموع أساس المستفيدين صفر
+"Your permissions do not cover the whole ledger of {0}, so it cannot be allocated.",صلاحياتك لا تشمل كل أستاذ {0}، لذلك لا يمكن توزيعه.
+The sources have no amount in this period,لا يوجد مبلغ على المصادر في هذه الفترة
+{0} is still split by the temporary allocation of Financial Budget,{0} ما زال موزعًا بالتوزيع المؤقت في Financial Budget
+{0} was applied on ledger lines that changed afterwards; reverse it first,{0} طُبق على سطور أستاذ تغيرت بعده. اعكسه أولًا
+Segment {0}: {1},المرحلة {0}: {1}
+Nothing is left to allocate. Applied runs of the period: {0},لا يوجد متبقٍ للتوزيع. التشغيلات المطبقة في الفترة: {0}
+Valid From must be on or before Valid To,بداية السريان يجب ألا تتجاوز نهايته
+Segment {0},المرحلة {0}
+Targets of segment {0}: there is no such segment,مستفيدون للمرحلة {0}: لا توجد مرحلة بهذا الرقم
+{0}: only a cost center holds ledger amounts,{0}: مبالغ الأستاذ تكون على مركز تكلفة فقط
+{0}: the first segment has no earlier ones to take from,{0}: لا توجد مراحل قبل المرحلة الأولى للأخذ منها
+{0}: {1} does not belong to {2},{0}: {1} لا يتبع {2}
+{0}: the part of the source is more than 0% and at most 100%,{0}: الجزء الموزع من المصدر أكبر من 0% وحتى 100%
+{0}: a target is listed twice,{0}: يوجد مستفيد مكرر
+{0}: add its targets,{0}: أضف المستفيدين
+{0}: every target needs a fixed amount,{0}: كل مستفيد يحتاج مبلغًا ثابتًا
+"{0}: every target needs a percentage or weight, or a fixed amount",{0}: كل مستفيد يحتاج نسبة أو وزنًا أو مبلغًا ثابتًا
+{0} is applied after {1}; reverse it first,{0} مطبق بعد {1}. اعكسه أولًا
+{0} is not an approved cycle of {1},{0} ليست دورة معتمدة في {1}
+"{0}: give every segment its own number, from 1",{0}: أعط كل مرحلة رقمًا مستقلًا يبدأ من 1
+{0}: {1} is not a {2},{0}: {1} ليس من نوع {2}
+{0}: {1} has a negative value,{0}: قيمة {1} سالبة
+{0}: {1} has both a fixed amount and a percentage or weight,{0}: {1} له مبلغ ثابت ونسبة أو وزن معًا
+Circular allocation,توزيع دائري
+{0}: {1} is measured for {2},{0}: {1} يُقاس لـ {2}
+"{0}: the percentages total {1}, not 100. To allocate a part only, set Part of the Source.",{0}: مجموع النسب {1} وليس 100. لتوزيع جزء فقط حدد الجزء الموزع من المصدر.
+Valid From must be after that of {0},بداية السريان يجب أن تكون بعد بداية {0}
+"{0}: {1} would return an amount to {2}, already allocated",{0}: {1} يعيد مبلغًا إلى {2} بعد توزيعه
+"The ledger, the readings or another run changed since this preview. Refresh it and review the new figures.",تغير الأستاذ أو القراءات أو تشغيل آخر بعد هذه المعاينة. حدّثها وراجع الأرقام الجديدة.
+Not ready for approval,غير جاهز للاعتماد
+The preview is out of date,المعاينة قديمة
+{0} is not approved,{0} غير معتمد
+{0} is valid from {1} to {2},{0} سارية من {1} إلى {2}
+no end,بلا نهاية
+{0} is read from documents; no reading is entered for it,{0} يُقرأ من المستندات ولا تُدخل له قراءة
+{0} already has an approved reading in this period: {1},{0} له قراءة معتمدة في هذه الفترة: {1}
+{0}: the key figure is measured for {1},{0}: المؤشر يُقاس لـ {1}
+{0}: {1} is listed twice,{0}: {1} مكرر
+{0}: the quantity is negative,{0}: الكمية سالبة
+In Force at Period End needs Approved Readings as the source,طريقة السارية في نهاية الفترة تحتاج قراءات معتمدة كمصدر
+Multiply By must be more than zero,معامل الضرب يجب أن يكون أكبر من صفر
+Number of Rows needs Documents as the source,عدد السطور يحتاج المستندات كمصدر
+{0} is not a document; choose its parent,{0} ليس مستندًا مستقلًا. اختر المستند الأصلي
+{0} is not a link to {1},{0} ليس رابطًا إلى {1}
+{0}: {1} has no such field {2},{0}: لا يوجد في {1} الحقل {2}
+"Management view: nothing here is posted. Costs are positive, income is negative.",عرض إداري بلا أي ترحيل. التكلفة موجبة والإيراد سالب.
+Allocated to Others,الموزع على الغير
+After Allocation,بعد التوزيع
+Beneficiary Type,نوع المستفيد
+Cost Centers and Accounts,مراكز التكلفة والحسابات
+Beneficiaries,المستفيدون
+"Not included, their period is only partly inside this one: {0}.",لم تدخل لأن فترتها داخلة جزئيًا فقط: {0}.
+Ledger lines changed after these allocation runs were applied; reverse and repeat them: {0}.,تغيرت سطور الأستاذ بعد تطبيق هذه التشغيلات. اعكسها وأعدها: {0}.
+Moved by an applied allocation run,منقول بتشغيل توزيع مطبق
+Moved by Allocation Runs,المنقول بتشغيلات التوزيع
+Open to Allocate,المتاح للتوزيع
+Allocation Runs,تشغيلات التوزيع
+No {0} for {1} in the whole period,لا توجد قراءة {0} لـ {1} تغطي الفترة كاملة
+No {0} in the period,لا توجد قراءة {0} في الفترة
+Reading {0} is partly outside the period,القراءة {0} خارج الفترة جزئيًا
+"Your permissions do not cover every {0} of the period, so {1} cannot be measured.",صلاحياتك لا تشمل كل مستندات {0} في الفترة، لذلك لا يمكن قياس {1}.
+"Blank: taken from the parent account. With no parent setting, Profit and Loss accounts require a cost center and Balance Sheet accounts do not.",فارغ: تؤخذ من الحساب الأب. بدون إعداد في الأب، حسابات الربح والخسارة تتطلب مركز تكلفة وحسابات المركز المالي لا تتطلبه.
+"Blank: the company's default cost center counts as unassigned, every other one as a responsible center.",فارغ: المركز الافتراضي للشركة يُعد غير منسوب، وأي مركز آخر يُعد مركزًا مسؤولًا.
+Separate Allocation Approver,معتمد مستقل للتوزيع
+"Whoever prepares an allocation cycle, a key figure reading or an allocation run cannot approve it.",من يُعد دورة توزيع أو قراءة مؤشر أو تشغيل توزيع لا يعتمده.
+Another approver is needed,يلزم معتمد آخر
+{0}: {1} {2} does not exist,{0}: {1} {2} غير موجود
+{0}: {1} is disabled,{0}: {1} معطل
+{0}: {1} is a group; choose the centers under it,{0}: {1} مركز تجميعي. اختر المراكز التابعة له
+"{0} prepared this document, so someone else must approve it. The company setting Separate Allocation Approver controls this.",{0} أعد هذا المستند، لذلك يعتمده شخص آخر. يتحكم في ذلك إعداد معتمد مستقل للتوزيع على الشركة.
+Run for a Period,تشغيل لفترة
+New Revision,مراجعة جديدة
+Reading the ledger,جاري قراءة الأستاذ
+Refresh Preview,تحديث المعاينة
+This run cannot be approved yet. See what to resolve below.,لا يمكن اعتماد هذا التشغيل بعد. راجع المطلوب حله بالأسفل.
+Preview only: no report uses these figures until the run is submitted.,معاينة فقط. لا يستخدم أي تقرير هذه الأرقام حتى يُعتمد التشغيل.
+Line Items,السطور
+none,لا يوجد
+Choose from: {0},اختر من: {0}
+"Company, From Date and To Date are required",الشركة وتاريخ البداية والنهاية مطلوبة
+Account {0} does not belong to {1},الحساب {0} لا يتبع {1}
+From Date must be on or before To Date,تاريخ البداية يجب ألا يتجاوز تاريخ النهاية
+In Effect,نافذ
+Policy Name,اسم السياسة
+Stop the Segment,إيقاف المرحلة
+Amount Allocated,المبلغ الموزع
+Share Amount,مبلغ الحصة
+Received From Others,المستلم من الغير
+Valid To,سارية حتى
+Statement,القائمة
+Cost Center Allocation,توزيع مركز التكلفة
+Applied runs of the period,التشغيلات النافذة في الفترة

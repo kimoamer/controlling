@@ -1,0 +1,148 @@
+{
+ "actions": [],
+ "creation": "2026-12-19 18:30:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "sequence",
+  "title",
+  "take_from",
+  "source_type",
+  "source",
+  "account",
+  "source_percent",
+  "cb1",
+  "method",
+  "key_figure",
+  "missing_reading",
+  "target_type",
+  "leave_out_projects",
+  "include_ledger_allocated"
+ ],
+ "fields": [
+  {
+   "fieldname": "sequence",
+   "fieldtype": "Int",
+   "label": "Segment No.",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Segment",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "take_from",
+   "fieldtype": "Select",
+   "label": "Take From",
+   "reqd": 1,
+   "default": "Ledger",
+   "options": "Ledger\nEarlier Segments\nLedger and Earlier Segments"
+  },
+  {
+   "fieldname": "source_type",
+   "fieldtype": "Select",
+   "label": "Source Type",
+   "reqd": 1,
+   "default": "Cost Center",
+   "options": "Cost Center\nItem Group\nItem\nProject\nCustomer"
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Dynamic Link",
+   "label": "Source",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2,
+   "options": "source_type",
+   "description": "A group cost center takes all the centers under it."
+  },
+  {
+   "fieldname": "account",
+   "fieldtype": "Link",
+   "label": "Account",
+   "in_list_view": 1,
+   "columns": 2,
+   "options": "Account",
+   "description": "Blank: every account. A group takes all the accounts under it."
+  },
+  {
+   "fieldname": "source_percent",
+   "fieldtype": "Percent",
+   "label": "Part of the Source %",
+   "default": "100"
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "method",
+   "fieldtype": "Select",
+   "label": "Divide By",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2,
+   "default": "Percentage",
+   "options": "Percentage\nFixed Weight\nEqual Parts\nKey Figure\nFixed Amount Only"
+  },
+  {
+   "fieldname": "key_figure",
+   "fieldtype": "Link",
+   "label": "Key Figure",
+   "options": "Statistical Key Figure",
+   "depends_on": "eval:doc.method=='Key Figure'",
+   "mandatory_depends_on": "eval:doc.method=='Key Figure'"
+  },
+  {
+   "fieldname": "missing_reading",
+   "fieldtype": "Select",
+   "label": "If a Figure Is Missing",
+   "default": "Stop the Segment",
+   "options": "Stop the Segment\nCount as Zero",
+   "depends_on": "eval:doc.method=='Key Figure'"
+  },
+  {
+   "fieldname": "target_type",
+   "fieldtype": "Select",
+   "label": "Beneficiary Type",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1,
+   "default": "Cost Center",
+   "options": "Cost Center\nItem Group\nItem\nProject\nCustomer"
+  },
+  {
+   "fieldname": "leave_out_projects",
+   "fieldtype": "Check",
+   "label": "Leave Out Lines With a Project",
+   "default": "1",
+   "description": "Their beneficiary is already known."
+  },
+  {
+   "fieldname": "include_ledger_allocated",
+   "fieldtype": "Check",
+   "label": "Include Shares Already Allocated in the Ledger",
+   "default": "0",
+   "description": "Amounts that reached the source through ERPNext's Cost Center Allocation."
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-19 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Allocation Segment",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

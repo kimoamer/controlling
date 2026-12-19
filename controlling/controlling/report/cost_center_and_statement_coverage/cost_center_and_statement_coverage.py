@@ -33,6 +33,7 @@ def reason_label(code):
 		"REF_AMOUNT": _("Document rows found, amounts differ"),
 		"SPLIT_UNCERTAIN": _("Cost center allocation could not be proven"),
 		"FX_MISMATCH": _("Document currency amount does not match"),
+		"RUN_CONSUMED": _("Moved by an applied allocation run"),
 	}[code]
 
 
@@ -71,20 +72,24 @@ def summary_view(data, measures, filters):
 	]
 	for code in coverage.REASONS:
 		found = [line for line in data.lines if code in line.reasons]
-		if found and filters.reason in (None, "", code):
-			rows.append(
-				{
-					"label": reason_label(code),
-					"code": code,
-					"lines": len(found),
-					"vouchers": len({(line.voucher_type, line.voucher_no) for line in found}),
-					"value": sum(abs(line.amount) for line in found),
-					"main_value": sum(abs(line.amount) for line in found if line.reasons[0] == code),
-					"value_percent": None,
-					"line_percent": None,
-					"currency": data.currency,
-				}
-			)
+		if not found or filters.reason not in (None, "", code):
+			continue
+		moved = code in coverage.INFORMATION
+		rows.append(
+			{
+				"label": reason_label(code),
+				"code": code,
+				"lines": len(found),
+				"vouchers": len({(line.voucher_type, line.voucher_no) for line in found}),
+				"value": sum(abs(line.consumed if moved else line.amount) for line in found),
+				"main_value": None
+				if moved
+				else sum(abs(line.amount) for line in found if line.reasons[0] == code),
+				"value_percent": None,
+				"line_percent": None,
+				"currency": data.currency,
+			}
+		)
 	return columns, rows
 
 
@@ -92,7 +97,7 @@ def shown(data, filters):
 	for line in data.lines:
 		if filters.reason and filters.reason not in line.reasons:
 			continue
-		if filters.only_exceptions and not line.reasons:
+		if filters.only_exceptions and not set(line.reasons) - coverage.INFORMATION:
 			continue
 		yield line
 
@@ -106,6 +111,7 @@ def accounts_view(data, measures, filters):
 		money("debit", _("Debit")),
 		money("credit", _("Credit")),
 		money("amount", _("Net")),
+		money("consumed", _("Moved by Allocation Runs")),
 		column("reasons", _("Reasons"), width=300),
 		column("currency", _("Currency"), width=90),
 	]
@@ -124,6 +130,7 @@ def accounts_view(data, measures, filters):
 				"debit": sum(line.debit for line in lines),
 				"credit": sum(line.credit for line in lines),
 				"amount": sum(line.amount for line in lines),
+				"consumed": sum(line.consumed for line in lines),
 				"reasons": ", ".join(code for code in coverage.REASONS if code in codes),
 				"currency": data.currency,
 			}
@@ -140,6 +147,9 @@ def lines_view(data, measures, filters):
 		column("voucher_no", _("Voucher No"), "Dynamic Link", 170, "voucher_type"),
 		money("debit", _("Debit")),
 		money("credit", _("Credit")),
+		money("consumed", _("Moved by Allocation Runs")),
+		money("open", _("Open to Allocate")),
+		column("runs", _("Allocation Runs"), width=150),
 		column("reasons", _("Reasons"), width=240),
 		column("statement_line", _("Statement Line"), width=130),
 		column("proof", _("Proof"), width=150),
@@ -199,6 +209,12 @@ def message(data, total):
 	if data.mapping_note:
 		notes.append(
 			_("Statement lines were not tested: {0}.").format(frappe.utils.escape_html(data.mapping_note))
+		)
+	if data.changed_runs:
+		notes.append(
+			_(
+				"Ledger lines changed after these allocation runs were applied; reverse and repeat them: {0}."
+			).format(", ".join(data.changed_runs))
 		)
 	if data.restricted:
 		notes.append(_("Your user permissions limit this result; it is not the whole company."))

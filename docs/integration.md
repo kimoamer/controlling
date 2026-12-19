@@ -10,8 +10,12 @@ what is available.
 | 0.1.0 | Account · `controlling_cost_center_policy` | Set by the accountant; blank takes the parent's | Whether a missing center is an exception |
 | 0.1.0 | Cost Center · `controlling_coverage_treatment` | Set by the accountant; blank flags the company default | `CC_DEFAULT` |
 | 0.1.0 | Hook `controlling_voucher_sources` | Declared by an app | Document rows of its vouchers |
-| 0.2.0 planned | Allocation Cycle | Amounts still open in `coverage.read` | The policy: sources, driver, targets |
-| 0.2.0 planned | Allocation Run | An approved cycle and one reading of the ledger | Result lines; the report adds `RUN_CONSUMED` and `DRIVER_MISSING` |
+| 0.2.0 | Company · `controlling_separate_approver` | Set by the company | Whether the preparer may approve |
+| 0.2.0 | Statistical Key Figure, Key Figure Reading | Submitted documents, or a reading approved once | The basis of a segment |
+| 0.2.0 | Allocation Cycle | Cost centers, accounts, key figures | The policy: sources, basis, beneficiaries |
+| 0.2.0 | Allocation Run | An approved cycle and the `open` amounts of `coverage.read` | Preview, then Management Accounting Line Items |
+| 0.2.0 | Management Accounting Line Item | Written by an approved run only | `consumed`, `open`, `runs` and `RUN_CONSUMED` in `coverage.read` |
+| 0.2.0 | Report *Cost After Allocation* | `coverage.read` and the line items in effect | Each center's cost after allocation |
 | later, only if the report proves the need | Derivation Rule | Lines with `CC_DEFAULT` or `CC_MISSING` | Proposed cost center |
 | in Financial Budget | Plan Version | Run results by contract | Plan and its release |
 
@@ -23,6 +27,28 @@ what is available.
   Removing the app removes them; Frappe keeps the column, so reinstalling finds the old settings.
 - Financial Budget and HRMS are looked up at run time. Without them the report still opens and says what it
   did not test.
+
+## How an allocation works
+
+1. Each segment takes a pool out of its source and gives all of it to its beneficiaries. Every segment adds up
+   to zero, so the company's total never changes and a center passed through is not counted twice.
+2. Not in the pool, and shown with their amounts: what a run already moved, amounts in doubt (`CC_INVALID`,
+   `SPLIT_UNCERTAIN`, `FX_MISMATCH`), shares ERPNext already allocated, and lines with a project. The last two
+   are settings of the segment.
+3. Fixed amounts come first, then the rest by the basis. Amounts are divided in whole coins, the largest
+   remainders first and equal ones in name order.
+4. A missing reading stops the run; it is never spread over the others in silence. Counting it as zero is a
+   choice on the segment.
+5. A beneficiary that is not a cost center is a detail: its cost center stays the one responsible.
+6. Submitting recalculates under a lock on the company. If the ledger, a reading or another run changed since
+   the preview, it is refused. Cancelling reverses the run and its amounts are open again.
+7. If a ledger line behind a run is cancelled or reposted, new runs of that period wait until it is reversed.
+8. A source still split by Financial Budget's temporary allocation in that period is refused.
+
+A user who cannot read the whole ledger of the company cannot run an allocation.
+
+Not in 0.2.0: filtering a source by item, rate times quantity, meter differences, reciprocal allocation,
+allocation of plans, and journal entries from a run.
 
 ## Versions
 

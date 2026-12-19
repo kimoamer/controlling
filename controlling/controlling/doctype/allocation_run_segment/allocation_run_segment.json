@@ -1,0 +1,184 @@
+{
+ "actions": [],
+ "creation": "2026-12-19 18:30:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "allocated",
+  "sequence",
+  "source_type",
+  "source",
+  "cost_center",
+  "problem",
+  "cb1",
+  "ledger",
+  "received",
+  "consumed",
+  "direct",
+  "ledger_allocated",
+  "held",
+  "cb2",
+  "pool",
+  "remaining",
+  "basis_total",
+  "basis_left_out",
+  "unit"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Segment",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "allocated",
+   "fieldtype": "Currency",
+   "label": "Amount Allocated",
+   "read_only": 1,
+   "options": "currency",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "sequence",
+   "fieldtype": "Int",
+   "label": "Segment No.",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "source_type",
+   "fieldtype": "Link",
+   "label": "Source Type",
+   "read_only": 1,
+   "options": "DocType",
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Dynamic Link",
+   "label": "Source",
+   "read_only": 1,
+   "options": "source_type"
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "read_only": 1,
+   "hidden": 1,
+   "options": "Cost Center"
+  },
+  {
+   "fieldname": "problem",
+   "fieldtype": "Small Text",
+   "label": "To Resolve",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "ledger",
+   "fieldtype": "Currency",
+   "label": "Ledger Amount",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "received",
+   "fieldtype": "Currency",
+   "label": "From Earlier Segments",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "consumed",
+   "fieldtype": "Currency",
+   "label": "Already Allocated by Runs",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "direct",
+   "fieldtype": "Currency",
+   "label": "Known Beneficiary (Project)",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "ledger_allocated",
+   "fieldtype": "Currency",
+   "label": "Allocated in the Ledger",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "held",
+   "fieldtype": "Currency",
+   "label": "In Doubt, Held",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "pool",
+   "fieldtype": "Currency",
+   "label": "To Allocate",
+   "read_only": 1,
+   "options": "currency",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "remaining",
+   "fieldtype": "Currency",
+   "label": "Left on the Source",
+   "read_only": 1,
+   "options": "currency",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "basis_total",
+   "fieldtype": "Float",
+   "label": "Total Basis",
+   "read_only": 1
+  },
+  {
+   "fieldname": "basis_left_out",
+   "fieldtype": "Float",
+   "label": "Basis of Others, Not Used",
+   "read_only": 1
+  },
+  {
+   "fieldname": "unit",
+   "fieldtype": "Link",
+   "label": "Unit",
+   "read_only": 1,
+   "options": "UOM"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-19 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Allocation Run Segment",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}
