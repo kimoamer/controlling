@@ -2,6 +2,22 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.4.0 - 2026-12-19
+
+Cost of production, from the orders' own documents. Nothing is posted and no production document is changed.
+
+### Added
+- Report **Production Cost**, with four views: orders (cost incurred, goods, cost in process, what to review),
+  operations (hours and cost of each department, and what was loaded on the goods), differences from the
+  standard (price, usage, rate, efficiency, and what cannot be compared), and department capacity (worked
+  against normal hours, unused capacity, spending against the ledger).
+- **Activity Price**: the approved hourly price of a department for a period, from its normal hours and its
+  planned fixed and variable cost. Changing today's rate never changes how an old order is explained.
+- Workstation field **Cost Center** and account field **Cost Behavior**, inherited by child accounts.
+
+### Changed
+- **Separate Allocation Approver** also covers activity prices.
+
 ## 0.3.0 - 2026-12-19
 
 Profitability of sales, on the same ledger lines and allocation runs. Nothing is posted to the ledger.

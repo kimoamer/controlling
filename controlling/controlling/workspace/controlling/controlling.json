@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\": \"co-s0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Cost Center and Statement Coverage\", \"col\": 3}}, {\"id\": \"co-s1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Allocation Run\", \"col\": 3}}, {\"id\": \"co-s2\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Cost After Allocation\", \"col\": 3}}, {\"id\": \"co-s3\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Sales Profitability\", \"col\": 3}}, {\"id\": \"co-sp\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"co-c0\", \"type\": \"card\", \"data\": {\"card_name\": \"Allocation\", \"col\": 4}}, {\"id\": \"co-c1\", \"type\": \"card\", \"data\": {\"card_name\": \"Key Figures\", \"col\": 4}}, {\"id\": \"co-c2\", \"type\": \"card\", \"data\": {\"card_name\": \"Reports\", \"col\": 4}}, {\"id\": \"co-c4\", \"type\": \"card\", \"data\": {\"card_name\": \"Sales Profitability\", \"col\": 4}}, {\"id\": \"co-c3\", \"type\": \"card\", \"data\": {\"card_name\": \"Cost Center Setup\", \"col\": 4}}]",
+ "content": "[{\"id\": \"co-s0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Cost Center and Statement Coverage\", \"col\": 3}}, {\"id\": \"co-s1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Allocation Run\", \"col\": 3}}, {\"id\": \"co-s2\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Cost After Allocation\", \"col\": 3}}, {\"id\": \"co-s3\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Sales Profitability\", \"col\": 3}}, {\"id\": \"co-sp\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"co-c0\", \"type\": \"card\", \"data\": {\"card_name\": \"Allocation\", \"col\": 4}}, {\"id\": \"co-c1\", \"type\": \"card\", \"data\": {\"card_name\": \"Key Figures\", \"col\": 4}}, {\"id\": \"co-c2\", \"type\": \"card\", \"data\": {\"card_name\": \"Reports\", \"col\": 4}}, {\"id\": \"co-c4\", \"type\": \"card\", \"data\": {\"card_name\": \"Sales Profitability\", \"col\": 4}}, {\"id\": \"co-c5\", \"type\": \"card\", \"data\": {\"card_name\": \"Production Cost\", \"col\": 4}}, {\"id\": \"co-c3\", \"type\": \"card\", \"data\": {\"card_name\": \"Cost Center Setup\", \"col\": 4}}]",
  "creation": "2026-12-19 18:40:00.000000",
  "custom_blocks": [],
  "docstatus": 0,
@@ -146,6 +146,47 @@
   {
    "hidden": 0,
    "is_query_report": 0,
+   "label": "Production Cost",
+   "link_count": 3,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "dependencies": "GL Entry",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Production Cost",
+   "link_count": 0,
+   "link_to": "Production Cost",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Activity Price",
+   "link_count": 0,
+   "link_to": "Activity Price",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Workstation",
+   "link_count": 0,
+   "link_to": "Workstation",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
    "label": "Cost Center Setup",
    "link_count": 2,
    "onboard": 0,
@@ -174,7 +215,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-19 22:30:00.000000",
+ "modified": "2026-12-20 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Controlling",

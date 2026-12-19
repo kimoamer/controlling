@@ -20,12 +20,16 @@ what is available.
 | 0.3.0 | Company · `controlling_service_basis` | Set by the company | How a linked cost is divided over the rows of its document |
 | 0.3.0 | Sales Cost Link | A submitted purchase invoice or journal entry row, and the sale it was paid for | The sale of a freight or commission amount |
 | 0.3.0 | Report *Sales Profitability* | `coverage.read`, the line items in effect and the links | Profit of each sale, item and customer |
+| 0.4.0 | Workstation · `controlling_cost_center` | Set by a Manufacturing User, who keeps the workstations | The department of an operation's hours |
+| 0.4.0 | Account · `controlling_cost_behavior` | Set by the accountant, inherited by children | Fixed or variable cost of a department |
+| 0.4.0 | Activity Price | Normal hours and planned cost, approved once for a period | The standard rate of an operation |
+| 0.4.0 | Report *Production Cost* | Work orders, job cards, stock entries, both ledgers, and `coverage.read` for capacity | Cost, process, differences and capacity |
 | later, only if the report proves the need | Derivation Rule | Lines with `CC_DEFAULT` or `CC_MISSING` | Proposed cost center |
 | in Financial Budget | Plan Version | Run results by contract | Plan and its release |
 
 ## Rules
 
-- A document never reads GL Entry itself. A new reason is added to `coverage.REASONS` and to the report in the
+- A document never reads GL Entry itself, except to compare stock accounts with the stock ledger. A new reason is added to `coverage.REASONS` and to the report in the
   same change.
 - Custom fields are defined once, in `controlling/install.py`, and synced on install and on every migrate.
   Removing the app removes them; Frappe keeps the column, so reinstalling finds the old settings.
@@ -79,6 +83,30 @@ one; a link to its Delivery Note gives the same result.
 
 Not in 0.3.0: tiered discount agreements, proposed journal entries for commissions, links from expense claims,
 and the cost components of manufactured goods.
+
+## How an order's cost is explained
+
+1. Materials and goods come from the stock ledger as it is now, after any repost. Hours come from submitted job
+   cards at the rate the order charged. Operating cost on the goods comes from the marks ERPNext left on each
+   stock entry: the operation, or only the order.
+2. An entry from an older version has no marks. Its additional cost is shown apart and sent for review; nothing is
+   concluded from its description, and no old document is rewritten.
+3. Every order is followed from its start until *To Date*. While it is open, materials not used up and operations
+   not loaded are cost in process. Differences appear only when it is finished, closed or stopped.
+4. The standard is the order's own copy of its bill of materials for the good quantity, with the normal loss
+   allowed, and the Activity Price on the day the order was planned for. Without a price, hours are compared and
+   the rate is not. Hours allowed follow the good quantity, setup time included.
+5. Price difference is the quantity used by the difference in price; usage is the quantity difference by the
+   standard price. Replaced materials, missing prices, rework, scrap and other costs stay under *Not Compared*.
+6. Capacity compares the price with the ledger: fixed cost not covered is the spending difference plus the unused
+   capacity. The goods already carry these costs through the rate, so nothing here is taken from profit again.
+7. A user who cannot see every cost center and warehouse of the company is refused: part of a cost misleads.
+
+The report needs an accounting role, not a right on work orders. A company without production has empty views and
+nothing to set up.
+
+Not in 0.4.0: splitting the loaded cost into an account for each department, correcting valuation, equivalent units
+for long processes, joint products, subcontracting, and filling prices from a plan.
 
 ## Versions
 

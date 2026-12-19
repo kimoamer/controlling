@@ -11,6 +11,8 @@ Nothing here posts to the ledger. Open the **Controlling** workspace:
 4. **Cost After Allocation** shows each cost center before and after, down to products or customers.
 5. **Sales Profitability** follows each sale from its price to the profit left after its goods, freight,
    commission and allocated costs. **Sales Cost Link** ties a late freight or commission bill to its sale.
+6. **Production Cost** explains production orders: what they cost, what is in process, why they differ from the
+   standard, and how much capacity each department left unused. **Activity Price** holds the approved hourly price.
 
 The same code serves any activity; `controlling/tests/demo.py` builds a university and a factory from settings.
 

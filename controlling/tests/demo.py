@@ -32,6 +32,7 @@ ACTIVITIES = {
 		"company": "Demo Factory",
 		"abbr": "DFAC",
 		"sales": "goods",
+		"production": "example",
 		"centers": ["Utilities", "Preparation", "Processing", "Packing", "Wrapping", "Selling"],
 		"entries": [
 			("2026-03-05", "Utility Expenses", {"Utilities": 100000, "Preparation": 20000}),
@@ -65,7 +66,7 @@ ACTIVITIES = {
 
 
 def create():
-	from controlling.tests import sales
+	from controlling.tests import orders, sales
 
 	for activity in ACTIVITIES.values():
 		if not frappe.db.exists("Company", activity["company"]):
@@ -75,6 +76,10 @@ def create():
 			configure(activity)
 		if not frappe.db.exists("Sales Invoice", {"company": activity["company"]}):
 			getattr(sales, activity["sales"])(activity["company"])
+		if activity.get("production") and not frappe.db.exists(
+			"Work Order", {"company": activity["company"]}
+		):
+			getattr(orders, activity["production"])(activity["company"])
 	frappe.db.commit()  # run by hand from bench
 
 

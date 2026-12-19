@@ -21,6 +21,25 @@ CUSTOM_FIELDS = {
 			"depends_on": "eval:doc.report_type == 'Profit and Loss' || doc.is_group",
 			"description": "Where the profitability report shows it. Blank: taken from the parent account, else from the account's type.",
 		},
+		{
+			"fieldname": "controlling_cost_behavior",
+			"label": "Cost Behavior",
+			"fieldtype": "Select",
+			"options": "\nFixed\nVariable",
+			"insert_after": "controlling_margin_component",
+			"depends_on": "eval:doc.root_type == 'Expense'",
+			"description": "Whether the cost changes with the hours worked. Used to compare a department's cost with its Activity Price. Blank: taken from the parent account, else shown as not classified.",
+		},
+	],
+	"Workstation": [
+		{
+			"fieldname": "controlling_cost_center",
+			"label": "Cost Center",
+			"fieldtype": "Link",
+			"options": "Cost Center",
+			"insert_after": "hour_rate",
+			"description": "The department that runs it. Its hours are compared with the Activity Price and the cost of this center; stock entries keep their own cost center.",
+		}
 	],
 	"Cost Center": [
 		{
@@ -39,7 +58,7 @@ CUSTOM_FIELDS = {
 			"fieldtype": "Check",
 			"default": "1",
 			"insert_after": "cost_center",
-			"description": "Whoever prepares an allocation cycle, a key figure reading or an allocation run cannot approve it.",
+			"description": "Whoever prepares an allocation cycle, a key figure reading, an activity price or an allocation run cannot approve it.",
 		},
 		{
 			"fieldname": "controlling_service_basis",

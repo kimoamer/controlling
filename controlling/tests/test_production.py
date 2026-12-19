@@ -1,0 +1,330 @@
+"""Production cost on a site, with the plan's own numbers. Everything is rolled back."""
+
+import copy
+
+import frappe
+from frappe.desk.query_report import run as run_report
+from frappe.tests.utils import FrappeTestCase
+from frappe.utils import flt
+
+from controlling import production as pr
+from controlling.tests import demo, orders, sales
+
+APRIL = {"from_date": "2026-04-01", "to_date": "2026-04-30"}
+RAW, EXTRA, PRODUCT = "_Test Pr Raw", "_Test Pr Extra", "_Test Pr Product"
+WORK = "_Test Pr Preparation"
+
+
+class TestProduction(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		activity = copy.deepcopy(demo.ACTIVITIES["factory"])
+		activity.update(company="_Test Production", abbr="TPRD")
+		cls.company = demo.build(activity).name
+		frappe.db.set_value("Company", cls.company, "controlling_separate_approver", 0)
+		frappe.db.set_single_value("Manufacturing Settings", "disable_capacity_planning", 1)
+		for code in (RAW, EXTRA, PRODUCT):
+			frappe.db.set_value("Item", sales.item(code), "valuation_method", "Moving Average")
+		sales.receive(cls.company, "2026-04-01", RAW, 5000, 10)
+		sales.receive(cls.company, "2026-04-01", EXTRA, 5000, 20)
+		orders.workstation(cls.company, WORK, 10, "Preparation")
+
+	def setUp(self):
+		frappe.db.savepoint("production_test")
+		self.addCleanup(frappe.db.rollback, save_point="production_test")
+
+	def read(self, doc, until="2026-04-30", **filters):
+		found = pr.read(
+			{
+				"company": self.company,
+				"from_date": "2026-04-01",
+				"to_date": until,
+				"orders": pr.OPEN,
+				**filters,
+			}
+		).orders
+		return next((o for o in found if o.name == doc.name), None)
+
+	def report(self, view, **filters):
+		result = run_report(
+			"Production Cost",
+			filters={"company": self.company, "view": view, "orders": pr.PRODUCED, **APRIL, **filters},
+			ignore_prepared_report=True,
+		)
+		return [frappe._dict(r) for r in result["result"] if isinstance(r, dict)], result
+
+	def assertAdds(self, order):
+		"""What came in equals what left: nothing is lost between stock, ledger and the order."""
+		self.assertEqual((order.stock_difference, order.ledger_difference), (0, 0))
+		self.assertAlmostEqual(order.incurred, order.into_stock + order.scrap + order.not_loaded, places=2)
+		for d in order.differences:
+			self.assertAlmostEqual(d.price + d.usage + d.other, d.cost - d.standard, places=6)
+
+	def test_four_departments(self):
+		doc = orders.four_departments(self.company, "_Test Pr4")
+		rows, result = self.report("Operations")
+		self.assertEqual([r.hours for r in rows[:4]], [200, 300, 400, 100])
+		self.assertEqual([r.cost for r in rows[:4]], [30000, 60000, 72000, 18000])
+		self.assertEqual([r.loaded for r in rows[:4]], [30000, 60000, 72000, 18000])
+		self.assertEqual({r.evidence for r in rows[:4]}, {frappe._(pr.BY_OPERATION)})
+		self.assertEqual(
+			[r.cost_center for r in rows[:4]],
+			[f"{name} - TPRD" for name, _hours, _rate in orders.DEPARTMENTS],
+		)
+		self.assertEqual((rows[-1].cost, rows[-1].not_loaded), (180000, 0))
+		self.assertEqual((rows[-1].rate, rows[-1].hours), (None, 1000))  # hours add up, rates do not
+		rows, result = self.report("Department Capacity")
+		self.assertEqual({(r.normal_hours, r.used_percent, r.unused) for r in rows[:4]}, {(None, None, None)})
+		rows, result = self.report("Orders")
+		self.assertEqual(rows[0].work_order, doc.name)
+		self.assertEqual((rows[0].materials, rows[0].into_stock, rows[0].unit_cost), (10000, 190000, 1900))
+		self.assertEqual((rows[0].review, rows[0].variance), ("", 0))
+		self.assertIn("controlling", result["message"])
+		order = pr.read({"company": self.company, "orders": pr.PRODUCED, **APRIL}).orders[0]
+		self.assertAdds(order)
+
+	def open_order(self):
+		"""40 of 100 finished at 400; the hours reach 1,200 when the rest is done."""
+		recipe = orders.bom(self.company, PRODUCT, [(RAW, 100)], [(WORK, 100)])
+		doc = orders.order(self.company, recipe, 100)
+		orders.work(doc, WORK, 40, 40, "2026-04-02 08:00:00")
+		return doc, orders.produce(doc, 40, "2026-04-05")
+
+	def test_open_order(self):
+		doc, _first = self.open_order()
+		orders.work(doc, WORK, 80, 60, "2026-04-06 08:00:00")
+		order = self.read(doc)
+		# not finished: what is done ahead is in process, not waste
+		self.assertEqual(
+			(order.finished, order.operating, order.loaded, order.in_process), (False, 1200, 400, 800)
+		)
+		self.assertEqual((order.differences, order.variance), ([], None))
+		self.assertAdds(order)
+		# as it was on the 5th, whatever was entered later
+		order = self.read(doc, "2026-04-05")
+		self.assertEqual((order.operating, order.loaded, order.in_process), (400, 400, 0))
+
+		last = orders.produce(doc, 60, "2026-04-12")
+		self.assertEqual(last.total_additional_costs, 800)
+		order = self.read(doc, orders=pr.PRODUCED)
+		self.assertEqual((order.finished, order.loaded, order.not_loaded, order.review), (True, 1200, 0, ""))
+		self.assertAdds(order)
+		self.assertIsNone(self.read(doc))  # nothing open in it any more
+		last.cancel()
+		self.assertEqual(self.read(doc).not_loaded, 800)
+
+	def test_open_order_from_older_version(self):
+		doc, first = self.open_order()
+		# as an entry made before operations were marked
+		frappe.db.set_value(
+			"Landed Cost Taxes and Charges",
+			{"parent": first.name},
+			{"has_operating_cost": 0, "operation_id": None, "qty": 0},
+		)
+		orders.work(doc, WORK, 80, 60, "2026-04-06 08:00:00")
+		last = orders.produce(doc, 60, "2026-04-12")
+		self.assertEqual(last.total_additional_costs, 720)  # 1,120 in all, 80 short
+		order = self.read(doc, orders=pr.PRODUCED)
+		self.assertEqual((order.loaded, order.unidentified, order.not_loaded), (720, 400, 480))
+		self.assertIn(frappe._("Additional cost without a mark, it may be operating cost"), order.review)
+		self.assertIn(frappe._("Finished, operating cost not fully loaded"), order.review)
+		self.assertEqual((order.stock_difference, order.ledger_difference), (0, 0))
+
+	def test_differences_after_normal_loss(self):
+		orders.price(
+			self.company, "Preparation", 100, fixed=600, variable=200
+		)  # 8 an hour; the order pays 10
+		recipe = orders.bom(self.company, PRODUCT, [(RAW, 200)], [(WORK, 50)], loss=10)
+		doc = orders.order(self.company, recipe, 100)
+		orders.work(doc, WORK, 60, 100, "2026-04-02 08:00:00")
+		sales.receive(self.company, "2026-04-03", RAW, 5000, 12)  # the average price goes from 10 to 11
+		orders.produce(doc, 100, "2026-04-06", used={RAW: 210})
+		order = self.read(doc, orders=pr.PRODUCED)
+		self.assertEqual((order.good, order.finished), (90, True))  # the loss is normal: all is allowed
+		material, operation = order.differences
+		self.assertEqual((material.allowed, material.actual), (200, 210))
+		self.assertEqual((flt(material.price, 2), flt(material.usage, 2)), (210, 100))
+		self.assertEqual((operation.allowed, operation.actual, operation.standard_rate), (50, 60, 8))
+		self.assertEqual((flt(operation.price, 2), flt(operation.usage, 2)), (120, 80))
+		self.assertEqual((flt(order.variance, 2), flt(order.standard, 2)), (510, 2400))
+		self.assertAdds(order)
+		rows, _result = self.report("Differences")
+		self.assertEqual(
+			(flt(rows[-1].price, 2), flt(rows[-1].usage, 2), flt(rows[-1].total, 2)), (330, 180, 510)
+		)
+
+	def test_replaced_material_is_not_split(self):
+		recipe = orders.bom(self.company, PRODUCT, [(RAW, 100)])
+		doc = orders.order(self.company, recipe, 100)
+		entry = orders.produce(doc, 100, "2026-04-06", submit=False)
+		row = next(r for r in entry.items if r.item_code == RAW)
+		row.qty = row.transfer_qty = 60
+		entry.append(
+			"items",
+			{
+				"item_code": EXTRA,
+				"original_item": RAW,
+				"qty": 40,
+				"s_warehouse": row.s_warehouse,
+				"uom": "Nos",
+				"conversion_factor": 1,
+			},
+		)
+		frappe.db.set_single_value(
+			"Manufacturing Settings",
+			"backflush_raw_materials_based_on",
+			"Material Transferred for Manufacture",
+		)
+		entry.save().submit()
+		order = self.read(doc, orders=pr.PRODUCED)
+		self.assertEqual(
+			{d.resource: (d.price, d.usage) for d in order.differences}, {RAW: (0, 0), EXTRA: (0, 0)}
+		)
+		self.assertEqual(sorted(d.other for d in order.differences), [-400, 800])
+		self.assertAdds(order)
+
+	def test_bill_in_another_unit(self):
+		code = sales.item("_Test Pr Box")
+		doc = frappe.get_doc("Item", code)
+		if not any(u.uom == "Box" for u in doc.uoms):
+			doc.append("uoms", {"uom": "Box", "conversion_factor": 12})
+			doc.save()
+		sales.receive(self.company, "2026-04-01", code, 1200, 5)
+		recipe = orders.bom(
+			self.company, PRODUCT, [{"item_code": code, "qty": 10, "uom": "Box", "conversion_factor": 12}]
+		)
+		work = orders.order(self.company, recipe, 100)
+		orders.produce(work, 100, "2026-04-06")
+		(material,) = self.read(work, orders=pr.PRODUCED).differences
+		self.assertEqual((material.allowed, material.standard_rate, flt(material.total, 2)), (120, 5, 0))
+
+	def test_materials_in_process(self):
+		recipe = orders.bom(self.company, PRODUCT, [(RAW, 100)])
+		doc = orders.order(self.company, recipe, 100, transfer=True)
+		orders.produce(doc, 100, "2026-04-02", purpose=pr.TRANSFER)
+		orders.produce(doc, 40, "2026-04-05")
+		order = self.read(doc)
+		self.assertEqual((order.materials, order.left, order.in_process), (400, 600, 600))
+		self.assertAdds(order)
+		rows, _result = self.report("Orders", orders=pr.OPEN)
+		self.assertEqual((rows[-1].left, rows[0].variance), (600, None))
+
+	def test_rework_is_loaded_apart(self):
+		frappe.db.set_single_value(
+			"Manufacturing Settings", "add_corrective_operation_cost_in_finished_good_valuation", 1
+		)
+		recipe = orders.bom(self.company, PRODUCT, [(RAW, 100)], [(WORK, 100)])
+		doc = orders.order(self.company, recipe, 100)
+		card = orders.work(doc, WORK, 100, 100, "2026-04-02 08:00:00")
+		orders.work(
+			doc,
+			WORK,
+			5,
+			100,
+			"2026-04-08 08:00:00",
+			is_corrective_job_card=1,
+			for_job_card=card.name,
+			for_operation=WORK,
+			hour_rate=10,
+		)
+		orders.produce(doc, 100, "2026-04-12")
+		order = self.read(doc, orders=pr.PRODUCED)
+		self.assertEqual((order.operating, order.rework, order.not_loaded), (1000, 50, 0))
+		self.assertEqual((flt(order.variance, 2), order.review), (50, ""))
+		self.assertAdds(order)
+
+	def test_no_time_recorded(self):
+		recipe = orders.bom(self.company, PRODUCT, [(RAW, 100)], [(WORK, 100)])
+		doc = orders.order(self.company, recipe, 100)
+		card = orders.work(doc, WORK, 100, 100, "2026-04-02 08:00:00")
+		orders.produce(doc, 100, "2026-04-12")
+		frappe.db.delete("Job Card Time Log", {"parent": card.name})  # loaded by plan, as older versions do
+		order = self.read(doc, orders=pr.PRODUCED)
+		self.assertEqual(
+			(order.operations[0].evidence, order.operating, order.not_loaded), (pr.PLANNED, 1000, 0)
+		)
+		self.assertIn(frappe._("Planned cost loaded, no time recorded"), order.review)
+		self.assertAdds(order)
+
+	def capacity_row(self, **filters):
+		rows, result = self.report("Department Capacity", **filters)
+		return next(r for r in rows if r.cost_center == "Preparation - TPRD"), result
+
+	def test_capacity(self):
+		"""The plan's example, a hundredth of it: 80 of 100 hours, 1,000 planned and 1,100 spent."""
+		orders.behavior(self.company, "Office Rent", pr.FIXED)
+		orders.behavior(self.company, "Travel Expenses", pr.VARIABLE)
+		orders.price(self.company, "Preparation", 100, fixed=1000, variable=200)
+		demo.journal(self.company, "2026-04-10", "Office Rent", {"Preparation": 1100})
+		demo.journal(self.company, "2026-04-10", "Travel Expenses", {"Preparation": 170})
+		demo.journal(self.company, "2026-04-10", "Telephone Expenses", {"Preparation": 30})
+		recipe = orders.bom(self.company, PRODUCT, [(RAW, 100)], [(WORK, 100)])
+		doc = orders.order(self.company, recipe, 100)
+		orders.work(doc, WORK, 80, 80, "2026-04-02 08:00:00")
+		orders.produce(doc, 80, "2026-04-12")
+		row, _result = self.capacity_row()
+		self.assertEqual((row.hours, row.used_percent, row.absorbed_fixed), (80, 80, 800))
+		self.assertEqual((row.unused, row.spending, row.fixed_difference), (200, 100, 300))
+		self.assertEqual((row.variable_difference, row.unclassified, row.charged), (10, 30, 800))
+
+		# 120 hours: 1,200 charged for 1,100 spent, to be reviewed
+		orders.work(doc, WORK, 40, 20, "2026-04-15 08:00:00")
+		row, _result = self.capacity_row()
+		self.assertEqual((row.hours, row.unused, row.fixed_difference), (120, -200, -100))
+
+		# half of the month takes half of the price, and says so
+		row, result = self.capacity_row(from_date="2026-04-16")
+		self.assertEqual((row.normal_hours, row.fixed_cost), (50, 500))
+		self.assertIn("ACP-", result["message"])
+
+	def test_prices_do_not_overlap(self):
+		first = orders.price(self.company, "Preparation", 100, fixed=1000)
+		self.assertEqual((first.fixed_rate, first.hourly_rate), (10, 10))
+		for values in (
+			{"hours": 0, "fixed": 5},
+			{"hours": 5},
+			{"hours": 5, "fixed": 5, "start": "2026-04-30"},
+		):
+			with self.assertRaises(frappe.ValidationError):
+				orders.price(self.company, "Preparation", **{"end": "2026-05-31", **values})
+		first.cancel()
+		orders.price(self.company, "Preparation", 100, fixed=1000)
+		frappe.db.set_value("Company", self.company, "controlling_separate_approver", 1)
+		with self.assertRaises(frappe.ValidationError):
+			orders.price(self.company, "Packing", 100, fixed=1000)
+
+	def test_limited_users(self):
+		recipe = orders.bom(self.company, PRODUCT, [(RAW, 100)])
+		orders.produce(orders.order(self.company, recipe, 100), 100, "2026-04-06")
+		user = frappe.get_doc(
+			doctype="User",
+			email="_test_production@example.com",
+			first_name="Cost",
+			send_welcome_email=0,
+			roles=[{"role": "Accounts User"}],
+		).insert()
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(user.name)
+		for view in (
+			"Orders",
+			"Operations",
+			"Differences",
+			"Department Capacity",
+		):  # no right on work orders is needed
+			self.report(view)
+		self.assertEqual(len(self.report("Orders")[0]), 2)
+		frappe.set_user("Administrator")
+		frappe.permissions.add_user_permission("Item", RAW, user.name)
+		frappe.set_user(user.name)
+		self.assertEqual(self.report("Orders")[0], [])
+		frappe.set_user("Administrator")
+		frappe.permissions.add_user_permission("Cost Center", "Packing - TPRD", user.name)
+		frappe.set_user(user.name)
+		for view in ("Orders", "Department Capacity"):
+			with self.assertRaises(frappe.PermissionError):
+				self.report(view)
+
+	def test_company_without_production(self):
+		rows, result = self.report("Orders", from_date="2026-01-01", to_date="2026-01-31")
+		self.assertEqual((rows, result["report_summary"]), ([], []))

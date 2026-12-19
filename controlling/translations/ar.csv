@@ -49,7 +49,7 @@ Document currency amount does not match,مبلغ عملة المستند غير 
 Financial Budget is not installed,تطبيق Financial Budget غير مثبت
 this version of Financial Budget has no statement mapping,هذا الإصدار من Financial Budget لا يحتوي على ربط القوائم
 {0} has no Financial Statement Mapping,لا يوجد ربط قوائم مالية للشركة {0}
-"Read {0} ledger lines: debit {1}, credit {2}. Read at {3}.","قُرئ {0} سطر من الأستاذ: مدين {1} ودائن {2}. وقت القراءة {3}."
+"Read {0} ledger lines: debit {1}, credit {2}. Read at {3}.",قُرئ {0} سطر من الأستاذ: مدين {1} ودائن {2}. وقت القراءة {3}.
 Only the first {0} of {1} rows are shown; narrow the filters. The percentages use all lines.,يظهر أول {0} صف من {1}. ضيّق المرشحات. النسب محسوبة على كل السطور.
 Statement lines were not tested: {0}.,لم يُختبر ربط بنود القوائم: {0}.
 Your user permissions limit this result; it is not the whole company.,صلاحياتك تحدّ هذه النتيجة وهي لا تمثل الشركة كاملة.
@@ -207,7 +207,6 @@ Reading {0} is partly outside the period,القراءة {0} خارج الفتر�
 "Blank: taken from the parent account. With no parent setting, Profit and Loss accounts require a cost center and Balance Sheet accounts do not.",فارغ: تؤخذ من الحساب الأب. بدون إعداد في الأب، حسابات الربح والخسارة تتطلب مركز تكلفة وحسابات المركز المالي لا تتطلبه.
 "Blank: the company's default cost center counts as unassigned, every other one as a responsible center.",فارغ: المركز الافتراضي للشركة يُعد غير منسوب، وأي مركز آخر يُعد مركزًا مسؤولًا.
 Separate Allocation Approver,معتمد مستقل للتوزيع
-"Whoever prepares an allocation cycle, a key figure reading or an allocation run cannot approve it.",من يُعد دورة توزيع أو قراءة مؤشر أو تشغيل توزيع لا يعتمده.
 Another approver is needed,يلزم معتمد آخر
 {0}: {1} {2} does not exist,{0}: {1} {2} غير موجود
 {0}: {1} is disabled,{0}: {1} معطل
@@ -292,3 +291,103 @@ Then By,ثم حسب
 Returned Sales,مرتجعات المبيعات
 Shipment,شحنة
 {0} does not belong to {1},{0} لا يتبع {1}
+Activity Price,سعر ساعة القسم
+Capacity and Planned Cost,الطاقة والتكلفة المخططة
+For the whole period above. A report on part of it takes its share by days.,للفترة كلها المحددة أعلاه. التقرير عن جزء منها يأخذ نصيبه بعدد الأيام.
+Normal Hours,ساعات الطاقة العادية
+"What the department works in a normal period, not the most it could.",ما يعمله القسم في فترة عادية، وليس أقصى ما يستطيعه.
+Fixed Cost,التكلفة الثابتة
+Variable Cost,التكلفة المتغيرة
+At the normal hours.,عند ساعات الطاقة العادية.
+Fixed Rate per Hour,المعدل الثابت للساعة
+Variable Rate per Hour,المعدل المتغير للساعة
+Rate per Hour,معدل الساعة
+Basis of the Figures,أساس الأرقام
+Where the cost and the hours came from.,من أين جاءت التكلفة والساعات.
+Production Cost,تكلفة الإنتاج
+Workstation,محطة العمل
+Normal Hours must be more than zero,ساعات الطاقة العادية يجب أن تكون أكبر من صفر
+Enter the fixed or the variable cost,أدخل التكلفة الثابتة أو المتغيرة
+{0} already has an approved price in this period: {1},{0} له سعر معتمد في هذه الفترة: {1}
+Order Finished,منتهٍ
+Order in Process,تحت التشغيل
+Materials Used,المواد المستخدمة
+Operations,العمليات
+Rework,إعادة التشغيل
+Other Costs,تكاليف أخرى
+Cost Incurred,التكلفة المنفقة
+Finished Goods Value,قيمة الإنتاج التام
+Scrap Value,قيمة الخردة
+Operations Not Loaded,عمليات لم تُحمّل
+Materials in Process,مواد تحت التشغيل
+Standard for Good Quantity,المعياري للكمية السليمة
+Difference From Standard,الفرق عن المعياري
+Order State,حالة الأمر
+Good Quantity,الكمية السليمة
+Cost of a Good Unit,تكلفة الوحدة السليمة
+To Review,للمراجعة
+Stock Less Cost,المخزون ناقص التكلفة
+Ledger Less Stock,الأستاذ ناقص المخزون
+Item to Manufacture,المنتج
+Hours Allowed,الساعات المسموحة
+Hours Worked,الساعات الفعلية
+Approved Rate,المعدل المعتمد
+Rate Charged,المعدل المحمّل
+Cost of the Hours,تكلفة الساعات
+Loaded on Goods,المحمّل على الإنتاج
+Proof of Loading,إثبات التحميل
+Resource Type,نوع المورد
+Resource,المورد المستخدم
+Allowed for Good Quantity,المسموح للكمية السليمة
+Standard Rate,السعر المعياري
+Actual Rate,السعر الفعلي
+Standard Cost,التكلفة المعيارية
+Actual Cost,التكلفة الفعلية
+Price or Rate Difference,فرق السعر أو المعدل
+Usage or Efficiency Difference,فرق الاستهلاك أو الكفاءة
+Not Compared,غير مقارن
+Total Difference,إجمالي الفرق
+Fixed Cost Planned,الثابت المخطط
+Fixed Cost in the Rate,الثابت المحمّل بالمعدل
+Unused Capacity,طاقة غير مستغلة
+Fixed Cost in the Ledger,الثابت في الأستاذ
+Fixed Spending Difference,فرق إنفاق الثابت
+Fixed Cost Not Covered,ثابت غير مغطى
+Variable Cost in the Rate,المتغير المحمّل بالمعدل
+Variable Cost in the Ledger,المتغير في الأستاذ
+Variable Cost Not Covered,متغير غير مغطى
+Ledger Cost Not Classified,تكلفة في الأستاذ غير مصنفة
+Charged to Orders,المحمّل على الأوامر
+Capacity Used %,استغلال الطاقة %
+Cost in Process,تكلفة تحت التشغيل
+"Compare, do not add: the hourly rate already carried these costs to the goods. Unused capacity is a cost of the period; a negative one means more hours than normal, so review the rate.",للمقارنة وليس للجمع: معدل الساعة حمّل هذه التكاليف على الإنتاج بالفعل. الطاقة غير المستغلة تكلفة على الفترة، وإذا كانت سالبة فالساعات أكبر من العادية ويلزم مراجعة المعدل.
+"Each order from its start until To Date. Differences are actual less standard, a higher cost is positive, and they appear once the order is finished. They are already in the goods' value: do not take them from the profit again.",كل أمر من بدايته حتى تاريخ النهاية. الفرق هو الفعلي ناقص المعياري، وزيادة التكلفة موجبة، ويظهر بعد انتهاء الأمر. الفروق داخلة بالفعل في قيمة الإنتاج، فلا تخصمها من الربح مرة أخرى.
+Hours on workstations without a cost center are shown on a line with no name.,ساعات محطات العمل التي ليس لها مركز تكلفة تظهر في سطر بلا اسم.
+"Operations without an approved Activity Price are compared by hours only, not by rate.",العمليات التي ليس لها سعر ساعة معتمد تُقارن بالساعات فقط وليس بالمعدل.
+"Part of these price periods only, taken by days: {0}.",جزء فقط من فترات هذه الأسعار، محسوب بالأيام: {0}.
+{0} (rework),{0} (إعادة تشغيل)
+Cost Behavior,سلوك التكلفة
+"Whether the cost changes with the hours worked. Used to compare a department's cost with its Activity Price. Blank: taken from the parent account, else shown as not classified.",هل تتغير التكلفة مع ساعات العمل. يُستخدم لمقارنة تكلفة القسم بسعر ساعته. فارغ: يؤخذ من الحساب الأب، وإلا يظهر غير مصنف.
+The department that runs it. Its hours are compared with the Activity Price and the cost of this center; stock entries keep their own cost center.,القسم الذي يشغّلها. تُقارن ساعاتها بسعر الساعة وبتكلفة هذا المركز. حركات المخزون تحتفظ بمركزها.
+"Whoever prepares an allocation cycle, a key figure reading, an activity price or an allocation run cannot approve it.",من يُعد دورة توزيع أو قراءة مؤشر أو سعر ساعة أو تشغيل توزيع لا يعتمده.
+Stock value differs from the cost of the entries,قيمة المخزون تختلف عن تكلفة الحركات
+Ledger differs from the stock ledger,الأستاذ يختلف عن سجل المخزون
+"Additional cost without a mark, it may be operating cost",تكلفة إضافية بلا علامة، قد تكون تكلفة تشغيل
+"Finished, operating cost not fully loaded",منتهٍ وتكلفة التشغيل لم تُحمّل بالكامل
+"Finished, materials still in process",منتهٍ وما زالت له مواد تحت التشغيل
+"Planned cost loaded, no time recorded",حُمّلت التكلفة المخططة لعدم تسجيل وقت
+Workstation has no cost center,محطة العمل بلا مركز تكلفة
+Production cost needs the whole company; your user permissions limit {0},تكلفة الإنتاج تحتاج رؤية الشركة كلها، وصلاحياتك تحد من {0}
+Operation Reference,مرجع العملية
+The Order's Only Operation,العملية الوحيدة في الأمر
+"Order Total, Operation Unknown",إجمالي الأمر، والعملية غير معلومة
+"Planned, No Time Recorded",مخطط، بلا وقت مسجل
+Nothing Loaded Yet,لم يُحمّل شيء بعد
+Produced in the Period,أُنتج في الفترة
+Open at Period End,مفتوح في نهاية الفترة
+Differences,الفروق
+Department Capacity,طاقة الأقسام
+Other Cost,تكلفة أخرى
+Scrap Returned to Stock,خردة عادت للمخزون
+Fixed,ثابت
+Variable,متغير

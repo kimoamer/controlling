@@ -1,0 +1,214 @@
+{
+ "actions": [],
+ "autoname": "ACP-.YYYY.-.#####",
+ "creation": "2026-12-20 10:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "company",
+  "cost_center",
+  "cb1",
+  "from_date",
+  "to_date",
+  "sb1",
+  "normal_hours",
+  "fixed_cost",
+  "variable_cost",
+  "cb2",
+  "fixed_rate",
+  "variable_rate",
+  "hourly_rate",
+  "currency",
+  "sb2",
+  "reference",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "options": "Cost Center"
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "from_date",
+   "fieldtype": "Date",
+   "label": "From Date",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "to_date",
+   "fieldtype": "Date",
+   "label": "To Date",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "sb1",
+   "fieldtype": "Section Break",
+   "label": "Capacity and Planned Cost",
+   "description": "For the whole period above. A report on part of it takes its share by days."
+  },
+  {
+   "fieldname": "normal_hours",
+   "fieldtype": "Float",
+   "label": "Normal Hours",
+   "reqd": 1,
+   "non_negative": 1,
+   "description": "What the department works in a normal period, not the most it could."
+  },
+  {
+   "fieldname": "fixed_cost",
+   "fieldtype": "Currency",
+   "label": "Fixed Cost",
+   "options": "currency",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "variable_cost",
+   "fieldtype": "Currency",
+   "label": "Variable Cost",
+   "options": "currency",
+   "non_negative": 1,
+   "description": "At the normal hours."
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "fixed_rate",
+   "fieldtype": "Currency",
+   "label": "Fixed Rate per Hour",
+   "options": "currency",
+   "read_only": 1,
+   "precision": "6"
+  },
+  {
+   "fieldname": "variable_rate",
+   "fieldtype": "Currency",
+   "label": "Variable Rate per Hour",
+   "options": "currency",
+   "read_only": 1,
+   "precision": "6"
+  },
+  {
+   "fieldname": "hourly_rate",
+   "fieldtype": "Currency",
+   "label": "Rate per Hour",
+   "options": "currency",
+   "read_only": 1,
+   "in_list_view": 1,
+   "precision": "6"
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "read_only": 1,
+   "hidden": 1,
+   "fetch_from": "company.default_currency"
+  },
+  {
+   "fieldname": "sb2",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "reference",
+   "fieldtype": "Small Text",
+   "label": "Basis of the Figures",
+   "reqd": 1,
+   "description": "Where the cost and the hours came from."
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Activity Price",
+   "print_hide": 1
+  }
+ ],
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-12-20 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Activity Price",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Accounts User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1,
+   "delete": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1,
+   "delete": 1
+  },
+  {
+   "role": "Auditor",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "cost_center",
+ "track_changes": 1
+}
