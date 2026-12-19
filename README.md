@@ -1,33 +1,16 @@
-### Controlling
+# Controlling
 
-Cost center coverage, allocation and management accounting on top of the ERPNext ledger
+Cost center coverage, allocation and management accounting on top of the ERPNext ledger.
 
-### Installation
+Version 0.1.0 measures the ledger and changes nothing: open **Cost Center and Statement Coverage**, choose a
+company and a period, and it shows how much is on a real cost center, mapped to a statement line and proven by
+document rows, with every exception and its voucher.
 
-You can install this app using the [bench](https://github.com/frappe/bench) CLI:
-
-```bash
-cd $PATH_TO_YOUR_BENCH
-bench get-app $URL_OF_THIS_REPO --branch develop
-bench install-app controlling
-```
-
-### Contributing
-
-This app uses `pre-commit` for code formatting and linting. Please [install pre-commit](https://pre-commit.com/#installation) and enable it for this repository:
+- [How the report, fields and documents fit together](docs/integration.md)
+- [Changelog](CHANGELOG.md)
 
 ```bash
-cd apps/controlling
-pre-commit install
+bench --site <site> install-app controlling
+bench --site <site> run-tests --app controlling
+bench --site <site> execute controlling.tests.demo.create
 ```
-
-Pre-commit is configured to use the following tools for checking and formatting your code:
-
-- ruff
-- eslint
-- prettier
-- pyupgrade
-
-### License
-
-mit

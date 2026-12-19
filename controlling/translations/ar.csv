@@ -1,0 +1,57 @@
+Cost Center and Statement Coverage,تغطية مراكز التكلفة والقوائم
+Cost Center Policy,سياسة مركز التكلفة
+Coverage Treatment,معاملة التغطية
+Required,مطلوب
+Optional,اختياري
+Responsible Center,مركز مسؤول
+Unassigned,غير منسوب
+Accounts,الحسابات
+Lines,السطور
+Reason,السبب
+Reasons,الأسباب
+Only Exceptions,الاستثناءات فقط
+Include Period Closing Vouchers,تضمين قيود إقفال الفترة
+Test or Reason,الاختبار أو السبب
+Ledger Lines,سطور الأستاذ
+Vouchers,المستندات
+Absolute Amount,المبلغ المطلق
+Amount by Main Reason,المبلغ حسب السبب الرئيسي
+Covered % by Amount,نسبة التغطية بالمبلغ
+Covered % by Lines,نسبة التغطية بعدد السطور
+Statement Line,بند القائمة
+Net,الصافي
+Proof,الإثبات
+Document Rows,سطور المستند
+Document Row ID,معرّف سطر المستند
+Allocated From,موزع من
+Document Currency Amount,المبلغ بعملة المستند
+Document Currency,عملة المستند
+Not available,غير متاح
+Single Row,سطر واحد
+Several Rows,عدة سطور
+Standard Allocation,توزيع قياسي
+Amount Differs,المبلغ مختلف
+Uncertain Allocation,توزيع غير مؤكد
+Not Found,غير موجود
+Cost center present and valid,المركز موجود وصحيح
+"Responsible cost center, not the default one",مركز مسؤول وليس المركز الافتراضي
+Mapped to a statement line,مربوط ببند في القائمة
+Proven by document rows,مثبت بسطور المستند
+Required cost center is missing,مركز التكلفة المطلوب غائب
+Cost center is a group or of another company,المركز مجموعة أو يخص شركة أخرى
+"On the default cost center, not a responsible one",على المركز الافتراضي وليس على مركز مسؤول
+Account has no statement line,الحساب غير مربوط ببند في القائمة
+Statement mapping rules conflict,قواعد ربط القائمة متعارضة
+No document row found for the amount,لا يوجد سطر مستند يثبت المبلغ
+"Document rows found, amounts differ",سطور المستند موجودة والمبلغ مختلف
+Cost center allocation could not be proven,تعذر إثبات توزيع مركز التكلفة
+Document currency amount does not match,مبلغ عملة المستند غير مطابق
+Financial Budget is not installed,تطبيق Financial Budget غير مثبت
+this version of Financial Budget has no statement mapping,هذا الإصدار من Financial Budget لا يحتوي على ربط القوائم
+{0} has no Financial Statement Mapping,لا يوجد ربط قوائم مالية للشركة {0}
+"Read {0} ledger lines: debit {1}, credit {2}. Read at {3}.","قُرئ {0} سطر من الأستاذ: مدين {1} ودائن {2}. وقت القراءة {3}."
+Only the first {0} of {1} rows are shown; narrow the filters. The percentages use all lines.,يظهر أول {0} صف من {1}. ضيّق المرشحات. النسب محسوبة على كل السطور.
+Statement lines were not tested: {0}.,لم يُختبر ربط بنود القوائم: {0}.
+Your user permissions limit this result; it is not the whole company.,صلاحياتك تحدّ هذه النتيجة وهي لا تمثل الشركة كاملة.
+Versions: {0}; data contract {1}.,الإصدارات: {0}. عقد البيانات {1}.
+Not permitted for company {0},غير مصرح لك بالشركة {0}
