@@ -96,3 +96,11 @@ controlling_voucher_sources = {
 		}
 	],
 }
+
+# Offers the link on the documents that carry the cost
+doctype_js = {
+	"Purchase Invoice": "public/js/sales_cost_source.js",
+	"Journal Entry": "public/js/sales_cost_source.js",
+}
+# An analysis must not keep a document from being deleted; a link to a missing one counts for nothing
+ignore_links_on_delete = ["Sales Cost Link"]

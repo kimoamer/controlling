@@ -1,0 +1,717 @@
+"""Profitability of sales. Reads only: it posts nothing and stores nothing.
+
+Every Profit and Loss amount of the ledger goes to the sales row it belongs to, or stays "Not Attributed".
+Nothing is valued again: the amounts come from coverage.read, so the total is always the ledger's own.
+
+Two bases that are never added together:
+- POSTING: the ledger of the period. It reconciles with the Profit and Loss statement.
+- SALE: the sales invoiced in the period with all that was posted for them up to a date, whenever that was,
+  and the part of their freight and commission estimates that no document covers yet.
+"""
+
+from collections import defaultdict
+from fractions import Fraction
+
+import frappe
+from frappe import _
+from frappe.utils import flt, getdate, today
+
+from controlling import coverage, management_lines
+from controlling.allocation import COST_CENTER, apportion
+
+SALES, COGS, FREIGHT, COMMISSION, SERVICE, OTHER = (
+	"Sales",
+	"Cost of Goods Sold",
+	"Freight",
+	"Commission",
+	"Other Cost to Serve",
+	"Overhead and Other",
+)
+POSTING, SALE = "Posting Period", "Sales of the Period"
+INVOICE, DELIVERY, SHIPMENT = "Sales Invoice", "Delivery Note", "Shipment"
+LINK = "Sales Cost Link"
+# how an amount found its sale
+ROW, VALUE, LINKED, CUSTOMER_ONLY, RUN, ESTIMATE, NONE = (
+	"Document Row",
+	"By Net Amount",
+	"Linked Sale",
+	"Linked Customer, No Basis for the Item",
+	"Allocation Run",
+	"Estimate, Not Posted",
+	"Not Attributed",
+)
+DIMENSIONS = (
+	"customer",
+	"customer_name",
+	"customer_group",
+	"territory",
+	"item_code",
+	"item_name",
+	"item_group",
+)
+EVER = "1900-01-01"
+
+
+def read(filters):
+	"""{parts, currency, restricted, uninvoiced, changed_runs}. The amount of a part is debit minus credit."""
+	filters = frappe._dict(filters)
+	coverage.check_filters(filters)
+	out = SalesOfPeriod(filters).run() if filters.basis == SALE else posted(filters)
+	allowed = permitted()
+	if allowed:
+		seen = [p for p in out.parts if all(not p[f] or p[f] in names for f, names in allowed.items())]
+		out.restricted = out.restricted or len(seen) != len(out.parts)
+		out.parts = seen
+	return out
+
+
+def posted(filters):
+	period = (filters.company, filters.from_date, filters.to_date)
+	data = coverage.read(
+		{
+			"company": filters.company,
+			"from_date": filters.from_date,
+			"to_date": filters.to_date,
+			"statement": coverage.PL,
+			"mapping": 0,
+		}
+	)
+	engine = Attribution(filters.company, data.currency)
+	moves, cut = management_lines.applied(*period, by_entry=True)
+	moved = defaultdict(float)
+	for move in moves:
+		if move.gl_entry:
+			moved[move.gl_entry] += move.amount
+	engine.add_lines(data.lines, moved)
+	engine.add_moves([move for move in moves if not move.gl_entry])
+	return frappe._dict(
+		parts=engine.parts,
+		currency=data.currency,
+		restricted=data.restricted,
+		changed_runs=data.changed_runs,
+		cut_runs=cut,
+		uninvoiced=0,
+	)
+
+
+def permitted():
+	"""{dimension: names} the user is limited to. The ledger has no customer or item, so it cannot filter them."""
+	from frappe.permissions import get_user_permissions
+
+	found = get_user_permissions(frappe.session.user)
+	out = {}
+	for doctype, field in (
+		("Customer", "customer"),
+		("Customer Group", "customer_group"),
+		("Territory", "territory"),
+		("Item", "item_code"),
+		("Item Group", "item_group"),
+	):
+		names = {d.doc for d in found.get(doctype, []) if d.applicable_for in (None, "", INVOICE, DELIVERY)}
+		if names:
+			out[field] = names
+	return out
+
+
+class Attribution:
+	"""Turns ledger lines into parts: an amount with its component and, when known, its sales row."""
+
+	def __init__(self, company, currency):
+		self.company = company
+		self.accounts = coverage.get_accounts(company)
+		self.precision = frappe.get_precision("GL Entry", "debit", currency=currency) or 2
+		self.basis = frappe.get_cached_value("Company", company, "controlling_service_basis") or "Weight"
+		self.parts = []
+		self.rows = {}  # (doctype, document): its item rows
+		self.counted = set()  # rows whose quantity and discount are already on a part
+
+	def units(self, amount):
+		return round(flt(amount, self.precision) * 10**self.precision)
+
+	def money(self, units):
+		return flt(units / 10**self.precision, self.precision)
+
+	def add_lines(self, lines, moved=None):
+		self.load(lines)
+		for line in lines:
+			units = self.units(line.amount) + self.units((moved or {}).get(line.name))
+			if units:
+				for row, part, method in self.find(line, units):
+					if part:
+						self.add(line, self.component(line, method), part, method, row)
+
+	def load(self, lines):
+		"""Read together what find() needs for each line."""
+		vouchers = defaultdict(set)
+		for line in lines:
+			vouchers[line.voucher_type].add(line.voucher_no)
+		self.values = stock_values(vouchers)
+		source_rows = [row.name for line in lines for row, _percentage in line.rows]
+		self.links = defaultdict(list)
+		for link in in_batches(source_rows, read_links):
+			self.links[link.source_row].append(link)
+		self.references = {
+			r.name: r for r in in_batches(vouchers.get("Journal Entry", ()), read_journal_references)
+		}
+		wanted = {kind: set(vouchers.get(kind, ())) for kind in (INVOICE, DELIVERY, SHIPMENT)}
+		for group in self.links.values():
+			for link in group:
+				wanted[link.target_type].add(link.target)
+		for reference in self.references.values():
+			wanted[INVOICE].add(reference.reference_name)
+		self.shipments = read_shipments(shipments=wanted[SHIPMENT])
+		for names in self.shipments.values():
+			wanted[DELIVERY].update(names)
+		self.load_rows(wanted)
+
+	def load_rows(self, wanted):
+		for kind in (INVOICE, DELIVERY):
+			for row in sales_rows(kind, "p.name", wanted.get(kind, ())):
+				if row.company == self.company:
+					self.rows.setdefault((kind, row.parent), []).append(row)
+
+	def find(self, line, units):
+		"""[(sales row or None, units, method)] that add up to `units`."""
+		if line.voucher_type in (INVOICE, DELIVERY):
+			rows = self.rows.get((line.voucher_type, line.voucher_no), [])
+			exact = [row for row in rows if row.name == line.voucher_detail_no]
+			if exact:
+				return [(exact[0], units, ROW)]
+			by_name = {row.name: row for row in rows}
+			weights = defaultdict(Fraction)
+			for row, percentage in line.rows:
+				if row.name not in by_name:  # a tax or a write off: not of one row
+					weights = {}
+					break
+				value = row.debit if row.debit is not None else self.values.get(row.name)
+				weights[row.name] += Fraction(self.units(value)) * Fraction(str(percentage))
+			if weights and sum(weights.values()):
+				return [(by_name[name], part, ROW) for name, part in apportion(units, weights).items()]
+			return [(row, part, VALUE) for row, part in by_amount(rows, units)] or [(None, units, NONE)]
+
+		weights = defaultdict(Fraction)
+		for row, percentage in line.rows:
+			weights[row.name] += Fraction(self.units(row.debit)) * Fraction(str(percentage))
+		if not any(name in self.links or name in self.references for name in weights) or not sum(
+			weights.values()
+		):
+			return [(None, units, NONE)]
+		out = []
+		for name, part in apportion(units, weights).items():
+			out += self.follow(name, part, self.accounts[line.account].component)
+		return out
+
+	def follow(self, source_row, units, component):
+		"""Divide one row of a purchase invoice or journal entry over the sales it is linked to."""
+		reference = self.references.get(source_row)
+		if reference and source_row not in self.links:
+			rows = self.rows.get((INVOICE, reference.reference_name), [])
+			exact = [row for row in rows if row.name == reference.reference_detail_no]
+			if exact:
+				return [(exact[0], units, ROW)]
+			return [(row, part, VALUE) for row, part in by_amount(rows, units)] or [(None, units, NONE)]
+		shares = {link.name: Fraction(str(link.share)) for link in self.links.get(source_row, [])}
+		rest = 100 - sum(shares.values())
+		if rest > 0:
+			shares[None] = rest
+		links = {link.name: link for link in self.links.get(source_row, [])}
+		out = []
+		for name, part in apportion(units, shares).items():
+			link = links.get(name)
+			out += (
+				self.divide(link.target_type, link.target, part, component) if link else [(None, part, NONE)]
+			)
+		return out
+
+	def divide(self, target_type, target, units, component):
+		"""Divide a cost of a whole document over its rows: a commission by what it is earned on, the net amount;
+		any other by the basis the company approved."""
+		rows = self.target_rows(target_type, target)
+		field, unit = {"Weight": ("total_weight", "weight_uom"), "Quantity": ("stock_qty", "stock_uom")}.get(
+			None if component == COMMISSION else self.basis, ("base_net_amount", None)
+		)
+		weights = {i: Fraction(str(abs(flt(row[field])))) for i, row in enumerate(rows)}
+		if len(rows) == 1:
+			return [(rows[0], units, LINKED)]
+		if rows and all(weights.values()) and (not unit or len({row[unit] for row in rows}) == 1):
+			return [(rows[i], part, LINKED) for i, part in apportion(units, weights).items()]
+		if len({row.customer for row in rows}) == 1:
+			return [(row, part, CUSTOMER_ONLY) for row, part in by_amount(rows, units)]
+		return [(None, units, NONE)]
+
+	def target_rows(self, target_type, target):
+		documents = self.shipments.get(target, ()) if target_type == SHIPMENT else (target,)
+		kind = DELIVERY if target_type == SHIPMENT else target_type
+		return [row for name in sorted(documents) for row in self.rows.get((kind, name), [])]
+
+	def component(self, line, method=None):
+		account = self.accounts[line.account]
+		if account.component:
+			return account.component
+		rows = self.rows.get((line.voucher_type, line.voucher_no), [])
+		if account.root_type == "Income" or any(
+			line.account in (row.discount_account, row.additional_discount_account) for row in rows
+		):
+			return SALES
+		if account.account_type == COGS or any(row.debit is None for row, _percentage in line.rows):
+			return COGS if rows or account.account_type == COGS else OTHER
+		return SERVICE if method in (LINKED, CUSTOMER_ONLY) else OTHER
+
+	def add(self, line, component, units, method, row=None, **values):
+		part = frappe._dict(
+			component=component,
+			amount=self.money(units),
+			units=units,
+			method=method,
+			gl_entry=line.name,
+			posting_date=line.posting_date,
+			voucher_type=line.voucher_type,
+			voucher_no=line.voucher_no,
+			account=line.account,
+			cost_center=line.cost_center,
+			run=None,
+			qty=0,
+			discount=0,
+			is_return=0,
+			document_type=None,
+			document=None,
+			row=row,
+			**{field: row[field] if row else None for field in DIMENSIONS},
+		)
+		if row:
+			part.update(document_type=row.doctype, document=row.parent, is_return=row.is_return)
+			if method == CUSTOMER_ONLY:
+				part.update(item_code=None, item_name=None, item_group=None)
+			if component == SALES and method == ROW and row.name not in self.counted:
+				self.counted.add(row.name)
+				part.update(qty=flt(row.stock_qty), stock_uom=row.stock_uom, discount=row.discount)
+		part.update(values)
+		self.parts.append(part)
+
+	def add_moves(self, moves):
+		"""What allocation runs gave: to a customer or an item when that was their beneficiary."""
+		names = defaultdict(set)
+		for move in moves:
+			names[move.holder_type].add(move.holder)
+		masters = {}
+		for kind, fields in (
+			("Customer", ["customer_name", "customer_group", "territory"]),
+			("Item", ["item_name", "item_group"]),
+		):
+			for d in frappe.get_all(
+				kind, filters={"name": ("in", list(names[kind]) or [""])}, fields=["name", *fields]
+			):
+				key = d.pop("name")
+				masters[kind, key] = {"customer" if kind == "Customer" else "item_code": key, **d}
+		for move in moves:
+			holder = masters.get((move.holder_type, move.holder), {})
+			if move.holder_type == "Item Group":
+				holder = {"item_group": move.holder}
+			detail = move.holder_type != COST_CENTER
+			line = frappe._dict(move, name=None, posting_date=move.posting_date, rows=[])
+			self.add(
+				line,
+				self.component(line),
+				self.units(move.amount),
+				RUN if detail else NONE,
+				run=move.allocation_run,
+				**holder,
+			)
+
+
+class SalesOfPeriod:
+	"""The sales invoiced in the period, with everything posted for them until `as_of`."""
+
+	def __init__(self, filters):
+		self.filters = filters
+		self.company = filters.company
+		self.as_of = getdate(filters.as_of or today())
+
+	def run(self):
+		self.read_invoices()
+		self.read_deliveries()
+		engine = self.engine = Attribution(
+			self.company, frappe.get_cached_value("Company", self.company, "default_currency")
+		)
+		vouchers = self.vouchers()
+		self.uninvoiced = 0
+		out = frappe._dict(
+			parts=[], currency=frappe.get_cached_value("Company", self.company, "default_currency")
+		)
+		if vouchers:
+			data = coverage.read(
+				{
+					"company": self.company,
+					"from_date": EVER,
+					"to_date": self.as_of,
+					"statement": coverage.PL,
+					"mapping": 0,
+					"vouchers": vouchers,
+				}
+			)
+			engine.add_lines(data.lines)
+			out.update(restricted=data.restricted)
+			found, engine.parts = engine.parts, []
+			for part in found:
+				self.assign(part)
+			self.add_estimates()
+		out.update(parts=engine.parts, uninvoiced=engine.money(self.uninvoiced), changed_runs=[], cut_runs=[])
+		return out
+
+	def read_invoices(self):
+		where = "p.company = %(company)s and p.posting_date between %(from)s and %(to)s and (p.is_return = 0 or ifnull(p.return_against, '') = '')"
+		period = {"company": self.company, "from": self.filters.from_date, "to": self.filters.to_date}
+		names = frappe.db.sql_list(
+			f"select p.name from `tabSales Invoice` p where p.docstatus = 1 and p.is_opening != 'Yes' and {where}",
+			period,
+		)
+		self.sales = {row.name: row for row in sales_rows(INVOICE, "p.name", names)}
+		self.returns = [
+			row for row in sales_rows(INVOICE, "p.return_against", names) if row.posting_date <= self.as_of
+		]
+		by_invoice = defaultdict(list)
+		for row in self.sales.values():
+			by_invoice[row.parent].append(row)
+		self.original = {name: name for name in self.sales}
+		for row in self.returns:
+			rows = by_invoice[row.return_against]
+			self.original[row.name] = next(
+				(r.name for r in rows if r.name == row.original_row),
+				next((r.name for r in rows if r.item_code == row.item_code), rows[0].name),
+			)
+
+	def read_deliveries(self):
+		"""Which part of each delivered row was invoiced, and by which invoice rows.
+
+		The link is the delivery's row on the invoice, the invoice's row on the delivery, or else the sales
+		order row both came from."""
+		invoice_rows = [row for row in self.sales.values() if not row.is_return]
+		unlinked = [r for r in invoice_rows if r.so_detail and not r.dn_detail and not r.update_stock]
+		order_rows, orders = {r.so_detail for r in unlinked}, {r.sales_order for r in unlinked}
+
+		def standing(row):
+			return not row.is_return and row.posting_date <= self.as_of
+
+		# looked up by whole documents, whose columns ERPNext indexes, then by row
+		deliveries = {
+			row.name: row
+			for row in [
+				*sales_rows(DELIVERY, "i.name", {r.dn_detail for r in invoice_rows if r.dn_detail}),
+				*(
+					r
+					for r in sales_rows(DELIVERY, "i.against_sales_invoice", {r.parent for r in invoice_rows})
+					if r.si_detail in self.sales
+				),
+				*(
+					r
+					for r in sales_rows(DELIVERY, "i.against_sales_order", orders)
+					if r.so_detail in order_rows
+				),
+			]
+			if standing(row)
+		}
+		linked = {
+			r.name: r
+			for r in [
+				*sales_rows(INVOICE, "i.dn_detail", set(deliveries)),
+				*(r for r in sales_rows(INVOICE, "i.sales_order", orders) if r.so_detail in order_rows),
+			]
+			if standing(r)
+		}
+		linked.update({row.name: row for row in invoice_rows})
+		invoiced_directly = {r.dn_detail for r in linked.values() if r.dn_detail}
+		from_invoice = {d.si_detail for d in deliveries.values() if d.si_detail}
+
+		pools = defaultdict(
+			lambda: frappe._dict(
+				delivered=Fraction(0), returned=0, credited=0, invoiced=defaultdict(Fraction)
+			)
+		)
+		self.pool_of = {}
+		for d in deliveries.values():
+			if d.si_detail:
+				key = (INVOICE, d.si_detail)
+			elif d.name in invoiced_directly:
+				key = (DELIVERY, d.name)
+			else:
+				key = ("Sales Order", d.so_detail)
+			self.pool_of[d.name] = pools[key]
+			pools[key].delivered += quantity(d)
+		pool_of_invoice_row = {}
+		for s in linked.values():
+			if s.dn_detail:
+				key = (DELIVERY, s.dn_detail)
+			elif s.name in from_invoice:
+				key = (INVOICE, s.name)
+			elif s.so_detail and not s.update_stock:
+				key = ("Sales Order", s.so_detail)
+			else:
+				continue
+			if key in pools:
+				pools[key].invoiced[s.name] += quantity(s)
+				pool_of_invoice_row[s.name] = pools[key]
+		self.delivery_returns = [
+			r for r in sales_rows(DELIVERY, "i.dn_detail", set(deliveries)) if r.posting_date <= self.as_of
+		]
+		for r in self.delivery_returns:
+			self.pool_of[r.name] = self.pool_of[r.dn_detail]
+			self.pool_of[r.name].returned += quantity(r)
+		invoices = {linked[name].parent for name in pool_of_invoice_row}
+		for r in sales_rows(INVOICE, "p.return_against", invoices):
+			if r.original_row in pool_of_invoice_row and r.posting_date <= self.as_of:
+				pool_of_invoice_row[r.original_row].credited += quantity(r)
+		self.deliveries = {
+			row.parent
+			for row in [*deliveries.values(), *self.delivery_returns]
+			if any(name in self.sales for name in self.pool_of[row.name].invoiced)
+		}
+
+	def vouchers(self):
+		"""{voucher type: names} of all that can hold a Profit and Loss amount of these sales."""
+		out = defaultdict(set)
+		out[INVOICE] = {row.parent for row in [*self.sales.values(), *self.returns]}
+		out[DELIVERY] = set(self.deliveries)
+		self.shipments = read_shipments(deliveries=self.deliveries)
+		self.source_links = []
+		for kind, names in (
+			(INVOICE, out[INVOICE]),
+			(DELIVERY, out[DELIVERY]),
+			(SHIPMENT, set(self.shipments)),
+		):
+			self.source_links += in_batches(names, lambda batch, kind=kind: read_links(batch, kind))
+		for link in self.source_links:
+			out[link.source_type].add(link.source)
+		for reference in in_batches(
+			out[INVOICE], lambda batch: read_journal_references(batch, "a.reference_name")
+		):
+			out["Journal Entry"].add(reference.parent)
+		return {kind: names for kind, names in out.items() if names}
+
+	def assign(self, part):
+		"""Give a part to the invoice rows of these sales; drop what belongs to other sales."""
+		row = part.row
+		if not row:
+			return
+		if row.doctype == INVOICE:
+			if row.name in self.original:
+				self.keep(part, self.original[row.name], part.units)
+			return
+		pool = self.pool_of.get(row.name)
+		if not pool:
+			return
+		invoiced = sum(pool.invoiced.values())
+		if part.component == COGS:
+			# goods that came back without a credit note were not on an invoice yet
+			open_quantity = pool.delivered - invoiced - max(0, pool.returned - pool.credited)
+			whole = pool.delivered - pool.returned
+		else:  # the service was used for all that left, whatever came back
+			open_quantity, whole = pool.delivered - invoiced, pool.delivered
+		left = min(Fraction(1), max(0, open_quantity) / whole) if whole > 0 else Fraction(0)
+		weights = {name: quantity / invoiced * (1 - left) for name, quantity in pool.invoiced.items()}
+		weights[""] = left
+		for name, units in apportion(part.units, weights).items():
+			if not name:
+				self.uninvoiced += units
+			elif name in self.sales:
+				self.keep(part, name, units)
+
+	def keep(self, part, name, units):
+		sale = self.sales[name]
+		if units:
+			copy = frappe._dict(part, units=units, amount=self.engine.money(units))
+			copy.update(posting_date=sale.posting_date, document_type=INVOICE, document=sale.parent, row=sale)
+			copy.update({f: sale[f] for f in DIMENSIONS if part[f] or not f.startswith("item")})
+			self.engine.parts.append(copy)
+
+	def add_estimates(self):
+		"""Freight on the shipment and commission on the invoice, less what documents already cover."""
+		engine = self.engine
+		covered = defaultdict(Fraction)
+		for link in self.source_links:
+			if getdate(link.posting_date) > self.as_of or link.account not in engine.accounts:
+				continue
+			kind = COMMISSION if engine.accounts[link.account].component == COMMISSION else FREIGHT
+			# a credit note or a reversal releases what it takes back
+			covered[kind, link.target_type, link.target] += Fraction(str(link.covers or 0)) * (
+				-1 if link.amount < 0 else 1
+			)
+		engine.shipments = self.shipments
+		missing = {d for names in self.shipments.values() for d in names} - {
+			name for kind, name in engine.rows if kind == DELIVERY
+		}
+		engine.load_rows({DELIVERY: missing})
+		line = frappe._dict(rows=[])
+		for name, deliveries in self.shipments.items():
+			for row, units, method in engine.divide(SHIPMENT, name, engine.units(deliveries.amount), FREIGHT):
+				if not row:
+					continue
+				left = 100 - covered[FREIGHT, SHIPMENT, name] - covered[FREIGHT, DELIVERY, row.parent]
+				if left > 0:
+					engine.add(line, FREIGHT, round(units * min(left, 100) / 100), method, row)
+		found, engine.parts = engine.parts, []
+		before = [part for part in found if part.gl_entry]
+		for part in found:
+			if not part.gl_entry:
+				self.assign(part)
+		for part in engine.parts:
+			left = 100 - covered[FREIGHT, INVOICE, part.document]
+			part.units = round(part.units * min(max(left, 0), 100) / 100)
+			part.amount = engine.money(part.units)
+		engine.parts = before + [part for part in engine.parts if part.units]
+
+		commission, rows = defaultdict(int), defaultdict(list)
+		seen = set()
+		for row in [*self.sales.values(), *self.returns]:
+			sale = self.sales[self.original[row.name]]
+			if row.parent not in seen:
+				seen.add(row.parent)
+				commission[sale.parent] += engine.units(row.total_commission)
+			if row.name in self.sales:
+				rows[row.parent].append(row)
+		for name, units in commission.items():
+			left = 100 - covered[COMMISSION, INVOICE, name]
+			if units > 0 and left > 0:
+				payable = [row for row in rows[name] if row.grant_commission] or rows[name]
+				for row, part in by_amount(payable, round(units * min(left, 100) / 100)):
+					engine.add(line, COMMISSION, part, VALUE, row, posting_date=row.posting_date)
+		for part in engine.parts:
+			if not part.gl_entry:
+				part.method, part.estimate = ESTIMATE, 1
+
+
+def quantity(row):
+	return Fraction(str(abs(flt(row.stock_qty))))
+
+
+def by_amount(rows, units):
+	"""Divide by net amount; by quantity when the rows are free of charge."""
+	for field in ("base_net_amount", "stock_qty"):
+		weights = {i: Fraction(str(abs(flt(row[field])))) for i, row in enumerate(rows)}
+		if sum(weights.values()):
+			return [(rows[i], part) for i, part in apportion(units, weights).items()]
+	return []
+
+
+def in_batches(names, reader):
+	names = sorted({name for name in names if name})
+	out = []
+	for start in range(0, len(names), coverage.BATCH):
+		out += reader(names[start : start + coverage.BATCH])
+	return out
+
+
+def sales_rows(kind, field, names):
+	"""Item rows of submitted invoices or deliveries, with what the analysis needs of their document."""
+	item = frappe.get_meta(f"{kind} Item")
+	if kind == INVOICE:
+		# older ERPNext 15 does not keep the row's share of the document discount
+		shared = "i.distributed_discount_amount" if item.has_field("distributed_discount_amount") else "0"
+		extra = f"""i.sales_invoice_item original_row, i.sales_order, p.update_stock, p.total_commission, i.grant_commission,
+			i.discount_account, p.additional_discount_account, p.conversion_rate, i.base_amount,
+			i.discount_amount * i.qty row_discount, {shared} shared_discount"""
+	else:
+		extra = "i.si_detail"
+	rows = in_batches(
+		names,
+		lambda batch: frappe.db.sql(
+			f"""select i.name, i.parent, p.company, p.posting_date, p.is_return, p.return_against, p.customer,
+				p.customer_name, p.customer_group, p.territory, i.item_code, i.item_name, i.item_group,
+				i.stock_qty, i.stock_uom, i.base_net_amount, i.total_weight, i.weight_uom, i.dn_detail,
+				i.so_detail, {extra}
+			from `tab{kind} Item` i join `tab{kind}` p on p.name = i.parent
+			where p.docstatus = 1 and {field} in %s order by i.parent, i.idx""",
+			(batch,),
+			as_dict=True,
+		),
+	)
+	for row in rows:
+		row.doctype = kind
+		row.discount = row_discount(row) if kind == INVOICE else 0
+	return rows
+
+
+def row_discount(row):
+	"""The row's own discount and its share of the document's, in company currency and without tax."""
+	shared = flt(row.shared_discount) * flt(row.conversion_rate)
+	taxed = flt(row.base_amount) - shared
+	without_tax = flt(row.base_net_amount) / taxed if taxed else 1
+	return (flt(row.row_discount) * flt(row.conversion_rate) + shared) * without_tax
+
+
+def stock_values(vouchers):
+	"""{document row: cost of the goods that left}, from the stock ledger."""
+	out = {}
+	for kind in (INVOICE, DELIVERY):
+		for row in in_batches(
+			vouchers.get(kind, ()),
+			lambda batch, kind=kind: frappe.db.sql(
+				"""select voucher_detail_no name, -sum(stock_value_difference) value from `tabStock Ledger Entry`
+				where voucher_type = %s and voucher_no in %s and is_cancelled = 0 group by voucher_detail_no""",
+				(kind, batch),
+				as_dict=True,
+			),
+		):
+			out[row.name] = row.value
+	return out
+
+
+def read_links(names, target_type=None):
+	"""Sales Cost Links by their source row, or by their target, whose source is still submitted."""
+	where = "l.target_type = %(type)s and l.target" if target_type else "l.source_row"
+	return frappe.db.sql(
+		f"""select l.name, l.source_type, l.source, l.source_row, l.target_type, l.target, l.share, l.covers,
+			l.account, l.amount, coalesce(pi.posting_date, je.posting_date) posting_date
+		from `tab{LINK}` l
+		left join `tabPurchase Invoice` pi on l.source_type = 'Purchase Invoice' and pi.name = l.source
+		left join `tabJournal Entry` je on l.source_type = 'Journal Entry' and je.name = l.source
+		where coalesce(pi.docstatus, je.docstatus) = 1 and {where} in %(names)s order by l.name""",
+		{"type": target_type, "names": names},
+		as_dict=True,
+	)
+
+
+def read_journal_references(names, field="a.parent"):
+	"""Journal rows ERPNext itself ties to an invoice, such as deferred revenue."""
+	return frappe.db.sql(
+		f"""select a.name, a.parent, a.reference_name, a.reference_detail_no
+		from `tabJournal Entry Account` a join `tabAccount` c on c.name = a.account
+		where a.docstatus = 1 and a.reference_type = 'Sales Invoice' and c.report_type = %s and {field} in %s""",
+		(coverage.PL, names),
+		as_dict=True,
+	)
+
+
+class Deliveries(set):
+	"""Delivery notes of one shipment, with the freight agreed for it."""
+
+	amount = 0
+
+
+def read_shipments(shipments=None, deliveries=None):
+	"""{shipment: Deliveries}. From deliveries: the whole of every shipment they are in."""
+	if deliveries is not None:
+		shipments = {
+			row.parent
+			for row in in_batches(
+				deliveries,
+				lambda batch: frappe.db.sql(
+					"select parent from `tabShipment Delivery Note` where delivery_note in %s and docstatus = 1",
+					(batch,),
+					as_dict=True,
+				),
+			)
+		}
+	out = {}
+	for row in in_batches(
+		shipments,
+		lambda batch: frappe.db.sql(
+			"""select p.name, p.shipment_amount, d.delivery_note
+			from `tabShipment` p join `tabShipment Delivery Note` d on d.parent = p.name
+			where p.docstatus = 1 and p.name in %s""",
+			(batch,),
+			as_dict=True,
+		),
+	):
+		out.setdefault(row.name, Deliveries()).add(row.delivery_note)
+		out[row.name].amount = flt(row.shipment_amount)
+	return out

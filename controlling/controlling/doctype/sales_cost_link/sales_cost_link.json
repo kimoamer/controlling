@@ -1,0 +1,199 @@
+{
+ "actions": [],
+ "autoname": "SCL-.YYYY.-.#####",
+ "creation": "2026-12-19 22:00:00.000000",
+ "description": "Ties a freight, commission or other selling cost to the sale it was paid for. It posts nothing.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "source_type",
+  "source",
+  "source_row",
+  "cb1",
+  "target_type",
+  "target",
+  "sb1",
+  "share",
+  "covers",
+  "cb2",
+  "account",
+  "amount",
+  "company",
+  "currency",
+  "sb2",
+  "note"
+ ],
+ "fields": [
+  {
+   "fieldname": "source_type",
+   "fieldtype": "Select",
+   "label": "Cost Document Type",
+   "options": "Purchase Invoice\nJournal Entry",
+   "default": "Purchase Invoice",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Dynamic Link",
+   "label": "Cost Document",
+   "options": "source_type",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "source_row",
+   "fieldtype": "Autocomplete",
+   "label": "Row of the Cost Document",
+   "search_index": 1,
+   "description": "Blank: the document's only row of cost."
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "target_type",
+   "fieldtype": "Select",
+   "label": "Sale Document Type",
+   "options": "Delivery Note\nSales Invoice\nShipment",
+   "default": "Delivery Note",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "target",
+   "fieldtype": "Dynamic Link",
+   "label": "Sale Document",
+   "options": "target_type",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "sb1",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "share",
+   "fieldtype": "Percent",
+   "label": "Share of the Row %",
+   "default": "100",
+   "in_list_view": 1,
+   "description": "When one row of the cost covers several sales, add a link for each with its share."
+  },
+  {
+   "fieldname": "covers",
+   "fieldtype": "Percent",
+   "label": "Part of the Estimate It Replaces %",
+   "default": "100",
+   "description": "100 when the cost is final. A carrier's invoice for half of the shipment replaces 50."
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "account",
+   "fieldtype": "Link",
+   "label": "Account",
+   "options": "Account",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "label": "Row Amount",
+   "options": "currency",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "fetch_from": "company.default_currency",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "sb2",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Note"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-19 22:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Sales Cost Link",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Accounts User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1,
+   "delete": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1,
+   "delete": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1,
+   "delete": 1
+  },
+  {
+   "role": "Auditor",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

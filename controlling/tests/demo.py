@@ -9,6 +9,7 @@ ACTIVITIES = {
 	"service": {
 		"company": "Demo University",
 		"abbr": "DUNI",
+		"sales": "services",
 		"centers": ["Shared Services", "Program One", "Program Two", "Program Three"],
 		# date, expense or income account, {cost center: debit minus credit}; the rest goes to Cash
 		"entries": [
@@ -30,6 +31,7 @@ ACTIVITIES = {
 	"factory": {
 		"company": "Demo Factory",
 		"abbr": "DFAC",
+		"sales": "goods",
 		"centers": ["Utilities", "Preparation", "Processing", "Packing", "Wrapping", "Selling"],
 		"entries": [
 			("2026-03-05", "Utility Expenses", {"Utilities": 100000, "Preparation": 20000}),
@@ -63,12 +65,16 @@ ACTIVITIES = {
 
 
 def create():
+	from controlling.tests import sales
+
 	for activity in ACTIVITIES.values():
 		if not frappe.db.exists("Company", activity["company"]):
 			build(activity)
 		add_centers(activity)
 		if not frappe.db.exists("Allocation Cycle", {"company": activity["company"]}):
 			configure(activity)
+		if not frappe.db.exists("Sales Invoice", {"company": activity["company"]}):
+			getattr(sales, activity["sales"])(activity["company"])
 	frappe.db.commit()  # run by hand from bench
 
 

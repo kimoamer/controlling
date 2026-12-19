@@ -11,7 +11,16 @@ CUSTOM_FIELDS = {
 			"options": "\nRequired\nOptional",
 			"insert_after": "account_type",
 			"description": "Blank: taken from the parent account. With no parent setting, Profit and Loss accounts require a cost center and Balance Sheet accounts do not.",
-		}
+		},
+		{
+			"fieldname": "controlling_margin_component",
+			"label": "Profitability Component",
+			"fieldtype": "Select",
+			"options": "\nSales\nCost of Goods Sold\nFreight\nCommission\nOther Cost to Serve\nOverhead and Other",
+			"insert_after": "controlling_cost_center_policy",
+			"depends_on": "eval:doc.report_type == 'Profit and Loss' || doc.is_group",
+			"description": "Where the profitability report shows it. Blank: taken from the parent account, else from the account's type.",
+		},
 	],
 	"Cost Center": [
 		{
@@ -31,7 +40,16 @@ CUSTOM_FIELDS = {
 			"default": "1",
 			"insert_after": "cost_center",
 			"description": "Whoever prepares an allocation cycle, a key figure reading or an allocation run cannot approve it.",
-		}
+		},
+		{
+			"fieldname": "controlling_service_basis",
+			"label": "Cost to Serve Divided By",
+			"fieldtype": "Select",
+			"options": "Weight\nNet Amount\nQuantity",
+			"default": "Weight",
+			"insert_after": "controlling_separate_approver",
+			"description": "How a freight or other selling cost linked to a whole document is divided over its rows; a commission always follows the net amount. A row without a weight or with another unit stops the division: the customer is known then, the item is not.",
+		},
 	],
 }
 

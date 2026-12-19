@@ -34,8 +34,10 @@ def changed_runs(company, from_date, to_date):
 	)
 
 
-def applied(company, from_date, to_date):
-	"""(lines of the runs wholly inside the period, names of the runs it cuts), as the user may read them."""
+def applied(company, from_date, to_date, by_entry=False):
+	"""(lines of the runs wholly inside the period, names of the runs it cuts), as the user may read them.
+
+	by_entry also keeps the ledger line each amount was taken from."""
 	runs = frappe.get_all(
 		"Allocation Run",
 		filters={
@@ -47,6 +49,7 @@ def applied(company, from_date, to_date):
 		fields=["name", "from_date", "to_date"],
 	)
 	inside = [r.name for r in runs if str(r.from_date) >= str(from_date) and str(r.to_date) <= str(to_date)]
+	group = "allocation_run, account, cost_center, origin_cost_center, holder_type, holder, sequence"
 	lines = frappe.get_list(
 		LINE,
 		filters={"allocation_run": ("in", inside or [""])},
@@ -59,8 +62,9 @@ def applied(company, from_date, to_date):
 			"holder",
 			"sequence",
 			"sum(amount) as amount",
+			*(["gl_entry", "max(posting_date) as posting_date"] if by_entry else []),
 		],
-		group_by="allocation_run, account, cost_center, origin_cost_center, holder_type, holder, sequence",
+		group_by=group + ", gl_entry" * by_entry,
 		limit_page_length=0,
 	)
 	return lines, sorted({r.name for r in runs} - set(inside))

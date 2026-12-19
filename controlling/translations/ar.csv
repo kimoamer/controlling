@@ -235,3 +235,60 @@ Valid To,سارية حتى
 Statement,القائمة
 Cost Center Allocation,توزيع مركز التكلفة
 Applied runs of the period,التشغيلات النافذة في الفترة
+Sales Profitability,ربحية المبيعات
+Sales Cost Link,ربط تكلفة ببيع
+Cost Document Type,نوع مستند التكلفة
+Cost Document,مستند التكلفة
+Row of the Cost Document,سطر مستند التكلفة
+Blank: the document's only row of cost.,فارغ: سطر التكلفة الوحيد في المستند.
+Sale Document Type,نوع مستند البيع
+Sale Document,مستند البيع
+Share of the Row %,نصيب البيع من السطر %
+"When one row of the cost covers several sales, add a link for each with its share.",إذا كان سطر التكلفة يخص أكثر من بيع، أضف ربطًا لكل بيع بنصيبه.
+Part of the Estimate It Replaces %,الجزء الذي يحل محله من التقدير %
+100 when the cost is final. A carrier's invoice for half of the shipment replaces 50.,100 عندما تكون التكلفة نهائية. فاتورة ناقل لنصف الشحنة تحل محل 50.
+Row Amount,مبلغ السطر
+Link to a Sale,ربط ببيع
+Profitability Component,بند الربحية
+Freight,الشحن
+Other Cost to Serve,تكاليف خدمة أخرى
+Overhead and Other,إدارة وأخرى
+"Where the profitability report shows it. Blank: taken from the parent account, else from the account's type.",مكان الحساب في تقرير الربحية. فارغ: يؤخذ من الحساب الأب، ثم من نوع الحساب.
+Cost to Serve Divided By,أساس قسمة تكلفة الخدمة
+"How a freight or other selling cost linked to a whole document is divided over its rows; a commission always follows the net amount. A row without a weight or with another unit stops the division: the customer is known then, the item is not.",كيف تُقسم تكلفة الشحن أو البيع المرتبطة بمستند كامل على سطوره. العمولة تتبع صافي المبلغ دائمًا. إذا كان سطر بلا وزن أو بوحدة مختلفة تتوقف القسمة، فيكون العميل معلومًا والصنف غير منسوب.
+{0} is not submitted,{0} غير معتمد
+Choose a row of {0} that is a cost of the Profit and Loss statement,اختر سطرًا من {0} يخص قائمة الدخل
+{0} is from 0 to 100,{0} من 0 إلى 100
+Enter the share of the row that belongs to this sale,أدخل نصيب هذا البيع من السطر
+{0}% of this row is already linked to other sales,{0}% من هذا السطر مرتبط بالفعل ببيع آخر
+More than the whole row,أكثر من السطر كله
+{0} cannot hold the cost of a sale,{0} لا يحمل تكلفة بيع
+Sales Document,مستند البيع
+Not Attributed,غير منسوب
+Net Quantity,صافي الكمية
+Sales Before Discount,المبيعات قبل الخصم
+Net Sales,صافي المبيعات
+"Estimated, Not Posted Yet",تقدير لم يُقيد بعد
+Profit After Service,الربح بعد الخدمة
+After Service %,بعد الخدمة %
+Operating Profit,ربح التشغيل
+Operating Margin %,هامش التشغيل %
+"Amount, Cost Positive",المبلغ، التكلفة موجبة
+How It Was Attributed,طريقة النسبة
+Document Row,سطر المستند
+By Net Amount,بصافي المبلغ
+Linked Sale,بيع مرتبط
+"Linked Customer, No Basis for the Item",عميل مرتبط، بلا أساس للصنف
+"Estimate, Not Posted",تقدير غير مقيد
+Sales invoiced in the period with all that was posted for them up to the chosen date. Do not add it to the result by posting period.,مبيعات الفترة بكل ما قُيد لها حتى التاريخ المختار. لا تجمعها مع نتيجة فترة القيد.
+The ledger of the period: the operating profit is that of the Profit and Loss statement.,أستاذ الفترة: ربح التشغيل هنا هو نفسه في قائمة الدخل.
+"Delivered with these sales and not invoiced yet, so not included: {0}.",تم تسليمه مع هذه المبيعات ولم يُفوتر بعد، لذلك لم يدخل: {0}.
+The first {0} of {1} lines are shown. Use the filters to see the rest.,معروض أول {0} من {1} سطر. استخدم المرشحات لرؤية الباقي.
+Period Of,الفترة حسب
+Posting Period,تاريخ القيد
+Sales of the Period,مبيعات الفترة
+Costs Posted Until,التكاليف المقيدة حتى
+Then By,ثم حسب
+Returned Sales,مرتجعات المبيعات
+Shipment,شحنة
+{0} does not belong to {1},{0} لا يتبع {1}

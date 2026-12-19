@@ -17,6 +17,7 @@ import frappe
 from frappe import _
 from frappe.permissions import has_user_permission
 from frappe.utils import cint, flt, getdate
+from pypika.terms import Criterion
 
 from controlling import capabilities, management_lines
 
@@ -78,6 +79,7 @@ def read(filters):
 		line.runs = moved.runs if moved else None
 		line.reasons = ["RUN_CONSUMED"] if moved else []
 		line.proof = line.source_rows = line.source_row = line.item = line.allocated_from = None
+		line.rows = []  # [(document row, its percentage on this cost center)]
 		if line.cost_center:
 			if not center or center.is_group:
 				line.reasons.append("CC_INVALID")
@@ -126,17 +128,28 @@ def check_filters(filters):
 
 
 def get_accounts(company):
-	"""{account: report_type, lft, rgt, required}. A blank policy is taken from the nearest parent."""
+	"""{account: report_type, lft, rgt, required, component}. A blank setting is taken from the nearest parent."""
 	accounts = {}
 	for a in frappe.get_all(
 		"Account",
 		filters={"company": company},
-		fields=["name", "parent_account", "report_type", "lft", "rgt", "controlling_cost_center_policy"],
+		fields=[
+			"name",
+			"parent_account",
+			"root_type",
+			"account_type",
+			"report_type",
+			"lft",
+			"rgt",
+			"controlling_cost_center_policy",
+			"controlling_margin_component",
+		],
 		order_by="lft",  # a parent is always read before its children
 	):
 		parent = accounts.get(a.parent_account)
 		a.policy = a.controlling_cost_center_policy or (parent.policy if parent else None)
 		a.required = a.policy == "Required" if a.policy else a.report_type == PL
+		a.component = a.controlling_margin_component or (parent.component if parent else None)
 		accounts[a.name] = a
 	return accounts
 
@@ -186,6 +199,13 @@ def read_ledger(filters, accounts):
 		.where(gle.posting_date <= getdate(filters.to_date))
 		.where(gle.account.isin(selected_accounts(filters, accounts) or [""]))
 	)
+	if filters.get("vouchers"):  # {voucher type: names}
+		query = query.where(
+			Criterion.any(
+				(gle.voucher_type == kind) & gle.voucher_no.isin(list(names))
+				for kind, names in filters.vouchers.items()
+			)
+		)
 	for field in ("voucher_type", "voucher_no"):
 		if filters.get(field):
 			query = query.where(gle[field] == filters[field])
@@ -261,7 +281,9 @@ def prove_account(by_center, rows, allocations):
 	for center, lines in by_center.items():
 		direct = row_centers.get(center) or row_centers.get(None) or []
 		sources = [cc for cc, targets in shares.items() if center in targets]
-		used = direct + [row for cc in sources for row in row_centers[cc]]
+		parts = [(row, 100) for row in direct]
+		parts += [(row, shares[cc][center]) for cc in sources for row in row_centers[cc]]
+		used = [row for row, _percentage in parts]
 		if sources:
 			expected = expected_share(center, direct, sources, row_centers, shares, total)
 			fits = expected is not None and close(total[center], expected, len(used))
@@ -278,6 +300,7 @@ def prove_account(by_center, rows, allocations):
 		item = items.pop() if len(items) == 1 else None
 		for line in lines:
 			line.proof = proof
+			line.rows = parts
 			line.source_rows = len(used)
 			line.item = item
 			line.source_row = used[0].name if len(used) == 1 else None
@@ -317,9 +340,11 @@ def read_rows(voucher_type, names):
 			where {"parenttype = %(type)s and parent" if child else "name"} in %(names)s
 				and ifnull({source["account"]}, '') != ''"""
 		for start in range(0, len(names), BATCH):
-			yield from frappe.db.sql(
+			for row in frappe.db.sql(
 				sql, {"type": voucher_type, "names": names[start : start + BATCH]}, as_dict=True
-			)
+			):
+				row.doctype = source["doctype"]
+				yield row
 
 
 def get_allocations(company):

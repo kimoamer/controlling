@@ -2,6 +2,24 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.3.0 - 2026-12-19
+
+Profitability of sales, on the same ledger lines and allocation runs. Nothing is posted to the ledger.
+
+### Added
+- Report **Sales Profitability**: net sales, cost of goods sold, freight, commission and profit by item, item
+  group, customer, customer group, territory, cost center, month or sales document, down to the ledger line.
+  By posting period it equals the Profit and Loss statement; by sales of the period it follows each sale to
+  the costs posted for it later, and to the part of its estimates no document covers yet.
+- **Sales Cost Link**: ties a row of a carrier's or partner's document to a shipment, a delivery or an invoice.
+  It is opened from the purchase invoice or journal entry, and never keeps a document from being cancelled.
+- Account field **Profitability Component**, inherited by child accounts.
+- Company field **Cost to Serve Divided By**: weight, net amount or quantity.
+
+### Changed
+- `coverage.read` lines also carry `rows`, the document rows that prove them, and accept `vouchers` as a filter.
+  Data contract stays 1.
+
 ## 0.2.0 - 2026-12-19
 
 Management allocation, on the same amounts the coverage report shows. Nothing is posted to the ledger.

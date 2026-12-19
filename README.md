@@ -9,6 +9,8 @@ Nothing here posts to the ledger. Open the **Controlling** workspace:
 2. **Allocation Cycle** holds the policy: what to take, by which basis, to whom. Someone else approves it.
 3. **Allocation Run** previews a cycle for a period. Submitting puts it in effect, cancelling reverses it.
 4. **Cost After Allocation** shows each cost center before and after, down to products or customers.
+5. **Sales Profitability** follows each sale from its price to the profit left after its goods, freight,
+   commission and allocated costs. **Sales Cost Link** ties a late freight or commission bill to its sale.
 
 The same code serves any activity; `controlling/tests/demo.py` builds a university and a factory from settings.
 
