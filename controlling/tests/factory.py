@@ -283,6 +283,7 @@ def expect(events, landed=True):
 		"ledger": defaultdict(float),
 		"sales": {},
 		"absorbed": defaultdict(float),
+		"loaded": defaultdict(float),
 		"cogs": defaultdict(float),
 		"revenue": defaultdict(float),
 		"readings": {},
@@ -320,6 +321,8 @@ def expect(events, landed=True):
 				used = {c: stock.take(c, STORES, q) for c, q in order["used"].items()}
 			operating = {op: spent * RATES[op] for op, spent in order["hours"].items()}
 			loaded = sum(operating.values()) * part
+			for op, amount in operating.items():
+				out["loaded"][month, op] += amount * part
 			good = made * (1 - LOSS.get(order["item"], 0) / 100)
 			total = sum(used.values()) + loaded
 			stock.put(order["item"], STORES if order["item"] == MIX else FINISHED, good, total)
@@ -902,7 +905,8 @@ def check():
 		)[1]
 		results = {row["cost_center"]: row["result"] for row in rows if row.get("cost_center")}
 		for center in (*DEPARTMENTS, "Utilities", "Maintenance", "Quality", "Administration"):
-			compare("cost after allocation", results.get(name(center)), cost[center])
+			left = cost[center] - want["loaded"].get((number, center), 0)
+			compare("cost after allocation", results.get(name(center)), left)
 		capacity = production.capacity(period).centers
 		for center in DEPARTMENTS:
 			row, (hours, fixed, _variable) = capacity[name(center)], PRICES[center]

@@ -434,6 +434,41 @@ def review(order):
 	return "; ".join(text for failed, text in tests if failed)
 
 
+def loaded_by_department(lines, company):
+	"""([(account, cost center, amount)], cost with no known department) for the ledger lines of a period.
+
+	ERPNext credits the operating cost on the cost center of the goods. The operation on each row of the stock
+	entry says whose work it was, so the credit is moved there: the moves add up to zero. Nothing is posted."""
+	posted = defaultdict(lambda: defaultdict(float))
+	for line in lines:
+		if line.voucher_type == "Stock Entry":
+			posted[line.voucher_no, line.account][line.cost_center] += line.amount
+	centers = set(workstation_centers(company).values())
+	moves, unknown = [], 0.0
+	for row in in_batches(
+		"""select c.parent voucher_no, c.expense_account account, w.controlling_cost_center center,
+			sum(c.base_amount) amount
+		from `tabLanded Cost Taxes and Charges` c join `tabStock Entry` s on s.name = c.parent
+		left join `tabWork Order Operation` o on o.name = c.operation_id and o.parent = s.work_order
+		left join `tabWorkstation` w on w.name = o.workstation
+		where c.parenttype = 'Stock Entry' and (c.has_operating_cost = 1 or c.has_corrective_cost = 1)
+			and c.parent in %(names)s
+		group by c.parent, c.expense_account, w.controlling_cost_center""",
+		{voucher for voucher, _account in posted},
+	):
+		held = posted.get((row.voucher_no, row.account), {})
+		total = sum(held.values())
+		if not flt(total, 2):
+			continue
+		if row.center not in centers:
+			unknown += flt(row.amount)
+			continue
+		for center, amount in held.items():
+			part = amount * abs(flt(row.amount) / total)
+			moves += [(row.account, center, -part), (row.account, row.center, part)]
+	return moves, unknown
+
+
 def workstation_centers(company):
 	return dict(
 		frappe.db.sql(

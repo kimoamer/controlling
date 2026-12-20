@@ -391,3 +391,7 @@ Other Cost,تكلفة أخرى
 Scrap Returned to Stock,خردة عادت للمخزون
 Fixed,ثابت
 Variable,متغير
+Loaded on Goods,المحمّل على الإنتاج
+The cost loaded on goods is shown at the department of each operation. What is left in a department was not charged to goods; a negative amount was charged above its cost.,التكلفة المحمّلة على الإنتاج تظهر عند قسم كل عملية. المتبقي في القسم لم يُحمّل على الإنتاج، والمبلغ السالب حُمّل بأكثر من تكلفته.
+"Loaded on goods without a known department, and left where it was posted: {0}.",محمّل على الإنتاج دون قسم معروف، وتُرك في المركز الذي سُجل عليه: {0}.
+"Ties a freight, commission or other selling cost to the sale it was paid for. It posts nothing.",يربط تكلفة شحن أو عمولة أو بيع أخرى بالبيع الذي دُفعت من أجله. لا يُرحّل أي قيد.

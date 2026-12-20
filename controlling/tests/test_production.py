@@ -73,6 +73,23 @@ class TestProduction(FrappeTestCase):
 			[f"{name} - TPRD" for name, _hours, _rate in orders.DEPARTMENTS],
 		)
 		self.assertEqual((rows[-1].cost, rows[-1].not_loaded), (180000, 0))
+		# the ledger credits it all on the center of the goods; each department gets its own
+		result = run_report(
+			"Cost After Allocation",
+			filters={"company": self.company, "view": "Cost Centers", **APRIL},
+			ignore_prepared_report=True,
+		)["result"]
+		loaded = {r["cost_center"]: r["loaded"] for r in result if isinstance(r, dict) and r.get("loaded")}
+		self.assertEqual(
+			loaded,
+			{
+				"Main - TPRD": 180000,
+				"Preparation - TPRD": -30000,
+				"Processing - TPRD": -60000,
+				"Packing - TPRD": -72000,
+				"Wrapping - TPRD": -18000,
+			},
+		)
 		self.assertEqual((rows[-1].rate, rows[-1].hours), (None, 1000))  # hours add up, rates do not
 		rows, result = self.report("Department Capacity")
 		self.assertEqual({(r.normal_hours, r.used_percent, r.unused) for r in rows[:4]}, {(None, None, None)})

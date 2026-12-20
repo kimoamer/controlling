@@ -24,6 +24,7 @@ what is available.
 | 0.4.0 | Account · `controlling_cost_behavior` | Set by the accountant, inherited by children | Fixed or variable cost of a department |
 | 0.4.0 | Activity Price | Normal hours and planned cost, approved once for a period | The standard rate of an operation |
 | 0.4.0 | Report *Production Cost* | Work orders, job cards, stock entries, both ledgers, and `coverage.read` for capacity | Cost, process, differences and capacity |
+| 0.5.0 | Report *Cost After Allocation* · Loaded on Goods | The operation on each cost row of a stock entry, its workstation's cost center, and `coverage.read` | Cost a department did not charge to goods |
 | later, only if the report proves the need | Derivation Rule | Lines with `CC_DEFAULT` or `CC_MISSING` | Proposed cost center |
 | in Financial Budget | Plan Version | Run results by contract | Plan and its release |
 
@@ -105,7 +106,10 @@ and the cost components of manufactured goods.
 The report needs an accounting role, not a right on work orders. A company without production has empty views and
 nothing to set up.
 
-Not in 0.4.0: splitting the loaded cost into an account for each department, correcting valuation, equivalent units
+8. *Cost After Allocation* moves the credit of the loaded cost from the center of the goods to the department of each
+   operation, by the same marks. Allocation runs still take a department's whole cost: the credit is not in their pool.
+
+Not in 0.5.0: posting the loaded cost to an account for each department, correcting valuation, equivalent units
 for long processes, joint products, subcontracting, and filling prices from a plan.
 
 ## Versions

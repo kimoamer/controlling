@@ -1,7 +1,8 @@
 # Copyright (c) 2026, kimoamer and contributors
 # For license information, please see license.txt
 
-"""The ledger by cost center, what applied allocation runs moved, and the result.
+"""The ledger by cost center, the operating cost loaded on goods by department, what applied allocation runs
+moved, and the result.
 
 Moves add up to zero, so the totals of the ledger and of the result are the same."""
 
@@ -9,8 +10,9 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
+from frappe.utils import flt
 
-from controlling import allocation, capabilities, coverage, management_lines
+from controlling import allocation, capabilities, coverage, management_lines, production
 from controlling.controlling.report.cost_center_and_statement_coverage.cost_center_and_statement_coverage import (
 	column,
 	money,
@@ -41,9 +43,15 @@ def execute(filters=None):
 			return line.cost_center or "", "", *((line.holder_type, line.holder) if detail else ("", ""))
 		return line.cost_center or "", "", "", ""
 
-	totals = defaultdict(lambda: {"ledger": 0.0, "given": 0.0, "received": 0.0})
+	totals = defaultdict(lambda: {"ledger": 0.0, "loaded": 0.0, "given": 0.0, "received": 0.0})
 	for line in data.lines:
 		totals[key(line)]["ledger"] += line.amount
+	# part of the ledger would move the credit of one department and not of the others
+	loads, unknown = (
+		([], 0.0) if data.restricted else production.loaded_by_department(data.lines, filters.company)
+	)
+	for account, center, amount in loads:
+		totals[key(frappe._dict(account=account, cost_center=center))]["loaded"] += amount
 	# net by segment: a segment that only details a center neither gives nor receives for it
 	moves = defaultdict(float)
 	for line in lines:
@@ -66,10 +74,10 @@ def execute(filters=None):
 		# a beneficiary that passed everything on is already counted in those it passed it to
 		if any(abs(amount) > 0.00001 for amount in ([sum(amounts.values())] if name else amounts.values()))
 	]
-	return columns(filters.view), rows, message(data, cut)
+	return columns(filters.view, bool(loads)), rows, message(data, cut, bool(loads), unknown)
 
 
-def columns(view):
+def columns(view, loaded):
 	out = [column("cost_center", _("Cost Center"), "Link", 240, "Cost Center")]
 	if view == BY_ACCOUNT:
 		out.append(column("account", _("Account"), "Link", 260, "Account"))
@@ -81,6 +89,7 @@ def columns(view):
 	return [
 		*out,
 		money("ledger", _("Ledger")),
+		*([money("loaded", _("Loaded on Goods"))] if loaded else []),
 		money("given", _("Allocated to Others")),
 		money("received", _("Received From Others")),
 		money("result", _("After Allocation")),
@@ -88,8 +97,20 @@ def columns(view):
 	]
 
 
-def message(data, cut):
+def message(data, cut, loaded, unknown):
 	notes = [_("Management view: nothing here is posted. Costs are positive, income is negative.")]
+	if loaded:
+		notes.append(
+			_(
+				"The cost loaded on goods is shown at the department of each operation. What is left in a department was not charged to goods; a negative amount was charged above its cost."
+			)
+		)
+	if flt(unknown, 2):
+		notes.append(
+			_("Loaded on goods without a known department, and left where it was posted: {0}.").format(
+				frappe.format_value(unknown, {"fieldtype": "Currency", "options": "currency"}, data)
+			)
+		)
 	if cut:
 		notes.append(
 			_("Not included, their period is only partly inside this one: {0}.").format(", ".join(cut))

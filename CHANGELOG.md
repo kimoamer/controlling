@@ -2,6 +2,13 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.5.0 - 2026-12-20
+
+### Added
+- **Cost After Allocation** shows the operating cost loaded on goods at the department of each operation. ERPNext
+  credits it on the cost center of the goods, so departments looked as if nothing had been charged. What is left in a
+  department is the cost no product carried. Loading without a known operation stays where it was posted, and is said.
+
 ## 0.4.1 - 2026-12-20
 
 ### Fixed
