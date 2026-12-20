@@ -119,7 +119,7 @@ def find_orders(filters):
 		names &= {filters.work_order}
 	rows = in_batches(
 		"""select w.name, w.production_item item_code, w.item_name, i.item_group, w.status, w.qty, w.bom_no,
-			w.use_multi_level_bom, w.wip_warehouse, date(w.planned_start_date) planned_date, w.stock_uom,
+			w.use_multi_level_bom, w.wip_warehouse, date(w.planned_start_date) planned_date, i.stock_uom,
 			ifnull(b.process_loss_percentage, 0) loss_percent
 		from `tabWork Order` w join `tabItem` i on i.name = w.production_item
 		left join `tabBOM` b on b.name = w.bom_no

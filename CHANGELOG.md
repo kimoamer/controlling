@@ -2,6 +2,16 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.4.1 - 2026-12-20
+
+### Fixed
+- Production Cost shows the item's own stock unit. An order made by a program, not in its form, can hold the default one.
+
+### Added
+- `controlling/tests/factory.py`: a simulated factory of five months, 101 production orders and its month-end work, with
+  an independent calculation of every figure. `bench --site <test site> execute controlling.tests.factory.create`, then
+  `controlling.tests.factory.check`.
+
 ## 0.4.0 - 2026-12-19
 
 Cost of production, from the orders' own documents. Nothing is posted and no production document is changed.
