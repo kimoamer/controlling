@@ -2,6 +2,25 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.6.2 - 2026-12-21
+
+Owner decision: keep the precautionary hold of unclassified accounts apart from confirmed loading; make the
+result independent of the order of the steps.
+
+### Changed
+- A pre-allocation pass, before any step, sums the cost any step may take by origin department, account and
+  loading component. Classified accounts of one component together meet the confirmed loading first; the rest of
+  the component is pending review. Loading no classified account absorbed, and loading of unknown component, is a
+  separate precautionary balance over the unclassified accounts that never uses up confirmed loading. Every amount
+  is shared over the accounts by their cost and used once, so the step order and the account filters of the steps
+  no longer change what is eligible.
+- Each step shows Confirmed Loaded, Unabsorbed Cost Pending Review, Unclassified Cost Held and Eligible for
+  Allocation apart (`held` still totals every hold).
+
+### Added
+- `controlling/tests/test_epm_loading_order.py`, the owner's acceptance cases, and a site test of two product
+  steps in both orders.
+
 ## 0.6.1 - 2026-12-21
 
 From the follow-up review of 0.6.0 (Controlling_060_Followup): five acceptance cases failed.

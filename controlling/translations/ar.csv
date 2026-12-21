@@ -433,3 +433,12 @@ an applied run,تشغيل معتمد
 "{0}: {1} held for review, since goods already carry operating cost of this department whose cost component is unknown.",{0}: {1} محتجزة للمراجعة، لأن البضاعة تحمل بالفعل تكلفة تشغيل لهذا القسم بند تكلفتها غير معروف.
 "{0}, {1}: {2} held for review. The account is loaded through operation rates, and this ERPNext does not show what goods already carry.",{0}، {1}: {2} محتجزة للمراجعة. الحساب يُحمَّل عبر معدلات العمليات، وهذا الإصدار من ERPNext لا يبيّن ما تحمله البضاعة بالفعل.
 "{0}, {1}: {2} held until the account's Loaded Through Operation Rates As is set, since the department's operations loaded cost on goods.",{0}، {1}: {2} محتجزة حتى يُحدَّد «يُحمَّل عبر معدلات العمليات كبند» للحساب، لأن عمليات القسم حمّلت تكلفة على البضاعة.
+Confirmed Loaded,محمّل مؤكد
+Unabsorbed Cost Pending Review,تكلفة غير محمّلة قيد المراجعة
+Unclassified Cost Held,تكلفة غير مصنفة محتجزة
+Eligible for Allocation,مؤهل للتوزيع
+"Cost of the department and component that its operations already put on goods, sold or in stock.",تكلفة القسم والبند التي حمّلتها عملياته بالفعل على البضاعة، مباعة أو في المخزون.
+"Every amount held, the two held for loading included.",كل مبلغ محتجز، ومنها المبلغان المحتجزان بسبب التحميل.
+"Cost of a loaded component that the operations did not put on goods. Shown, never allocated.",تكلفة بند محمّل لم تحمّلها العمليات على البضاعة. تُعرض ولا توزع.
+"Cost of accounts without Loaded Through Operation Rates As, held as far as the department's loading may be theirs.",تكلفة حسابات بلا «يُحمَّل عبر معدلات العمليات كبند»، محتجزة بقدر ما قد يكون تحميل القسم منها.
+"{0}, {1}: {2} pending review. Its accounts are loaded through operation rates, and this ERPNext does not show what goods already carry.",{0}، {1}: {2} قيد المراجعة. حساباته تُحمَّل عبر معدلات العمليات، وهذا الإصدار من ERPNext لا يبيّن ما تحمله البضاعة بالفعل.

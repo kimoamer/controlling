@@ -488,6 +488,46 @@ class TestProduction(FrappeTestCase):
 		self.assertEqual(run.segments[2].held, 400)
 		self.assertIn("Salary", run.review_notes)
 
+	def test_step_order_does_not_change_what_is_eligible(self):
+		"""The pre-allocation pass on a site: Preparation's salaries (1,000) and office rent (300) go to an
+		item in two steps, salaries first or rent first. Its operations loaded 400 of labour."""
+		self.open_order()
+		frappe.db.set_value("Account", "Office Rent - TPRD", "controlling_loading_component", None)
+		demo.journal(self.company, "2026-04-10", "Salary", {"Preparation": 1000})
+		demo.journal(self.company, "2026-04-10", "Office Rent", {"Preparation": 300})
+		fields = ("loaded", "pending_review", "unclassified_held", "pool", "allocated")
+
+		def run(order, title):
+			policy = demo.cycle(
+				self.company,
+				title,
+				[
+					{
+						"source": "Preparation",
+						"account": account,
+						"method": "Equal Parts",
+						"target_type": "Item",
+					}
+					for account in order
+				],
+				[(i, PRODUCT, {}) for i in range(1, len(order) + 1)],
+			)
+			doc = frappe.get_doc(doctype="Allocation Run", cycle=policy.name, **APRIL).insert()
+			return tuple(sum(s.get(f) for s in doc.segments) for f in fields), doc
+
+		for salary, expected in (
+			# labour is classified: it meets the loading, rent has no part in it and moves
+			("Labour", (400, 600, 0, 300, 300)),
+			# nothing is classified: the 400 is held once, shared by cost, never per step
+			(None, (0, 0, 400, 900, 900)),
+		):
+			frappe.db.set_value("Account", "Salary - TPRD", "controlling_loading_component", salary)
+			first, doc = run(("Salary", "Office Rent"), f"_Test salaries first {salary}")
+			second, _doc = run(("Office Rent", "Salary"), f"_Test rent first {salary}")
+			self.assertEqual(first, expected)
+			self.assertEqual(second, expected)
+			self.assertEqual(doc.moved, expected[-1])
+
 
 class TestLoadingRows(FrappeTestCase):
 	def test_lump_detail_and_independent_cost_counted_once(self):

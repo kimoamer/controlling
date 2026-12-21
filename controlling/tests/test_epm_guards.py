@@ -534,7 +534,8 @@ class TestLoadedCostAcrossSteps(TestCase):
 			row = next(r for r in catalog(kind) if r.name == name)
 			return row.lft if fields == "lft" else row
 
-		with patch.object(frappe, "db", D(get_value=lookup)):
+		# only the catalog is replaced; a cold translation cache still reads the installed apps
+		with patch.object(frappe, "db", D(get_value=lookup, get_global=frappe.db.get_global)):
 			doc.validate()
 		return allocation.compute(policy, START, END)
 
