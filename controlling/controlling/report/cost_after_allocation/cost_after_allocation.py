@@ -12,7 +12,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from controlling import allocation, capabilities, coverage, management_lines, production
+from controlling import allocation, capabilities, coverage, production, profitability
 from controlling.controlling.report.cost_center_and_statement_coverage.cost_center_and_statement_coverage import (
 	column,
 	money,
@@ -33,7 +33,9 @@ def execute(filters=None):
 		}
 	)
 	accounts = coverage.get_accounts(filters.company)
-	lines, cut = management_lines.applied(filters.company, filters.from_date, filters.to_date)
+	lines, cut, data.conflicts = profitability.reviewed_moves(
+		data, (filters.company, filters.from_date, filters.to_date)
+	)
 
 	def key(line):
 		if filters.view == BY_ACCOUNT:
@@ -105,7 +107,9 @@ def message(data, cut, loaded, unknown):
 				"The cost loaded on goods is shown at the department of each operation. What is left in a department was not charged to goods; a negative amount was charged above its cost."
 			)
 		)
-	if flt(unknown, 2):
+	if unknown is None:
+		notes.append(_("Operation references are unavailable. Loading remains at the posted center."))
+	elif flt(unknown, 2):
 		notes.append(
 			_("Loaded on goods without a known department, and left where it was posted: {0}.").format(
 				frappe.format_value(unknown, {"fieldtype": "Currency", "options": "currency"}, data)
@@ -115,10 +119,12 @@ def message(data, cut, loaded, unknown):
 		notes.append(
 			_("Not included, their period is only partly inside this one: {0}.").format(", ".join(cut))
 		)
+	if data.conflicts:
+		notes.append(profitability.conflict_note(data.conflicts))
 	if data.changed_runs:
 		notes.append(
 			_(
-				"Ledger lines changed after these allocation runs were applied; reverse and repeat them: {0}."
+				"These runs were omitted because their ledger entries changed. Reverse and repeat them. {0}"
 			).format(", ".join(data.changed_runs))
 		)
 	if data.restricted:

@@ -2,6 +2,24 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.6.0 - 2026-12-21
+
+From the EPM review of 0.5.0 (patch reviewed and kept in `cb99966`, then completed).
+
+### Changed
+- Financial Budget's temporary allocation is decided line by line by its own rules (scope, line, dates, actual),
+  no longer by blocking the whole center. The rules read are stored on the run; unreadable rules hold the lines.
+- Allocations to products leave out cost the operations already loaded on goods for the same department and
+  component, and hold the difference for review. New account setting *Loaded Through Operation Rates As*.
+- A step takes a ledger line once across overlapping periods. A run that moves nothing says why.
+- Production Cost tells an ERPNext that marks no operating cost from an entry made before the marks.
+
+### Added
+- Permanent tests of the seven review cases, A08 dates and scopes, double loading, key figures, two carrier
+  invoices, books before and after each stage, and `controlling/tests/concurrency.py`, two sessions approving
+  at once on a test site.
+- Patch `v0_6.refresh_open_previews`: previews made before 0.6.0 must be refreshed. Approved runs are untouched.
+
 ## 0.5.0 - 2026-12-20
 
 ### Added

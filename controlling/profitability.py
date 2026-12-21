@@ -78,20 +78,137 @@ def posted(filters):
 	)
 	engine = Attribution(filters.company, data.currency)
 	moves, cut = management_lines.applied(*period, by_entry=True)
-	moved = defaultdict(float)
+	# The ledger side is restricted to P&L. Apply the same scope to BOTH sides of the run.
+	invalid = set(data.changed_runs or ())
+	moves = [
+		m
+		for m in moves
+		if m.allocation_run not in invalid and engine.accounts[m.account].report_type == coverage.PL
+	]
+	engine.load(data.lines)
+	reserved = linked_amounts(data.lines, engine.units, engine.links, engine.references)
+	moves, conflicts = reconcile_moves(data.lines, moves, reserved, engine.units)
+	moved = defaultdict(int)
 	for move in moves:
 		if move.gl_entry:
-			moved[move.gl_entry] += move.amount
-	engine.add_lines(data.lines, moved)
+			moved[move.gl_entry] += engine.units(move.amount)
+	engine.add_lines(data.lines, moved, loaded=True)
 	engine.add_moves([move for move in moves if not move.gl_entry])
 	return frappe._dict(
 		parts=engine.parts,
 		currency=data.currency,
 		restricted=data.restricted,
 		changed_runs=data.changed_runs,
+		conflicts=conflicts,
 		cut_runs=cut,
 		uninvoiced=0,
 	)
+
+
+def reconcile_moves(lines, moves, reserved, units):
+	"""A sale linked after approval may overlap a run. Keep both sides together in the report."""
+	taken = defaultdict(int)
+	for move in moves:
+		if move.gl_entry:
+			taken[move.gl_entry] -= units(move.amount)
+	overlap = set()
+	for line in lines:
+		direct = reserved.get(line.name, 0)
+		if not direct or not taken[line.name]:
+			continue
+		open_cost = units(line.amount) - direct
+		if open_cost * taken[line.name] < 0 or abs(taken[line.name]) > abs(open_cost):
+			overlap.add(line.name)
+	conflicts = {m.allocation_run for m in moves if m.gl_entry in overlap}
+	return [m for m in moves if m.allocation_run not in conflicts], sorted(conflicts, key=str)
+
+
+def cost_sources(lines):
+	"""Batch-read the same evidence for an allocation preview and the profitability report."""
+	rows, journals = set(), set()
+	for line in lines:
+		if line.voucher_type in ("Purchase Invoice", "Journal Entry"):
+			rows.update(r.name for r, _pct in line.rows)
+		if line.voucher_type == "Journal Entry":
+			journals.add(line.voucher_no)
+	links = defaultdict(list)
+	for link in in_batches(rows, read_links):
+		links[link.source_row].append(link)
+	references = {r.name: r for r in in_batches(journals, read_journal_references)}
+	return links, references
+
+
+def reserved_costs(lines, units):
+	return linked_amounts(lines, units, *cost_sources(lines))
+
+
+def reviewed_moves(data, period):
+	"""Keep the same conflict policy in the cost center and capacity views."""
+	moves, cut = management_lines.applied(*period, by_entry=True)
+	invalid = set(data.changed_runs or ())
+	moves = [m for m in moves if m.allocation_run not in invalid]
+	if not moves:
+		return moves, cut, []
+	precision = frappe.get_precision("GL Entry", "debit", currency=data.currency)
+	if precision is None:
+		precision = 2
+
+	def units(amount):
+		return round(flt(amount, precision) * 10**precision)
+
+	reserved = reserved_costs(data.lines, units)
+	moves, conflicts = reconcile_moves(data.lines, moves, reserved, units)
+	return moves, cut, conflicts
+
+
+def conflict_note(conflicts):
+	return _(
+		"Runs omitted because they overlap direct sales costs. Review and reverse if needed: {0}."
+	).format(", ".join(conflicts))
+
+
+def linked_amounts(lines, units, links, references):
+	out = {}
+	for line in lines:
+		if line.voucher_type in ("Purchase Invoice", "Journal Entry"):
+			parts = cost_parts(line, units, links, references)
+			if parts:
+				out[line.name] = sum(amount for _link, _reference, amount in parts)
+	return out
+
+
+def cost_parts(line, units, links, references):
+	"""Return direct portions in minor units of the ORIGINAL line, before any shared costs move."""
+	if line.voucher_type not in ("Purchase Invoice", "Journal Entry"):
+		return []
+	if line.proof in (coverage.AMOUNT, coverage.UNCERTAIN):
+		return []
+	weights = defaultdict(Fraction)
+	for row, percentage in line.rows:
+		weights[row.name] += Fraction(units(row.debit)) * Fraction(str(percentage))
+	if line.voucher_detail_no and line.voucher_detail_no in weights:
+		weights = {line.voucher_detail_no: Fraction(1)}
+	if not sum(weights.values()) or not any(k in links or k in references for k in weights):
+		return []
+	out = []
+	for name, amount in apportion(units(line.amount), weights).items():
+		matches = {
+			link.name: link
+			for link in links.get(name, ())
+			if (not link.get("source") or link.source == line.voucher_no)
+			and (not link.get("source_type") or link.source_type == line.voucher_type)
+		}
+		if matches:
+			shares = {key: Fraction(str(link.share)) for key, link in matches.items()}
+			unlinked = 100 - sum(shares.values())
+			if unlinked > 0:
+				shares[None] = unlinked
+			for key, part in apportion(amount, shares).items():
+				if key is not None and part:
+					out.append((matches[key], None, part))
+		elif name in references and references[name].parent == line.voucher_no:
+			out.append((None, references[name], amount))
+	return out
 
 
 def permitted():
@@ -119,9 +236,12 @@ class Attribution:
 	def __init__(self, company, currency):
 		self.company = company
 		self.accounts = coverage.get_accounts(company)
-		self.precision = frappe.get_precision("GL Entry", "debit", currency=currency) or 2
+		precision = frappe.get_precision("GL Entry", "debit", currency=currency)
+		self.precision = 2 if precision is None else precision
 		self.basis = frappe.get_cached_value("Company", company, "controlling_service_basis") or "Weight"
 		self.parts = []
+		self.links = {}
+		self.references = {}
 		self.rows = {}  # (doctype, document): its item rows
 		self.counted = set()  # rows whose quantity and discount are already on a part
 
@@ -131,10 +251,11 @@ class Attribution:
 	def money(self, units):
 		return flt(units / 10**self.precision, self.precision)
 
-	def add_lines(self, lines, moved=None):
-		self.load(lines)
+	def add_lines(self, lines, moved=None, loaded=False):
+		if not loaded:
+			self.load(lines)
 		for line in lines:
-			units = self.units(line.amount) + self.units((moved or {}).get(line.name))
+			units = self.units(line.amount) + (moved or {}).get(line.name, 0)
 			if units:
 				for row, part, method in self.find(line, units):
 					if part:
@@ -146,13 +267,7 @@ class Attribution:
 		for line in lines:
 			vouchers[line.voucher_type].add(line.voucher_no)
 		self.values = stock_values(vouchers)
-		source_rows = [row.name for line in lines for row, _percentage in line.rows]
-		self.links = defaultdict(list)
-		for link in in_batches(source_rows, read_links):
-			self.links[link.source_row].append(link)
-		self.references = {
-			r.name: r for r in in_batches(vouchers.get("Journal Entry", ()), read_journal_references)
-		}
+		self.links, self.references = cost_sources(lines)
 		wanted = {kind: set(vouchers.get(kind, ())) for kind in (INVOICE, DELIVERY, SHIPMENT)}
 		for group in self.links.values():
 			for link in group:
@@ -189,38 +304,21 @@ class Attribution:
 				return [(by_name[name], part, ROW) for name, part in apportion(units, weights).items()]
 			return [(row, part, VALUE) for row, part in by_amount(rows, units)] or [(None, units, NONE)]
 
-		weights = defaultdict(Fraction)
-		for row, percentage in line.rows:
-			weights[row.name] += Fraction(self.units(row.debit)) * Fraction(str(percentage))
-		if not any(name in self.links or name in self.references for name in weights) or not sum(
-			weights.values()
-		):
-			return [(None, units, NONE)]
+		# Only the remainder can be consumed by a run. Never scale a direct cost twice.
 		out = []
-		for name, part in apportion(units, weights).items():
-			out += self.follow(name, part, self.accounts[line.account].component)
-		return out
-
-	def follow(self, source_row, units, component):
-		"""Divide one row of a purchase invoice or journal entry over the sales it is linked to."""
-		reference = self.references.get(source_row)
-		if reference and source_row not in self.links:
-			rows = self.rows.get((INVOICE, reference.reference_name), [])
-			exact = [row for row in rows if row.name == reference.reference_detail_no]
-			if exact:
-				return [(exact[0], units, ROW)]
-			return [(row, part, VALUE) for row, part in by_amount(rows, units)] or [(None, units, NONE)]
-		shares = {link.name: Fraction(str(link.share)) for link in self.links.get(source_row, [])}
-		rest = 100 - sum(shares.values())
-		if rest > 0:
-			shares[None] = rest
-		links = {link.name: link for link in self.links.get(source_row, [])}
-		out = []
-		for name, part in apportion(units, shares).items():
-			link = links.get(name)
-			out += (
-				self.divide(link.target_type, link.target, part, component) if link else [(None, part, NONE)]
-			)
+		for link, reference, part in cost_parts(line, self.units, self.links, self.references):
+			if link:
+				out += self.divide(link.target_type, link.target, part, self.accounts[line.account].component)
+			else:
+				rows = self.rows.get((INVOICE, reference.reference_name), [])
+				exact = [r for r in rows if r.name == reference.reference_detail_no]
+				if exact:
+					out.append((exact[0], part, ROW))
+				else:
+					out += [(r, u, VALUE) for r, u in by_amount(rows, part)] or [(None, part, NONE)]
+		rest = units - sum(part for _row, part, _method in out)
+		if rest:
+			out.append((None, rest, NONE))
 		return out
 
 	def divide(self, target_type, target, units, component):
@@ -530,7 +628,9 @@ class SalesOfPeriod:
 		for link in self.source_links:
 			if getdate(link.posting_date) > self.as_of or link.account not in engine.accounts:
 				continue
-			kind = COMMISSION if engine.accounts[link.account].component == COMMISSION else FREIGHT
+			kind = engine.accounts[link.account].component
+			if kind not in (COMMISSION, FREIGHT):
+				continue
 			# a credit note or a reversal releases what it takes back
 			covered[kind, link.target_type, link.target] += Fraction(str(link.covers or 0)) * (
 				-1 if link.amount < 0 else 1

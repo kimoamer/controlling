@@ -116,6 +116,43 @@ class TestAllocation(FrappeTestCase):
 		self.assertEqual((again.status, self.amounts(again)), ("Preview", shares))
 		self.assertEqual(before, self.ledger())
 
+	def books(self):
+		"""Trial balance by company and account, and the stock ledger: what no run may change."""
+		return (
+			frappe.db.sql(
+				"""select company, account, sum(debit), sum(credit), count(*) from `tabGL Entry`
+				where is_cancelled = 0 group by company, account order by company, account"""
+			),
+			frappe.db.sql(
+				"""select count(*), sum(stock_value_difference), sum(actual_qty) from `tabStock Ledger Entry`
+				where is_cancelled = 0"""
+			),
+		)
+
+	def test_books_unchanged_and_companies_apart(self):
+		"""Kit section 5: ledger, stock ledger and trial balance before preview, after preview, after approval
+		and after reversal. The two companies share account and center titles; each run stays in its own."""
+		books, factory = self.books(), self.after(self.factory)
+		service = self.run_of(self.service_cycle)
+		self.assertEqual(self.books(), books)
+		service.submit()
+		self.assertEqual(self.books(), books)
+		lines = frappe.get_all(
+			"Management Accounting Line Item",
+			{"allocation_run": service.name},
+			["account", "cost_center", "amount", "company"],
+		)
+		abbr = frappe.get_cached_value("Company", self.service, "abbr")
+		self.assertTrue(lines)
+		for line in lines:
+			self.assertEqual(line.company, self.service)
+			self.assertTrue(line.account.endswith(f" - {abbr}") and line.cost_center.endswith(f" - {abbr}"))
+		self.assertEqual(flt(sum(line.amount for line in lines), 2), 0)
+		self.assertEqual(self.after(self.factory), factory)
+		service.reload().cancel()
+		self.assertEqual(self.books(), books)
+		self.assertEqual(self.after(self.service)["Shared Services"], 100000)
+
 	def test_factory_in_two_segments(self):
 		run = self.run_of(self.factory_cycle)
 		self.assertEqual(
@@ -340,6 +377,31 @@ class TestAllocation(FrappeTestCase):
 		self.assertEqual(flt(sum(line.open for line in data.lines), 2), 61.68)
 		self.assertEqual(flt(sum(self.after(self.service, **month).values()), 2), 123.36)
 
+	def test_partial_retry_on_site_leaves_original_balance(self):
+		period = {"from_date": "2026-07-01", "to_date": "2026-07-31"}
+		demo.journal(self.service, "2026-07-02", "Salary", {"Shared Services": 100000})
+		policy = demo.cycle(
+			self.service,
+			"_Test partial retry",
+			[{"source": "Shared Services", "method": "Equal Parts", "source_percent": 50}],
+			[(1, "Program One", {}), (1, "Program Two", {})],
+		)
+		run = self.run_of(policy, **period).submit()
+		self.assertEqual(start(policy.name, **period), run.name)
+		demo.journal(self.service, "2026-07-05", "Salary", {"Shared Services": 2000})
+		late = self.run_of(policy, **period)
+		self.assertEqual((late.moved, late.segments[0].retained), (1000, 50000))
+		late.submit()
+		self.assertEqual(self.after(self.service, **period)["Shared Services"], 51000)
+		# a period that overlaps the applied ones takes nothing of their lines again, and says why
+		overlap = self.run_of(policy, from_date="2026-06-15", to_date="2026-07-31")
+		self.assertEqual((overlap.status, overlap.moved), ("Blocked", 0))
+		self.assertIn("already took its share", overlap.problems)
+		overlap.delete()
+		late.reload().cancel()
+		run.reload().cancel()
+		self.assertEqual(self.run_of(policy, **period).moved, 51000)
+
 	def test_changed_ledger_stops_approval(self):
 		run = self.run_of(self.service_cycle)
 		demo.journal(self.service, "2026-03-20", "Salary", {"Shared Services": 10})
@@ -380,7 +442,24 @@ class TestAllocation(FrappeTestCase):
 				}
 			],
 		).insert()
-		self.assertEqual(self.run_of(self.service_cycle).status, "Blocked")
+		# Each ledger line is decided by the rule: until the 15th Financial Budget splits Shared Services in
+		# its report, so those lines are left to it; the later ones are allocated (0.5.0 blocked the whole run).
+		demo.journal(self.service, "2026-03-20", "Salary", {"Shared Services": 2000})
+		split, later = (
+			frappe.db.sql(
+				f"""select ifnull(sum(debit - credit), 0) from `tabGL Entry` g
+				join `tabAccount` a on a.name = g.account and a.report_type = 'Profit and Loss'
+				where g.company = %s and g.cost_center = 'Shared Services - TASV' and g.is_cancelled = 0
+					and g.posting_date between {days}""",
+				self.service,
+			)[0][0]
+			for days in ("'2026-03-01' and '2026-03-15'", "'2026-03-16' and '2026-03-31'")
+		)
+		run = self.run_of(self.service_cycle)
+		self.assertTrue(split and later, (split, later))
+		self.assertEqual((run.status, run.segments[0].temporary), ("Preview", split))
+		self.assertEqual(run.segments[0].pool, later)
+		self.assertIn("Shared Services - TASV", run.temporary_allocation)
 
 	def test_wrong_policies_are_refused(self):
 		def refused(message, segments, targets, **fields):

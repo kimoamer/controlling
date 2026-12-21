@@ -7,7 +7,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from controlling import capabilities, production
+from controlling import capabilities, production, profitability
 from controlling.controlling.report.cost_center_and_statement_coverage.cost_center_and_statement_coverage import (
 	column,
 	money,
@@ -43,6 +43,9 @@ def add_total(columns, rows, sums, data):
 	for row in rows:
 		row["currency"] = data.currency
 	total = {name: sum(flt(row.get(name)) for row in rows) for name in sums}
+	if any(row.get("unidentified") for row in rows):
+		for field in ("incurred", "standard", "variance"):
+			total[field] = None
 	# None, not a missing key: the grid would show a missing amount as zero
 	first = {**{c["fieldname"]: None for c in columns}, columns[0]["fieldname"]: _("Total")}
 	return [*rows, {**first, **total, "is_total": 1, "currency": data.currency}] if rows else rows
@@ -54,10 +57,11 @@ def orders_view(data):
 		("operating", _("Operations")),
 		("rework", _("Rework")),
 		("other_costs", _("Other Costs")),
+		("unidentified", _("Unclassified Additional Costs")),
 		("incurred", _("Cost Incurred")),
 		("into_stock", _("Finished Goods Value")),
 		("scrap", _("Scrap Value")),
-		("not_loaded", _("Operations Not Loaded")),
+		("not_loaded", _("Operating Cost Less Identified Loading")),
 		("left", _("Materials in Process")),
 		("standard", _("Standard for Good Quantity")),
 		("variance", _("Difference From Standard")),
@@ -107,7 +111,7 @@ def operations_view(data):
 		money("rate", _("Rate Charged")),
 		money("cost", _("Cost of the Hours")),
 		money("loaded", _("Loaded on Goods")),
-		money("not_loaded", _("Operations Not Loaded")),
+		money("not_loaded", _("Operating Cost Less Identified Loading")),
 		column("evidence", _("Proof of Loading"), width=220),
 		column("price", _("Activity Price"), "Link", 150, "Activity Price"),
 		column("currency", _("Currency"), width=90),
@@ -223,6 +227,11 @@ def cards(data):
 
 	if not data.orders:
 		return []
+	if any(order.unidentified for order in data.orders):
+		return [
+			card(_("Finished Goods Value"), sum(order.into_stock for order in data.orders)),
+			card(_("Unclassified Additional Costs"), sum(order.unidentified for order in data.orders)),
+		]
 	variance = sum(flt(order.variance) for order in data.orders)
 	return [
 		card(_("Cost Incurred"), sum(order.incurred for order in data.orders)),
@@ -251,10 +260,12 @@ def message(data, filters):
 					", ".join(data.cut_runs)
 				)
 			)
+		if data.conflicts:
+			notes.append(profitability.conflict_note(data.conflicts))
 		if data.changed_runs:
 			notes.append(
 				_(
-					"Ledger lines changed after these allocation runs were applied; reverse and repeat them: {0}."
+					"These runs were omitted because their ledger entries changed. Reverse and repeat them. {0}"
 				).format(", ".join(data.changed_runs))
 			)
 	else:
@@ -263,6 +274,12 @@ def message(data, filters):
 				"Each order from its start until To Date. Differences are actual less standard, a higher cost is positive, and they appear once the order is finished. They are already in the goods' value: do not take them from the profit again."
 			)
 		]
+		if any(order.unidentified for order in data.orders):
+			notes.append(
+				_(
+					"Unclassified charges require review. Incurred costs and variances for these orders are pending."
+				)
+			)
 		if any(not op.price for order in data.orders for op in order.operations):
 			notes.append(
 				_("Operations without an approved Activity Price are compared by hours only, not by rate.")

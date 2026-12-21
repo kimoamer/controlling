@@ -233,10 +233,12 @@ def message(data, shown, by_sale):
 				", ".join(data.cut_runs)
 			)
 		)
+	if data.conflicts:
+		notes.append(profitability.conflict_note(data.conflicts))
 	if data.changed_runs:
 		notes.append(
 			_(
-				"Ledger lines changed after these allocation runs were applied; reverse and repeat them: {0}."
+				"These runs were omitted because their ledger entries changed. Reverse and repeat them. {0}"
 			).format(", ".join(data.changed_runs))
 		)
 	if data.restricted:

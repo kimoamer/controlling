@@ -144,6 +144,7 @@ def get_accounts(company):
 			"controlling_cost_center_policy",
 			"controlling_margin_component",
 			"controlling_cost_behavior",
+			"controlling_loading_component",
 		],
 		order_by="lft",  # a parent is always read before its children
 	):
@@ -152,6 +153,9 @@ def get_accounts(company):
 		a.required = a.policy == "Required" if a.policy else a.report_type == PL
 		a.component = a.controlling_margin_component or (parent.component if parent else None)
 		a.behavior = a.controlling_cost_behavior or (parent.behavior if parent else None)
+		a.loading_component = a.controlling_loading_component or (
+			parent.loading_component if parent else None
+		)
 		accounts[a.name] = a
 	return accounts
 
@@ -248,8 +252,10 @@ def currency_differs(line, company_currency):
 
 	ERPNext before 15.125 leaves the full document amount on every share of a split line."""
 	rate, amount = flt(line.transaction_exchange_rate), flt(line.transaction_amount)
-	if not (rate and amount and line.transaction_currency) or line.transaction_currency == company_currency:
+	if not line.transaction_currency or line.transaction_currency == company_currency:
 		return False
+	if not rate or not amount:
+		return bool(line.amount or amount)
 	return abs(amount * rate - line.amount) > max(rate, 1) * 0.02
 
 
@@ -286,36 +292,44 @@ def prove_account(by_center, rows, allocations):
 		parts = [(row, 100) for row in direct]
 		parts += [(row, shares[cc][center]) for cc in sources for row in row_centers[cc]]
 		used = [row for row, _percentage in parts]
-		if sources:
-			expected = expected_share(center, direct, sources, row_centers, shares, total)
+		if used and all(row.debit is not None for row in used):
+			# Two equal errors of opposite signs must not prove each other. Check the two
+			# directions even if a direct part and a standard allocation share a center.
+			fits = all(
+				close(
+					sum(max(0, sign * line.amount) for line in lines),
+					sum(max(0, sign * flt(row.debit)) * pct / 100 for row, pct in parts),
+					len(used),
+				)
+				for sign in (1, -1)
+			)
+			if sources:
+				proof = SPLIT if fits else UNCERTAIN
+			else:
+				proof = (ROW if len(direct) == 1 else ROWS) if fits else AMOUNT
+		elif sources:
+			expected = expected_share(center, direct, sources, shares, total)
 			fits = expected is not None and close(total[center], expected, len(used))
 			proof = SPLIT if fits else UNCERTAIN
 		elif not direct:
 			proof = NONE
-		elif all(row.debit is not None for row in direct) and not close(
-			total[center], sum(flt(row.debit) for row in direct), len(direct)
-		):
-			proof = AMOUNT
 		else:
 			proof = ROW if len(direct) == 1 else ROWS
-		items = {row.item for row in used}
-		item = items.pop() if len(items) == 1 else None
 		for line in lines:
+			selected = parts
+			if proof in (ROW, ROWS, SPLIT) and line.amount and all(r.debit is not None for r in used):
+				selected = [(r, p) for r, p in parts if flt(r.debit) * line.amount > 0]
+			items = {r.item for r, _pct in selected}
 			line.proof = proof
-			line.rows = parts
-			line.source_rows = len(used)
-			line.item = item
-			line.source_row = used[0].name if len(used) == 1 else None
+			line.rows = selected
+			line.source_rows = len(selected)
+			line.item = items.pop() if len(items) == 1 else None
+			line.source_row = selected[0][0].name if len(selected) == 1 else None
 			line.allocated_from = ", ".join(sources) or None
 
 
-def expected_share(center, direct, sources, row_centers, shares, total):
+def expected_share(center, direct, sources, shares, total):
 	"""What standard allocation should have posted on `center`; None when the rows cannot tell."""
-	rows = direct + [row for cc in sources for row in row_centers[cc]]
-	if all(row.debit is not None for row in rows):
-		return sum(flt(row.debit) for row in direct) + sum(
-			flt(row.debit) * shares[cc][center] / 100 for cc in sources for row in row_centers[cc]
-		)
 	if direct or len(sources) > 1:
 		return None
 	# valued rows hold no amount: the posted shares themselves must be in the allocation's proportion

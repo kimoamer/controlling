@@ -17,7 +17,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, date_diff, flt, getdate
 
-from controlling import coverage, management_lines
+from controlling import coverage, profitability
 from controlling.profitability import permitted
 
 PRODUCED, OPEN = "Produced in the Period", "Open at Period End"
@@ -87,7 +87,7 @@ def read(filters):
 	out.orders = [
 		o
 		for o in orders.values()
-		if filters.orders != OPEN or not o.finished or abs(o.in_process) > TOLERANCE
+		if filters.orders != OPEN or not o.finished or o.in_process is None or abs(o.in_process) > TOLERANCE
 	]
 	return out
 
@@ -231,15 +231,22 @@ def add_loading(orders):
 	"""The operating cost the stock entries put on the goods, by the marks ERPNext left on each row."""
 	order_of = {entry: order for order in orders.values() for entry in order.entries}
 	rows = defaultdict(list)
+	meta = frappe.get_meta("Landed Cost Taxes and Charges")
+	operating = "has_operating_cost" if meta.has_field("has_operating_cost") else "0"
+	operation = "operation_id" if meta.has_field("operation_id") else "NULL"
+	corrective = "has_corrective_cost" if meta.has_field("has_corrective_cost") else "0"
 	for row in in_batches(
-		"""select parent, base_amount amount, has_operating_cost operating, has_corrective_cost corrective,
-			operation_id from `tabLanded Cost Taxes and Charges`
+		f"""select parent, base_amount amount, {operating} operating, {corrective} corrective,
+			{operation} operation_id from `tabLanded Cost Taxes and Charges`
 		where parenttype = 'Stock Entry' and parent in %(names)s order by parent, idx""",
 		order_of,
 	):
 		rows[row.parent].append(row)
 	for order in orders.values():
-		order.update(loaded_total=0.0, other=0.0, unidentified=0.0, additional=0.0)
+		# no column at all is an ERPNext that marks nothing; a row without the mark is an entry from before it
+		order.update(
+			loaded_total=0.0, other=0.0, unidentified=0.0, additional=0.0, unmarkable=operating == "0"
+		)
 	for entry, costs in rows.items():
 		order = order_of[entry]
 		regular = {op.name: op for op in order.operations if not op.rework}
@@ -333,17 +340,22 @@ def finish(order):
 	order.rework = sum(op.cost for op in order.operations if op.rework)
 	order.loaded = sum(op.loaded for op in order.operations) + order.loaded_total
 	order.not_loaded = flt(order.operating + order.rework - order.loaded, 2)
-	order.other_costs = order.other + order.unidentified
+	# An unmarked charge may already be represented by the time logs. Keep its full value
+	# in the stock reconciliation, but do not present an unproven cost or variance.
+	pending = bool(order.unidentified)
+	order.other_costs = order.other
 	order.incurred = order.materials + order.operating + order.rework + order.other_costs
+	if pending:
+		order.incurred = None
 	order.left = flt(order.left, 2)
-	order.in_process = order.left + order.not_loaded
+	order.in_process = None if pending else order.left + order.not_loaded
 	order.finished = order.status in ("Closed", "Stopped") or flt(order.share, 6) >= 1
 	order.unit_cost = order.into_stock / order.good if flt(order.good, 6) else None
 	order.stock_difference = flt(order.stock_net - order.additional, 2)
 	order.ledger_difference = None if order.ledger_net is None else flt(order.ledger_net - order.stock_net, 2)
-	order.differences = compare(order) if order.finished else []
+	order.differences = compare(order) if order.finished and not pending else []
 	order.standard = order.variance = None
-	if order.finished:
+	if order.finished and not pending:
 		order.standard = sum(d.standard for d in order.differences)
 		order.variance = sum(d.total for d in order.differences)
 	order.review = review(order)
@@ -422,9 +434,18 @@ def review(order):
 	tests = (
 		(abs(order.stock_difference) > TOLERANCE, _("Stock value differs from the cost of the entries")),
 		(abs(order.ledger_difference or 0) > TOLERANCE, _("Ledger differs from the stock ledger")),
-		(abs(order.unidentified) > TOLERANCE, _("Additional cost without a mark, it may be operating cost")),
 		(
-			order.finished and abs(order.not_loaded) > TOLERANCE,
+			bool(order.unidentified) and order.unmarkable,
+			_(
+				"This ERPNext does not mark operating cost on stock entries, so the additional cost may be operating cost"
+			),
+		),
+		(
+			bool(order.unidentified) and not order.unmarkable,
+			_("Additional cost without a mark, it may be operating cost"),
+		),
+		(
+			order.finished and not order.unidentified and abs(order.not_loaded) > TOLERANCE,
 			_("Finished, operating cost not fully loaded"),
 		),
 		(order.finished and abs(order.left) > TOLERANCE, _("Finished, materials still in process")),
@@ -434,7 +455,7 @@ def review(order):
 	return "; ".join(text for failed, text in tests if failed)
 
 
-def loaded_by_department(lines, company):
+def loaded_by_department(lines, company, identified=None):
 	"""([(account, cost center, amount)], cost with no known department) for the ledger lines of a period.
 
 	ERPNext credits the operating cost on the cost center of the goods. The operation on each row of the stock
@@ -443,6 +464,11 @@ def loaded_by_department(lines, company):
 	for line in lines:
 		if line.voucher_type == "Stock Entry":
 			posted[line.voucher_no, line.account][line.cost_center] += line.amount
+	if not posted:
+		return [], 0.0
+	meta = frappe.get_meta("Landed Cost Taxes and Charges")
+	if not all(meta.has_field(f) for f in ("operation_id", "has_operating_cost", "has_corrective_cost")):
+		return [], None
 	centers = set(workstation_centers(company).values())
 	moves, unknown = [], 0.0
 	for row in in_batches(
@@ -463,10 +489,63 @@ def loaded_by_department(lines, company):
 		if row.center not in centers:
 			unknown += flt(row.amount)
 			continue
+		if identified is not None:
+			# When the posted center already is the department, the move is zero but loading is real.
+			identified[row.center] += (-1 if total > 0 else 1) * abs(flt(row.amount))
 		for center, amount in held.items():
 			part = amount * abs(flt(row.amount) / total)
 			moves += [(row.account, center, -part), (row.account, row.center, part)]
 	return moves, unknown
+
+
+COMPONENTS = {
+	"Labour": "hour_rate_labour",
+	"Electricity": "hour_rate_electricity",
+	"Consumable": "hour_rate_consumable",
+	"Rent": "hour_rate_rent",
+}
+
+
+def loading_by_component(lines, company):
+	"""(known {(department, component): amount}, {department: amount whose component is unknown},
+	amount whose department is unknown, or None when this ERPNext does not mark operating cost).
+
+	What the manufacture entries of the period put on goods for each operation. The hour rate of an operation
+	is the sum of its workstation's rates for labour, electricity, consumables and rent, so the amount is split
+	in their proportion. ERPNext keeps no history of those rates: when the order's rate no longer equals the
+	workstation's, or the workstation has no split, the component is unknown."""
+	vouchers = {line.voucher_no for line in lines if line.voucher_type == "Stock Entry"}
+	known, unknown, nowhere = defaultdict(float), defaultdict(float), 0.0
+	if not vouchers:
+		return known, unknown, nowhere
+	meta = frappe.get_meta("Landed Cost Taxes and Charges")
+	if not all(meta.has_field(f) for f in ("operation_id", "has_operating_cost", "has_corrective_cost")):
+		return known, unknown, None
+	centers = set(workstation_centers(company).values())
+	rates = ", ".join(f"w.{field}" for field in COMPONENTS.values())
+	for row in in_batches(
+		f"""select c.base_amount amount, w.controlling_cost_center center, o.hour_rate, {rates}
+		from `tabLanded Cost Taxes and Charges` c join `tabStock Entry` s on s.name = c.parent
+		left join `tabWork Order Operation` o on o.name = c.operation_id and o.parent = s.work_order
+		left join `tabWorkstation` w on w.name = o.workstation
+		where c.parenttype = 'Stock Entry' and s.docstatus = 1 and s.company = %(company)s
+			and (c.has_operating_cost = 1 or c.has_corrective_cost = 1) and c.parent in %(names)s""",
+		vouchers,
+		company=company,
+	):
+		amount = flt(row.amount)
+		if row.center not in centers:
+			nowhere += amount
+			continue
+		parts = {name: flt(row[field]) for name, field in COMPONENTS.items()}
+		total = sum(parts.values())
+		if total <= 0 or abs(total - flt(row.hour_rate)) > 0.005:
+			unknown[row.center] += amount
+			continue
+		for name, rate in parts.items():
+			if rate:
+				known[row.center, name] += amount * rate / total
+	return known, unknown, nowhere
 
 
 def workstation_centers(company):
@@ -571,7 +650,7 @@ def add_actual(centers, filters):
 			made=(MAKE, USE, UNMAKE),
 		)
 	}
-	moves, cut = management_lines.applied(*period)
+	moves, cut, conflicts = profitability.reviewed_moves(data, period)
 	lines = [line for line in data.lines if line.voucher_type != "Stock Entry" or line.voucher_no not in made]
 	for line in [*lines, *moves]:
 		account = accounts[line.account]
@@ -583,4 +662,5 @@ def add_actual(centers, filters):
 		"restricted": data.restricted,
 		"changed_runs": data.changed_runs,
 		"cut_runs": cut,
+		"conflicts": conflicts,
 	}

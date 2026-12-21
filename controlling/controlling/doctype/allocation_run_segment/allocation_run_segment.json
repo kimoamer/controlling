@@ -16,7 +16,10 @@
   "ledger",
   "received",
   "consumed",
+  "retained",
   "direct",
+  "temporary",
+  "loaded",
   "ledger_allocated",
   "held",
   "cb2",
@@ -107,9 +110,30 @@
    "options": "currency"
   },
   {
+   "fieldname": "retained",
+   "fieldtype": "Currency",
+   "label": "Retained by a Previous Run of This Step",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
    "fieldname": "direct",
    "fieldtype": "Currency",
-   "label": "Known Beneficiary (Project)",
+   "label": "Known Beneficiary (Project or Sale)",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "temporary",
+   "fieldtype": "Currency",
+   "label": "Split by the Temporary Allocation of Financial Budget",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "loaded",
+   "fieldtype": "Currency",
+   "label": "Already in the Value of Goods",
    "read_only": 1,
    "options": "currency"
   },
@@ -171,7 +195,7 @@
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-12-19 20:00:00.000000",
+ "modified": "2026-12-21 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Allocation Run Segment",

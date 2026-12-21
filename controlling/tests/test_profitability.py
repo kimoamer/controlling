@@ -107,6 +107,49 @@ class TestProfitability(FrappeTestCase):
 		)
 		self.assertLedger(self.factory)
 
+	def test_two_carrier_invoices_and_one_cancelled(self):
+		"""Kit S05: two bills of 4,500, each covering half of the shipment, replace the whole 8,000 estimate
+		with 9,000; cancelling one releases only its half."""
+		g = sales.goods(self.factory, "_Test Buyer", "_Test Pa")
+		g.link.delete()
+		g.freight.cancel()  # the helper's single carrier invoice is not part of this case
+		bills = [
+			sales.bill(
+				self.factory,
+				day,
+				"_Test Pa Carrier",
+				"_Test Pa Transport",
+				4500,
+				"Freight and Forwarding Charges",
+				"Selling",
+			)
+			for day in ("2026-05-06", "2026-05-07")
+		]
+		for bill in bills:
+			sales.link(bill, g.shipment, covers=50)
+		period = {"from_date": APRIL["from_date"], "to_date": MAY["to_date"], **SALE, "as_of": "2026-05-31"}
+		total = self.report(self.factory, **period).Total
+		self.assertEqual(self.figures(total, "freight", "estimate"), (9000, 0))
+		# by posting period the same bills are May's cost, and no estimate is ever added
+		self.assertEqual(
+			self.figures(self.report(self.factory, **MAY).Total, "freight", "estimate"), (9000, 0)
+		)
+		bills[1].cancel()
+		total = self.report(self.factory, **period).Total
+		self.assertEqual(self.figures(total, "freight", "estimate"), (4500, 4000))
+		self.assertLedger(self.factory)
+
+	def test_freight_linked_whole_to_one_item(self):
+		"""Kit site case: 9,000 linked in full to an invoice of one item stays on that item; none on the other."""
+		g = sales.goods(self.factory, "_Test Buyer", "_Test Pa")
+		g.link.delete()
+		sales.link(g.freight, g.later)
+		rows = self.report(self.factory, **MAY)
+		self.assertEqual(rows[g.first].freight, 9000)
+		# the other item has no sale in May, so no row; nothing is left unattributed either
+		self.assertEqual(sum(flt(rows[k].freight) for k in rows if k not in (g.first, "Total", "message")), 0)
+		self.assertLedger(self.factory)
+
 	def test_service_with_commission_and_partial_credit(self):
 		s = sales.services(self.service, "_Test Sponsor", "_Test Pa")
 		row = self.report(self.service, **APRIL, **SALE)[s.item]
@@ -316,6 +359,43 @@ class TestProfitability(FrappeTestCase):
 		self.assertEqual(self.figures(after[g.buyer], "overhead"), (3000,))
 		self.assertEqual(before.Total.profit, after.Total.profit)
 		self.assertLedger(self.factory)
+
+	def test_partial_link_then_allocation_and_reversal(self):
+		g = sales.goods(self.factory, "_Test Buyer", "_Test Pa")
+		g.link.share = 60
+		g.link.save()
+		frappe.db.set_value("Company", self.factory, "controlling_separate_approver", 0)
+		policy = demo.cycle(
+			self.factory,
+			"_Test unlinked freight",
+			[
+				{
+					"source": "Selling",
+					"account": "Freight and Forwarding Charges",
+					"method": "Equal Parts",
+					"target_type": "Item",
+				}
+			],
+			[(1, g.first, {}), (1, g.second, {})],
+		)
+		run = frappe.get_doc(doctype="Allocation Run", cycle=policy.name, **MAY).insert()
+		self.assertEqual((run.segments[0].direct, run.moved), (5400, 3600))
+		# the link is changed between preview and approval: the preview no longer holds
+		g.link.share = 70
+		g.link.save()
+		self.assertRaisesRegex(frappe.ValidationError, "changed since this preview", run.submit)
+		g.link.share = 60
+		g.link.save()
+		run.reload()
+		run.refresh_preview()
+		run.submit()
+		report = self.report(self.factory, **MAY)
+		self.assertEqual((report[g.first].freight, report[g.second].freight), (5040, 3960))
+		self.assertLedger(self.factory)
+		run.reload().cancel()
+		report = self.report(self.factory, **MAY)
+		self.assertEqual((report[g.first].freight, report[g.second].freight), (3240, 2160))
+		self.assertEqual(report["Not Attributed"].freight, 3600)
 
 	def test_link_is_checked_and_never_holds_a_document(self):
 		g = sales.goods(self.factory, "_Test Buyer", "_Test Pa")

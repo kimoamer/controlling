@@ -24,6 +24,8 @@ class AllocationRun(Document):
 		self.set("segments", result.segments)
 		self.set("shares", result.shares)
 		self.moved = result.moved
+		self.review_notes = "\n".join(result.review)
+		self.temporary_allocation = result.temporary_allocation
 		self.problems = "\n".join(result.problems)
 		self.status = "Blocked" if result.problems else "Preview"
 		self.fingerprint = result.fingerprint
@@ -85,6 +87,7 @@ def start(cycle, from_date, to_date):
 	run = frappe.get_doc(doctype="Allocation Run", **same)
 	if applied:
 		doc = frappe.get_doc("Allocation Cycle", cycle)
-		if not allocation.compute(doc, from_date, to_date).moved:
+		result = allocation.compute(doc, from_date, to_date)
+		if result.nothing_to_allocate:
 			return applied
 	return run.insert().name
