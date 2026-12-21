@@ -74,8 +74,16 @@ def spread(groups, shares):
 
 def compute(cycle, from_date, to_date, lock=False):
 	"""{segments, shares, lines, fingerprint, problems} of the cycle for the period."""
+	# cost is allocated, never a balance: ERPNext puts a cost center on cash, stock and opening lines too
 	data = coverage.read(
-		{"company": cycle.company, "from_date": from_date, "to_date": to_date, "lock": lock, "mapping": 0}
+		{
+			"company": cycle.company,
+			"from_date": from_date,
+			"to_date": to_date,
+			"lock": lock,
+			"mapping": 0,
+			"statement": coverage.PL,
+		}
 	)
 	if data.restricted:  # a pool computed from part of the ledger would be wrong, not just partial
 		frappe.throw(
@@ -96,6 +104,7 @@ def compute(cycle, from_date, to_date, lock=False):
 			c: calc.units(amount) for c, amount in unknown.items() if calc.units(amount) > 0
 		}
 		calc.loading_nowhere = None if nowhere is None else calc.units(nowhere)
+		calc.credits = production.loading_credits(data.lines)
 		accounts = coverage.get_accounts(cycle.company)
 		calc.components = {name: account.loading_component for name, account in accounts.items()}
 	if any(line.runs for line in data.lines):
@@ -125,11 +134,15 @@ class Calculation:
 		# the cycle may take them, whatever it moves them to
 		self.kept = defaultdict(int)
 		self.reservation = {}  # (origin, account): {field: units}, see plan_loading
+		# {field: units} of the reservation met by lines an applied run of this cycle already took from: what
+		# that run left out of them stays theirs, and does not fall on the other lines of the period
+		self.earlier = defaultdict(int)
 		self.prior = set()  # (step, GL Entry) an applied run of this cycle already took its share of
 		self.reserved = {}  # GL Entry: units a sale is directly linked to
 		# operating cost already put on goods: {(department, component): units}, {department: units}
 		self.loading, self.loading_unknown, self.loading_nowhere = {}, {}, 0
 		self.components = {}  # account: the workstation rate component it pays for
+		self.credits = set()  # GL Entry: the ledger's credit for operating cost loaded on goods
 		self.received = defaultdict(lambda: defaultdict(int))  # holder: {(account, center, origin): units}
 		self.temporary = capabilities.temporary_allocation(cycle.company, from_date, to_date)
 		self.out = frappe._dict(segments=[], shares=[], lines=[], problems=[], review=[])
@@ -236,7 +249,7 @@ class Calculation:
 
 	def pool(self, segment):
 		"""({(gl entry, account, center, origin): units}, the parts of the source left out and why)."""
-		pool = {}
+		pool, retained = {}, {}
 		totals = dict.fromkeys(
 			(
 				"ledger",
@@ -286,6 +299,7 @@ class Calculation:
 					left -= direct
 					if left and (segment.sequence, line.name) in self.prior:
 						totals["retained"] += left
+						retained[key] = left
 					elif left:
 						pool[key] = left
 		if segment.take_from in (EARLIER, BOTH):
@@ -301,6 +315,7 @@ class Calculation:
 						pool["", account, center, origin, holder[1]] = units
 						totals["received"] += units
 		if segment.target_type != COST_CENTER:
+			self.leave_out_loaded(retained, self.earlier)
 			self.leave_out_loaded(pool, totals)
 		return pool, totals
 
@@ -318,19 +333,33 @@ class Calculation:
 
 		{(origin, account): {field: units}}, taken by the steps to products as the cost reaches them."""
 		self.reservation = defaultdict(lambda: defaultdict(int))
+		self.reach = {}  # (step, account): whether it reaches products
 		sources = [s for s in self.cycle.segments if s.take_from in (LEDGER, BOTH)]
-		cost = defaultdict(int)  # (origin, account): units any step may take
+		cost = defaultdict(int)  # (origin, account): units a step may bring to a product
+		credits = defaultdict(int)
 		for line in self.data.lines:
 			if self.temporary.covers(line) or HELD & set(line.reasons):
 				continue
 			if not any(
 				self.within(COST_CENTER, s.source, line.cost_center)
 				and (not s.account or self.within("Account", s.account, line.account))
+				and (line.proof != coverage.SPLIT or s.include_ledger_allocated)
+				and not (line.project and s.leave_out_projects)
+				and self.reaches_products(s, line.account)
 				for s in sources
 			):
 				continue
+			if line.name in self.credits:
+				credits[line.cost_center, line.account] += self.units(line.open)
+				continue
 			cost[line.cost_center, line.account] += self.units(line.open) - self.reserved.get(line.name, 0)
 		review = self.out.review
+		for (center, account), units in sorted(credits.items()):
+			self.out.problems.append(
+				_(
+					"{0} on {1} in {2} is the ledger's credit for operating cost loaded on goods, and a step to products takes it: the loading would come off the products a second time. Leave {1} out of those steps with an account filter."
+				).format(self.money(units), account, center)
+			)
 
 		def share(field, units, accounts):
 			if units <= 0:
@@ -361,6 +390,12 @@ class Calculation:
 				loading = self.loading.get((center, component), 0)
 				loaded = min(total, loading)
 				spare += loading - loaded
+				if loading > total:
+					review.append(
+						_(
+							"{0}, {1}: {2} loaded on goods is more than the cost of its accounts that reaches them ({3}). The difference is not allocated; reconcile it with the Production Cost report."
+						).format(center, _(component), self.money(loading - total), self.money(total))
+					)
 				if loading <= 0 or not total:
 					continue
 				share("loaded", loaded, names)
@@ -400,6 +435,23 @@ class Calculation:
 					).format(center, self.money(others))
 				)
 
+	def reaches_products(self, segment, account):
+		"""Whether what the step moves of the account can reach a step to products: directly, or through later
+		steps that take it from the centers it went to. A step with no target rows reaches any later one."""
+		key = (segment.sequence, account)
+		if key not in self.reach:
+			targets = [t.target for t in self.cycle.targets if t.sequence == segment.sequence]
+			self.reach[key] = segment.target_type != COST_CENTER or any(
+				later.sequence > segment.sequence
+				and later.take_from in (EARLIER, BOTH)
+				and later.source_type == COST_CENTER
+				and (not later.account or self.within("Account", later.account, account))
+				and (not targets or any(self.within(COST_CENTER, later.source, t) for t in targets))
+				and self.reaches_products(later, account)
+				for later in self.cycle.segments
+			)
+		return self.reach[key]
+
 	def reservation_of(self, center, accounts):
 		return {
 			a: self.reservation[center, a]["unclassified_held"]
@@ -425,7 +477,7 @@ class Calculation:
 				pool[key] -= take
 				self.kept[key] += take
 				totals[field] += take
-				if field != "loaded":
+				if field != "loaded" and "held" in totals:
 					totals["held"] += take
 			if not pool[key]:
 				del pool[key]

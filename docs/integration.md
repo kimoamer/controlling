@@ -71,6 +71,16 @@ what is available.
     ERPNext marks no loading at all, accounts with a component are held. Loading whose component cannot be proven (no split of the hour rate, or
     the order's rate differs from the workstation's today) holds as much of the department's cost. The data
     contract with ERPNext is the operation, workstation and amount on each operating cost row of a stock entry.
+    Since 0.6.3 only cost a step can bring to a product counts in that pass: cost that only goes to centers no
+    later step takes to products, split lines a step leaves to the ledger and project lines it leaves out do
+    not take part of a reservation. Lines an applied run of the cycle already took from keep what that run
+    left out of them, so an overlapping period does not move it to the other lines. Loading above the cost of
+    its accounts is named in the review notes, for reconciliation with the Production Cost report.
+11. Only Profit and Loss lines are allocated (0.6.3). ERPNext puts a cost center on cash, stock and opening
+    lines too; they are balances, never a cost to allocate.
+12. ERPNext credits operating cost loaded on goods on the cost center of the goods. That credit is the
+    loading itself: a step to products that takes it is a problem, and the run cannot be approved until the
+    account is left out of the step.
 
 A user who cannot read the whole ledger of the company cannot run an allocation.
 

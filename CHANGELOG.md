@@ -2,6 +2,29 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.6.3 - 2026-12-21
+
+From the review of 0.6.2 (pre-allocation pass), scenarios A to N.
+
+### Fixed
+- Balance sheet lines were allocated. ERPNext puts the default cost center on cash, stock and opening lines; a
+  step from that center, or a group above it, moved them to its targets. Only Profit and Loss lines are read now.
+- The pre-allocation pass shared loading over every account a step matches, also cost that only goes to centers
+  no step takes on to products. Cost that does reach goods then took too little: a hold that belongs to it was
+  never made. Only cost a step can bring to a product (directly or through later steps) takes part now, without
+  split lines left to the ledger or project lines left out.
+- With an applied run of the cycle on part of the period, what that run left out of its lines fell on the other
+  lines of the period: an overlapping run held them again. The taken lines now keep their part first.
+- A step to products that took the ledger's credit for operating cost loaded on goods (Expenses Included In
+  Valuation, on the goods' center) took the loading off the products a second time. It is now a problem that
+  blocks approval until the account is left out of the step.
+
+### Added
+- A review note names loading above the cost of the component's accounts, for reconciliation.
+- `controlling/tests/test_epm_review.py`: scenarios A to M, each with a reconciliation by original department
+  and account. Site tests of a full manufacturing cycle to item profitability with its lifecycle, and of the
+  credit for loading.
+
 ## 0.6.2 - 2026-12-21
 
 Owner decision: keep the precautionary hold of unclassified accounts apart from confirmed loading; make the
