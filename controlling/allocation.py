@@ -121,6 +121,9 @@ class Calculation:
 			for doctype in (COST_CENTER, "Account")
 		}
 		self.taken = defaultdict(int)  # GL Entry: units moved by earlier segments of this calculation
+		# pool key: units an earlier step left out as already in goods or held for review; no later step of
+		# the cycle may take them, whatever it moves them to
+		self.kept = defaultdict(int)
 		self.prior = set()  # (step, GL Entry) an applied run of this cycle already took its share of
 		self.reserved = {}  # GL Entry: units a sale is directly linked to
 		# operating cost already put on goods: {(department, component): units}, {department: units}
@@ -252,7 +255,8 @@ class Calculation:
 				):
 					continue
 				amount = self.units(line.amount)
-				left = self.units(line.open) - self.taken[line.name]
+				key = (line.name, line.account, line.cost_center, line.cost_center)
+				left = self.units(line.open) - self.taken[line.name] - self.kept[key]
 				totals["ledger"] += amount
 				totals["consumed"] += amount - left
 				if self.temporary.covers(line):
@@ -278,7 +282,7 @@ class Calculation:
 					if left and (segment.sequence, line.name) in self.prior:
 						totals["retained"] += left
 					elif left:
-						pool[line.name, line.account, line.cost_center, line.cost_center] = left
+						pool[key] = left
 		if segment.take_from in (EARLIER, BOTH):
 			for holder, parts in self.received.items():
 				if holder != (segment.source_type, segment.source) and not (
@@ -287,6 +291,7 @@ class Calculation:
 				):
 					continue
 				for (account, center, origin), units in parts.items():
+					units -= self.kept["", account, center, origin, holder[1]]
 					if units and (not segment.account or self.within("Account", segment.account, account)):
 						pool["", account, center, origin, holder[1]] = units
 						totals["received"] += units
@@ -297,14 +302,40 @@ class Calculation:
 	def leave_out_loaded(self, pool, totals):
 		"""Keep out of an allocation to products what the operation rates already put on the goods.
 
-		A department's cost of one component (labour, say) is matched with what its operations loaded for that
+		Cost is matched by the department it was posted in (its origin), wherever earlier steps moved it. A
+		department's cost of one component (labour, say) is matched with what its operations loaded for that
 		component in the period: that part is already in the value of the goods, sold or in stock, and goes to
 		no product a second time. What the operations did not load is held for review, not allocated. A cost
-		of a component the operations did not load is allocated as usual. Loading whose component is unknown
-		holds as much of the department's other cost, since it may be the same."""
+		of a component the operations did not load is allocated as usual. An account with no component, in a
+		department whose operations loaded goods, may be that loading: as much is held until it is classified.
+		Loading whose component is unknown holds as much of the department's other cost. When ERPNext marks
+		no loading at all, every cost declared as loaded through operation rates is held. What is left out
+		here stays out for every later step of the cycle."""
+		review = self.out.review
+
+		def keep(key, units):
+			pool[key] -= units
+			if not pool[key]:
+				del pool[key]
+			self.kept[key] += units
+
+		if self.loading_nowhere is None:
+			held = defaultdict(int)
+			for key in [key for key in pool if self.components.get(key[1])]:
+				held[key[3], key[1]] += pool[key]
+				totals["held"] += pool[key]
+				keep(key, pool[key])
+			for (center, account), units in sorted(held.items()):
+				review.append(
+					_(
+						"{0}, {1}: {2} held for review. The account is loaded through operation rates, and this ERPNext does not show what goods already carry."
+					).format(center, account, self.money(units))
+				)
+			return
+
 		groups = defaultdict(list)
 		for key in pool:
-			groups[key[2], self.components.get(key[1])].append(key)
+			groups[key[3], self.components.get(key[1])].append(key)
 		for (center, component), keys in sorted(groups.items(), key=lambda g: (g[0][0], g[0][1] or "")):
 			loading = self.loading.get((center, component), 0) if component else 0
 			cost = sum(pool[key] for key in keys)
@@ -313,38 +344,58 @@ class Calculation:
 			loaded = min(cost, loading)
 			self.loading[center, component] -= loaded  # an earlier step of the cycle took its part
 			for key in keys:
-				del pool[key]
+				keep(key, pool[key])
 			totals["loaded"] += loaded
 			totals["held"] += cost - loaded
-			self.out.review.append(
+			review.append(
 				_(
 					"{0}, {1}: {2} in the ledger, {3} of it already in the value of goods through operation rates; {4} held for review."
 				).format(
 					center, _(component), self.money(cost), self.money(loaded), self.money(cost - loaded)
 				)
 			)
-		for center in sorted(self.loading_unknown):
-			# accounts without a component first: they are the likeliest to be that loading
-			keys = sorted(
-				(key for key in pool if key[2] == center and pool[key] > 0),
-				key=lambda key: (bool(self.components.get(key[1])), str(key)),
+
+		for center in sorted({key[3] for key in pool}):
+			# known loading left after the classified accounts is not used up here: a later step may still
+			# bring classified cost of the department, and holding twice errs on the safe side
+			known = sum(units for (c, _component), units in self.loading.items() if c == center and units > 0)
+			suspect = known + self.loading_unknown.get(center, 0)
+			unclassified = sorted(
+				key for key in pool if key[3] == center and pool[key] > 0 and not self.components.get(key[1])
 			)
-			held = 0
-			for key in keys:
-				take = min(pool[key], self.loading_unknown[center] - held)
+			by_account = defaultdict(int)
+			for key in unclassified:
+				take = min(pool[key], suspect - sum(by_account.values()))
 				if take <= 0:
 					break
-				pool[key] -= take
-				if not pool[key]:
-					del pool[key]
-				held += take
+				keep(key, take)
+				by_account[key[1]] += take
+			held = sum(by_account.values())
 			if held:
-				self.loading_unknown[center] -= held
 				totals["held"] += held
-				self.out.review.append(
+				self.loading_unknown[center] = max(0, self.loading_unknown.get(center, 0) - held)
+			for account, units in sorted(by_account.items()):
+				review.append(
+					_(
+						"{0}, {1}: {2} held until the account's Loaded Through Operation Rates As is set, since the department's operations loaded cost on goods."
+					).format(center, account, self.money(units))
+				)
+			# loading whose component is unknown may be any cost of the department
+			left = self.loading_unknown.get(center, 0)
+			others = 0
+			for key in sorted(key for key in pool if key[3] == center and pool[key] > 0):
+				take = min(pool[key], left - others)
+				if take <= 0:
+					break
+				keep(key, take)
+				others += take
+			if others:
+				self.loading_unknown[center] -= others
+				totals["held"] += others
+				review.append(
 					_(
 						"{0}: {1} held for review, since goods already carry operating cost of this department whose cost component is unknown."
-					).format(center, self.money(held))
+					).format(center, self.money(others))
 				)
 
 	def why_nothing(self):

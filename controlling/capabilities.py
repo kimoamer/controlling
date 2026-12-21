@@ -1,5 +1,8 @@
 """What this site offers to controlling. Other apps are optional: nothing imports them at load time."""
 
+import importlib.util
+import sys
+
 import frappe
 from frappe import _
 from frappe.utils import getdate
@@ -40,10 +43,23 @@ def temporary_allocation(company, from_date, to_date):
 	out = frappe._dict(covers=lambda line: None, problem=None, reference=None)
 	if "financial_budget" not in frappe.get_installed_apps():
 		return out
+
+	def unreadable(e):
+		frappe.log_error(title="controlling: Temporary Allocation not readable")
+		out.problem = _("The Temporary Allocation of Financial Budget could not be read ({0})").format(e)
+		out.covers = lambda line: line.report_type == "Profit and Loss" or None
+		return out
+
+	package = "financial_budget.financial_budget.advanced_statements"
 	try:
 		from financial_budget.financial_budget.advanced_statements import mapping, temporary_allocation
-	except ImportError:  # a version without the feature cannot split anything
-		return out
+	except ImportError as e:
+		# Installed, but only a version whose package has no such module lacks the feature; anything else
+		# (a package or a dependency that fails to load) leaves the rules unknown.
+		loaded = getattr(sys.modules.get(package), "__path__", None)
+		if loaded and importlib.util.find_spec(f"{package}.temporary_allocation") is None:
+			return out
+		return unreadable(e)
 	try:
 		doc = mapping.get_mapping_doc(company)
 		if not temporary_allocation.enabled(doc) or not doc.allocate_actual:
@@ -65,10 +81,7 @@ def temporary_allocation(company, from_date, to_date):
 		targets_of = getattr(temporary_allocation, "targets_of", None)
 		state = frappe._dict(rules=rules, mapping=mapping.Mapping(company, doc=doc) if scope_of else None)
 	except Exception as e:
-		frappe.log_error(title="controlling: Temporary Allocation not readable")
-		out.problem = _("The Temporary Allocation of Financial Budget could not be read ({0})").format(e)
-		out.covers = lambda line: line.report_type == "Profit and Loss" or None
-		return out
+		return unreadable(e)
 
 	def covers(line):
 		if line.cost_center not in rules or line.report_type != "Profit and Loss":

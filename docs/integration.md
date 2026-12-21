@@ -63,7 +63,10 @@ what is available.
 10. To products (any beneficiary that is not a cost center), a department's cost of one component (labour,
     say) is matched with what its operations loaded on goods for that component in the period. That part is
     already in the value of goods, sold or in stock, and goes to no product again; the difference is held for
-    review, never allocated in silence. Loading whose component cannot be proven (no split of the hour rate, or
+    review, never allocated in silence. Cost is matched by the department it was posted in, wherever earlier
+    steps moved it, and what one step leaves out stays out for the rest of the cycle. An account with no
+    component, in a department whose operations loaded goods, is held up to that loading until it is set. When
+    ERPNext marks no loading at all, accounts with a component are held. Loading whose component cannot be proven (no split of the hour rate, or
     the order's rate differs from the workstation's today) holds as much of the department's cost. The data
     contract with ERPNext is the operation, workstation and amount on each operating cost row of a stock entry.
 

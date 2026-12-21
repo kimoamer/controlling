@@ -431,3 +431,5 @@ an applied run,تشغيل معتمد
 {0} loaded on goods cannot be traced to a department. Review before approval.,{0} محمّلة على البضاعة لا يمكن ردها إلى قسم. راجعها قبل الاعتماد.
 "{0}, {1}: {2} in the ledger, {3} of it already in the value of goods through operation rates; {4} held for review.",{0}، {1}: {2} في الأستاذ، منها {3} محمّلة بالفعل على قيمة البضاعة عبر معدلات العمليات؛ و{4} محتجزة للمراجعة.
 "{0}: {1} held for review, since goods already carry operating cost of this department whose cost component is unknown.",{0}: {1} محتجزة للمراجعة، لأن البضاعة تحمل بالفعل تكلفة تشغيل لهذا القسم بند تكلفتها غير معروف.
+"{0}, {1}: {2} held for review. The account is loaded through operation rates, and this ERPNext does not show what goods already carry.",{0}، {1}: {2} محتجزة للمراجعة. الحساب يُحمَّل عبر معدلات العمليات، وهذا الإصدار من ERPNext لا يبيّن ما تحمله البضاعة بالفعل.
+"{0}, {1}: {2} held until the account's Loaded Through Operation Rates As is set, since the department's operations loaded cost on goods.",{0}، {1}: {2} محتجزة حتى يُحدَّد «يُحمَّل عبر معدلات العمليات كبند» للحساب، لأن عمليات القسم حمّلت تكلفة على البضاعة.
