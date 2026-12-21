@@ -6,6 +6,18 @@ from frappe.utils import flt
 LINE = "Management Accounting Line Item"
 
 
+def used_by_cycle(cycle, from_date, to_date, lock=False):
+	"""A partial award leaves a balance for other policies, not a second pass of this step."""
+	rows = frappe.db.sql(
+		f"""select l.sequence, l.gl_entry from `tab{LINE}` l
+		join `tabAllocation Run` r on r.name = l.allocation_run
+		where r.docstatus = 1 and r.cycle = %s and r.from_date = %s and r.to_date = %s
+			and ifnull(l.gl_entry, '') != ''{" lock in share mode" if lock else ""}""",
+		(cycle, from_date, to_date),
+	)
+	return {(sequence, entry) for sequence, entry in rows}
+
+
 def consumed(company, from_date, to_date, lock=False):
 	"""{GL Entry: amount, runs} already moved out of the ledger's lines of the period."""
 	rows = frappe.db.sql(

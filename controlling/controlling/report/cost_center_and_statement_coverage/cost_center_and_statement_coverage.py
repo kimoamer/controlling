@@ -148,7 +148,7 @@ def lines_view(data, measures, filters):
 		money("debit", _("Debit")),
 		money("credit", _("Credit")),
 		money("consumed", _("Moved by Allocation Runs")),
-		money("open", _("Open to Allocate")),
+		money("open", _("Unconsumed Before Eligibility Checks")),
 		column("runs", _("Allocation Runs"), width=150),
 		column("reasons", _("Reasons"), width=240),
 		column("statement_line", _("Statement Line"), width=130),

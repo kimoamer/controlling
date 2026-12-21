@@ -317,6 +317,29 @@ class TestProfitability(FrappeTestCase):
 		self.assertEqual(before.Total.profit, after.Total.profit)
 		self.assertLedger(self.factory)
 
+	def test_partial_link_then_allocation_and_reversal(self):
+		g = sales.goods(self.factory, "_Test Buyer", "_Test Pa")
+		g.link.share = 60
+		g.link.save()
+		frappe.db.set_value("Company", self.factory, "controlling_separate_approver", 0)
+		policy = demo.cycle(
+			self.factory,
+			"_Test unlinked freight",
+			[{"source": "Selling", "account": "Freight and Forwarding Charges",
+				"method": "Equal Parts", "target_type": "Item"}],
+			[(1, g.first, {}), (1, g.second, {})],
+		)
+		run = frappe.get_doc(doctype="Allocation Run", cycle=policy.name, **MAY).insert()
+		self.assertEqual((run.segments[0].direct, run.moved), (5400, 3600))
+		run.submit()
+		report = self.report(self.factory, **MAY)
+		self.assertEqual((report[g.first].freight, report[g.second].freight), (5040, 3960))
+		self.assertLedger(self.factory)
+		run.reload().cancel()
+		report = self.report(self.factory, **MAY)
+		self.assertEqual((report[g.first].freight, report[g.second].freight), (3240, 2160))
+		self.assertEqual(report["Not Attributed"].freight, 3600)
+
 	def test_link_is_checked_and_never_holds_a_document(self):
 		g = sales.goods(self.factory, "_Test Buyer", "_Test Pa")
 		s = sales.services(self.service, "_Test Sponsor", "_Test Pa")

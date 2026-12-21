@@ -16,6 +16,7 @@
   "ledger",
   "received",
   "consumed",
+  "retained",
   "direct",
   "ledger_allocated",
   "held",
@@ -107,9 +108,16 @@
    "options": "currency"
   },
   {
+   "fieldname": "retained",
+   "fieldtype": "Currency",
+   "label": "Retained by a Previous Run of This Step",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
    "fieldname": "direct",
    "fieldtype": "Currency",
-   "label": "Known Beneficiary (Project)",
+   "label": "Known Beneficiary (Project or Sale)",
    "read_only": 1,
    "options": "currency"
   },

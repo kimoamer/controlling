@@ -144,8 +144,9 @@ class TestProduction(FrappeTestCase):
 		self.assertEqual(last.total_additional_costs, 720)  # 1,120 in all, 80 short
 		order = self.read(doc, orders=pr.PRODUCED)
 		self.assertEqual((order.loaded, order.unidentified, order.not_loaded), (720, 400, 480))
+		self.assertEqual((order.incurred, order.variance, order.in_process), (None, None, None))
 		self.assertIn(frappe._("Additional cost without a mark, it may be operating cost"), order.review)
-		self.assertIn(frappe._("Finished, operating cost not fully loaded"), order.review)
+		self.assertNotIn(frappe._("Finished, operating cost not fully loaded"), order.review)
 		self.assertEqual((order.stock_difference, order.ledger_difference), (0, 0))
 
 	def test_differences_after_normal_loss(self):

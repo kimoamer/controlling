@@ -15,6 +15,7 @@
   "cb2",
   "status",
   "moved",
+  "review_notes",
   "sb0",
   "problems",
   "sb1",
@@ -94,6 +95,14 @@
    "read_only": 1,
    "options": "currency",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "review_notes",
+   "label": "Production Loading Review",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:!!doc.review_notes"
   },
   {
    "fieldname": "sb0",

@@ -340,6 +340,26 @@ class TestAllocation(FrappeTestCase):
 		self.assertEqual(flt(sum(line.open for line in data.lines), 2), 61.68)
 		self.assertEqual(flt(sum(self.after(self.service, **month).values()), 2), 123.36)
 
+	def test_partial_retry_on_site_leaves_original_balance(self):
+		period = {"from_date": "2026-07-01", "to_date": "2026-07-31"}
+		demo.journal(self.service, "2026-07-02", "Salary", {"Shared Services": 100000})
+		policy = demo.cycle(
+			self.service,
+			"_Test partial retry",
+			[{"source": "Shared Services", "method": "Equal Parts", "source_percent": 50}],
+			[(1, "Program One", {}), (1, "Program Two", {})],
+		)
+		run = self.run_of(policy, **period).submit()
+		self.assertEqual(start(policy.name, **period), run.name)
+		demo.journal(self.service, "2026-07-05", "Salary", {"Shared Services": 2000})
+		late = self.run_of(policy, **period)
+		self.assertEqual((late.moved, late.segments[0].retained), (1000, 50000))
+		late.submit()
+		self.assertEqual(self.after(self.service, **period)["Shared Services"], 51000)
+		late.reload().cancel()
+		run.reload().cancel()
+		self.assertEqual(self.run_of(policy, **period).moved, 51000)
+
 	def test_changed_ledger_stops_approval(self):
 		run = self.run_of(self.service_cycle)
 		demo.journal(self.service, "2026-03-20", "Salary", {"Shared Services": 10})

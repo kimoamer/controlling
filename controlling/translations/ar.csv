@@ -395,3 +395,18 @@ Loaded on Goods,المحمّل على الإنتاج
 The cost loaded on goods is shown at the department of each operation. What is left in a department was not charged to goods; a negative amount was charged above its cost.,التكلفة المحمّلة على الإنتاج تظهر عند قسم كل عملية. المتبقي في القسم لم يُحمّل على الإنتاج، والمبلغ السالب حُمّل بأكثر من تكلفته.
 "Loaded on goods without a known department, and left where it was posted: {0}.",محمّل على الإنتاج دون قسم معروف، وتُرك في المركز الذي سُجل عليه: {0}.
 "Ties a freight, commission or other selling cost to the sale it was paid for. It posts nothing.",يربط تكلفة شحن أو عمولة أو بيع أخرى بالبيع الذي دُفعت من أجله. لا يُرحّل أي قيد.
+Retained by a Previous Run of This Step,متبقٍ من تشغيل سابق لنفس المرحلة
+Known Beneficiary (Project or Sale),مستفيد مباشر من مشروع أو بيع
+A direct sale overlaps a previous allocation of {0}. Review the run.,يتداخل ربط بيع مباشر مع توزيع سابق للحركة {0}. راجع التشغيل.
+Circular allocation to {0} from the key figure,قراءة المؤشر تُعيد التوزيع إلى المصدر {0}
+The key figure has an invalid beneficiary for this company,يتضمن المؤشر مستفيدًا غير صالح لهذه الشركة
+Runs omitted because they overlap direct sales costs. Review and reverse if needed: {0}.,استُبعدت تشغيلات تتداخل مع تكاليف بيع مباشرة. راجعها واعكسها عند اللزوم. {0}
+Unclassified Additional Costs,تكاليف إضافية قيد المراجعة
+Operating Cost Less Identified Loading,تكلفة التشغيل بعد خصم التحميل المثبت
+Unclassified charges require review. Incurred costs and variances for these orders are pending.,تحتاج الرسوم غير المصنفة إلى مراجعة. التكلفة والفروق لهذه الأوامر معلقة.
+Operation references are unavailable. Loading remains at the posted center.,مراجع العمليات غير متاحة. يظل التحميل على مركز القيد.
+Unconsumed Before Eligibility Checks,المتبقي قبل فحص أهلية التوزيع
+Goods already carry {0} from {1}. Check component overlap before allocating to products.,سبق تحميل {0} من قسم {1} على الإنتاج. راجع مكونات التكلفة قبل توزيعها على الأصناف.
+Some loading could not be traced to a department. Review before approval.,تعذّر تحديد القسم لجزء من التحميل. راجعه قبل الاعتماد.
+Production Loading Review,مراجعة التحميل على الإنتاج
+These runs were omitted because their ledger entries changed. Reverse and repeat them. {0},استُبعدت التشغيلات التالية لأن قيودها تغيرت. اعكسها ثم أعدها. {0}

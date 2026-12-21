@@ -27,7 +27,7 @@ PERCENTAGE, WEIGHT, EQUAL, DRIVER, FIXED = (
 	"Fixed Amount Only",
 )
 # not allocated until somebody looks: the amount or its owner is in doubt
-HELD = {"CC_INVALID", "SPLIT_UNCERTAIN", "FX_MISMATCH"}
+HELD = {"CC_INVALID", "SPLIT_UNCERTAIN", "FX_MISMATCH", "REF_AMOUNT"}
 
 
 def apportion(amount, weights):
@@ -58,12 +58,14 @@ def share_out(available, targets, weights):
 
 
 def spread(groups, shares):
-	"""{(group, target): units} with both the groups' and the targets' totals kept."""
+	"""Distribute contra entries first, then use the remaining integer capacity of each target."""
 	out = {}
 	left = dict(shares)
-	ordered = sorted(groups, key=lambda g: (abs(groups[g]), str(g)))
+	sign = -1 if sum(shares.values()) < 0 else 1
+	ordered = sorted(groups, key=lambda g: (groups[g] * sign >= 0, abs(groups[g]), str(g)))
 	for group in ordered[:-1]:
-		for target, units in apportion(groups[group], shares).items():
+		weights = shares if groups[group] * sign < 0 else left
+		for target, units in apportion(groups[group], weights).items():
 			out[group, target] = units
 			left[target] -= units
 	out.update({(ordered[-1], target): units for target, units in left.items()})
@@ -82,13 +84,28 @@ def compute(cycle, from_date, to_date, lock=False):
 			),
 			frappe.PermissionError,
 		)
-	return Calculation(cycle, from_date, to_date, data).run()
+	# Resolve sales commitments once per preview, after verifying the company's scope.
+	from controlling import management_lines, production, profitability
+
+	calc = Calculation(cycle, from_date, to_date, data)
+	calc.reserved = profitability.reserved_costs(data.lines, calc.units)
+	if any(s.target_type in ("Item", "Item Group") for s in cycle.segments):
+		identified = defaultdict(float)
+		_moves, unknown = production.loaded_by_department(data.lines, cycle.company, identified)
+		calc.loading_unverified = unknown is None or bool(unknown)
+		for center, amount in identified.items():
+			calc.loading[center] = calc.units(amount)
+	if any(line.runs for line in data.lines):
+		calc.prior = management_lines.used_by_cycle(cycle.name, from_date, to_date, lock)
+	return calc.run()
 
 
 class Calculation:
 	def __init__(self, cycle, from_date, to_date, data):
 		self.cycle, self.from_date, self.to_date, self.data = cycle, from_date, to_date, data
-		precision = frappe.get_precision("GL Entry", "debit", currency=data.currency) or 2
+		precision = frappe.get_precision("GL Entry", "debit", currency=data.currency)
+		if precision is None:
+			precision = 2
 		self.unit = 10**precision
 		self.precision = precision
 		self.trees = {
@@ -101,6 +118,10 @@ class Calculation:
 			for doctype in (COST_CENTER, "Account")
 		}
 		self.taken = defaultdict(int)  # GL Entry: units moved by earlier segments of this calculation
+		self.prior = set()
+		self.reserved = {}
+		self.loading = defaultdict(int)
+		self.loading_unverified = False
 		self.received = defaultdict(lambda: defaultdict(int))  # holder: {(account, center, origin): units}
 		self.temporary = capabilities.temporary_allocation_sources(cycle.company, from_date, to_date)
 		self.out = frappe._dict(segments=[], shares=[], lines=[], problems=[])
@@ -120,13 +141,24 @@ class Calculation:
 			self.run_segment(segment)
 		out = self.out
 		out.moved = self.money(sum(self.taken.values()))
+		# A workstation credit alone does not identify which expense accounts it absorbed.
+		# Surface possible overlap for review, without making a journal or guessing a net charge.
+		product_centers = {
+			line.cost_center for line in out.lines if line.holder_type in ("Item", "Item Group")
+		}
+		out.loading_review = {
+			center: self.money(self.loading[center])
+			for center in sorted(product_centers) if self.loading[center] > 0
+		}
+		out.loading_unverified = self.loading_unverified and bool(product_centers)
 		if self.data.changed_runs:
 			out.problems.append(
 				_("{0} was applied on ledger lines that changed afterwards; reverse it first").format(
 					", ".join(self.data.changed_runs)
 				)
 			)
-		if not out.lines and not out.problems:
+		out.nothing_to_allocate = not out.lines and not out.problems
+		if out.nothing_to_allocate:
 			runs = {run for line in self.data.lines if line.runs for run in line.runs.split(",")}
 			out.problems.append(
 				_("Nothing is left to allocate. Applied runs of the period: {0}").format(
@@ -144,6 +176,8 @@ class Calculation:
 					out.segments,
 					out.shares,
 					out.lines,
+					out.loading_review,
+					out.loading_unverified,
 				],
 				sort_keys=True,
 				default=str,
@@ -197,7 +231,9 @@ class Calculation:
 	def pool(self, segment):
 		"""({(gl entry, account, center, origin): units}, the parts of the source left out and why)."""
 		pool = {}
-		totals = dict.fromkeys(("ledger", "consumed", "held", "ledger_allocated", "direct", "received"), 0)
+		totals = dict.fromkeys(
+			("ledger", "consumed", "held", "ledger_allocated", "direct", "received", "retained"), 0
+		)
 		if segment.take_from in (LEDGER, BOTH):
 			for line in self.data.lines:
 				if not self.within(COST_CENTER, segment.source, line.cost_center) or (
@@ -214,8 +250,22 @@ class Calculation:
 					totals["ledger_allocated"] += left
 				elif line.project and segment.leave_out_projects:
 					totals["direct"] += left
-				elif left:
-					pool[line.name, line.account, line.cost_center, line.cost_center] = left
+				else:
+					direct = self.reserved.get(line.name, 0)
+					if direct and (direct * left <= 0 or abs(direct) > abs(left)):
+						totals["held"] += left
+						self.out.problems.append(
+							_("A direct sale overlaps a previous allocation of {0}. Review the run.").format(
+								line.name
+							)
+						)
+						continue
+					totals["direct"] += direct
+					left -= direct
+					if left and (segment.sequence, line.name) in self.prior:
+						totals["retained"] += left
+					elif left:
+						pool[line.name, line.account, line.cost_center, line.cost_center] = left
 		if segment.take_from in (EARLIER, BOTH):
 			for holder, parts in self.received.items():
 				if holder != (segment.source_type, segment.source) and not (
@@ -238,7 +288,7 @@ class Calculation:
 			weights = {t.target: Fraction(str(t.value or 0)) for t in open_targets}
 		elif segment.method == EQUAL:
 			weights = {t.target: Fraction(1) for t in open_targets}
-		elif segment.method == DRIVER:
+		elif segment.method == DRIVER and (open_targets or not targets):
 			reading = drivers.read(
 				segment.key_figure,
 				self.cycle.company,
@@ -248,6 +298,8 @@ class Calculation:
 				missing_is_zero=segment.missing_reading == "Count as Zero",
 			)
 			weights, problem = reading.weights, reading.problem
+			if not problem and not targets:
+				problem = self.automatic_target_problem(segment, weights)
 			row.unit = reading.unit
 			row.basis_left_out = float(reading.left_out)
 		row.basis_total = float(sum(weights.values()))
@@ -255,6 +307,32 @@ class Calculation:
 		if not problem:
 			shares, problem = share_out(available, fixed, weights)
 		return shares, weights, problem
+
+	def automatic_target_problem(self, segment, weights):
+		"""Generated targets have no target rows at cycle validation time."""
+		kind = segment.target_type
+		for previous in self.cycle.segments:
+			if previous.sequence > segment.sequence or previous.source_type != kind:
+				continue
+			for name in weights:
+				if name == previous.source or (
+					kind == COST_CENTER and self.within(kind, previous.source, name)
+				):
+					return _("Circular allocation to {0} from the key figure").format(name)
+		meta = frappe.get_meta(kind)
+		fields = ["name"] + [key for key in ("company", "is_group", "disabled") if meta.has_field(key)]
+		names = sorted(weights)
+		for start in range(0, len(names), coverage.BATCH):
+			batch = names[start : start + coverage.BATCH]
+			found = frappe.get_all(kind, filters={"name": ("in", batch)}, fields=fields)
+			valid = {
+				row.name for row in found
+				if not row.get("disabled")
+				and (not row.get("company") or row.company == self.cycle.company)
+				and not (kind == COST_CENTER and row.get("is_group"))
+			}
+			if set(batch) - valid:
+				return _("The key figure has an invalid beneficiary for this company")
 
 	def move(self, segment, pool, shares, allocated):
 		"""Minus lines on the source, one per ledger line, and plus lines on the targets, by account."""
