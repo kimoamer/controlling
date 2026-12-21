@@ -18,6 +18,8 @@ from controlling import management_lines
 from controlling.tests import demo
 
 HOLD = 2.0  # seconds the first approval keeps its lock, so the other one must wait for it
+# the only answers a losing session may get; any other error fails the test instead of counting as a refusal
+REFUSALS = ("Nothing is left to allocate", "changed since this preview")
 
 
 def run(company="Demo University", from_date="2026-03-01", to_date="2026-03-31", source="Shared Services"):
@@ -50,9 +52,17 @@ def run(company="Demo University", from_date="2026-03-01", to_date="2026-03-31",
 			made += [r.name for r in runs]
 			results[case] = race(site, [r.name for r in runs])
 			results[case]["check"] = check(company, from_date, to_date, [r.name for r in runs])
+			moved = [frappe.db.get_value("Allocation Run", n, "moved") for n in results[case]["applied"]]
 			for name in results[case]["applied"]:
 				frappe.get_doc("Allocation Run", name).cancel()
 			frappe.db.commit()
+			# reversed, the amount is open again: a new preview moves what the applied run moved
+			again = frappe.get_doc(
+				doctype="Allocation Run", cycle=cycles[0], from_date=from_date, to_date=to_date
+			).insert()
+			made.append(again.name)
+			frappe.db.commit()
+			results[case]["after_reversal"] = (moved, again.moved)
 	finally:
 		frappe.db.rollback()
 		for name in reversed(made):
@@ -64,14 +74,20 @@ def run(company="Demo University", from_date="2026-03-01", to_date="2026-03-31",
 		frappe.db.commit()
 	for case, result in results.items():
 		print(case, result)
-		assert len(result["applied"]) == 1, result
+		assert len(result["applied"]) == 1 and len(result["refused"]) == 1, result
+		assert all(any(r in reason for r in REFUSALS) for reason in result["refused"].values()), result
+		# the loser's own wait, and it decided only after the winner had committed
+		assert result["loser_waited"] >= HOLD * 0.8 and result["loser_after_commit"], result
 		assert not result["check"]["over_consumed"], result
 		assert result["check"]["lines_of_refused"] == 0, result
-		assert result["waited"] >= HOLD * 0.8, result
+		assert result["after_reversal"][0] == [result["after_reversal"][1]], result
 	after = ledgers(company)
 	print("ledgers before and after:", before, after)
 	assert before == after
-	print("left behind:", leftovers(made))
+	restored = frappe.db.get_value("Company", company, "controlling_separate_approver")
+	left = leftovers(made)
+	print("approval setting restored:", restored == separate, "left behind:", left)
+	assert restored == separate and not any(left.values()), (restored, separate, left)
 	return results
 
 
@@ -108,9 +124,12 @@ def race(site, names):
 				doc.submit()
 				frappe.db.commit()
 				out[name] = ("applied", began, time.monotonic())
-			except Exception as e:
+			except frappe.ValidationError as e:
 				frappe.db.rollback()
 				out[name] = (f"refused: {frappe.utils.strip_html(str(e))[:120]}", began, time.monotonic())
+			except Exception as e:  # not a refusal: the test must fail on it
+				frappe.db.rollback()
+				out[name] = (f"error: {type(e).__name__}: {e}"[:160], began, time.monotonic())
 		finally:
 			frappe.destroy()
 
@@ -125,9 +144,14 @@ def race(site, names):
 		management_lines.insert = original
 	applied = [n for n, (state, *_t) in out.items() if state == "applied"]
 	refused = {n: state for n, (state, *_t) in out.items() if state != "applied"}
-	# the refused session could only decide once the applied one had committed
-	waited = max(end - began for _state, began, end in out.values())
-	return {"applied": applied, "refused": refused, "waited": round(waited, 2)}
+	committed = max((out[n][2] for n in applied), default=None)
+	losers = [out[n] for n in refused]
+	return {
+		"applied": applied,
+		"refused": refused,
+		"loser_waited": round(min((end - began for _s, began, end in losers), default=0), 2),
+		"loser_after_commit": bool(committed and losers and all(end >= committed for *_x, end in losers)),
+	}
 
 
 def check(company, from_date, to_date, names):

@@ -2,6 +2,27 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.6.1 - 2026-12-21
+
+From the follow-up review of 0.6.0 (Controlling_060_Followup): five acceptance cases failed.
+
+### Fixed
+- Cost an allocation to products left out (already in goods, or held for review) stays out for every later
+  step of the cycle. A second step on the same source took it all again.
+- Loaded cost is matched by the department it was posted in, wherever earlier steps moved it. Moved to another
+  department and then to items, labour already in goods reached the items again.
+- An account with no *Loaded Through Operation Rates As*, in a department whose operations loaded goods, is held
+  up to that loading and named for the accountant, instead of moving in silence.
+- An ERPNext that marks no loading no longer lets cost declared as loaded through operation rates reach items:
+  it is held for review. Not knowing what goods carry is not knowing that they carry nothing.
+- Financial Budget installed but not importable is unreadable, not absent: its scope is held with the reason.
+  Only a version whose package has no temporary allocation module is taken as having none.
+
+### Changed
+- `controlling/tests/concurrency.py` fails on any error that is not a refusal, checks the refusal's reason, the
+  losing session's own wait, that the approval setting is restored and nothing is left, and a new preview after
+  reversal.
+
 ## 0.6.0 - 2026-12-21
 
 From the EPM review of 0.5.0 (patch reviewed and kept in `cb99966`, then completed).

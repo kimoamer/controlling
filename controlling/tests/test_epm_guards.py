@@ -304,13 +304,17 @@ class TestEPMDecisions(TestCase):
 		self.assertEqual(len(result.review), 2)
 		# to a department nothing is left out: the loading concerns goods only
 		self.assertEqual(allocation.compute(cycle(), START, END).moved, 145000)
-		# loading of another component takes nothing of the labour
+		# loading of another component takes nothing of the labour or the rent. The 15,000 of the account
+		# without a component may be that electricity, so since the follow-up review it is held, not moved.
 		self.loading.return_value = ({("Pool", "Electricity"): 80000}, {}, 0.0)
-		self.assertEqual(allocation.compute(cycle(kind="Item"), START, END).moved, 145000)
-		# an ERPNext that marks nothing: nothing can be left out, and the preview says so
+		other = allocation.compute(cycle(kind="Item"), START, END)
+		self.assertEqual((other.moved, other.segments[0].held), (130000, 15000))
+		# An ERPNext that marks nothing: 0.6.0 let all 145,000 through with a note. Not knowing what goods
+		# carry is not knowing that they carry nothing (0.6.0 follow-up review), so the costs declared as
+		# loaded through operation rates (wages, rent) wait; the account without a component goes on.
 		self.loading.return_value = ({}, {}, None)
 		blind = allocation.compute(cycle(kind="Item"), START, END)
-		self.assertEqual(blind.moved, 145000)
+		self.assertEqual((blind.moved, blind.segments[0].held), (15000, 130000))
 		self.assertTrue(blind.review)
 
 	def test_reposted_entry_does_not_leave_one_side_in_profit(self):
@@ -495,3 +499,104 @@ class TestEPMDecisions(TestCase):
 		held = allocation.compute(cycle(), START, END)
 		self.assertEqual((held.moved, held.segments[0].temporary), (0, 100000))
 		self.assertIn(unreadable.problem, held.review)
+
+
+class TestLoadedCostAcrossSteps(TestCase):
+	"""The 0.6.0 follow-up review (Controlling_060_Followup), with its inputs: wages of 100,000 in Pool, of
+	which its operations loaded 80,000 of labour on goods. The cycle is checked by its own validation first."""
+
+	def setUp(self):
+		self.fx = TestEPMDecisions()
+		self.addCleanup(self.fx.doCleanups)
+		self.fx.setUp()
+		self.fx.components = {"Wages": "Labour", "Rent": "Rent"}
+		self.fx.gl.lines = [entry("W", 100000, account="Wages", report_type=coverage.PL)]
+		self.fx.loading.return_value = ({("Pool", "Labour"): 80000}, {}, 0.0)
+
+	def preview(self, policy):
+		from controlling.controlling.doctype.allocation_cycle.allocation_cycle import AllocationCycle
+
+		# the cycle's own validation, without building a document: the fixture replaces the meta
+		doc = object.__new__(AllocationCycle)
+		doc.__dict__.update(
+			company=policy.company,
+			replaces=None,
+			valid_to=None,
+			segments=policy.segments,
+			targets=policy.targets,
+		)
+
+		def lookup(kind, name, fields, **kwargs):
+			if fields == "company":
+				return policy.company
+			if kind == "Item" and isinstance(fields, list):
+				return D(name=name, disabled=0, is_group=0)
+			row = next(r for r in catalog(kind) if r.name == name)
+			return row.lft if fields == "lft" else row
+
+		with patch.object(frappe, "db", D(get_value=lookup)):
+			doc.validate()
+		return allocation.compute(policy, START, END)
+
+	def policy(self, kind="Item"):
+		policy = cycle(kind=kind)
+		for target in policy.targets:
+			target.target_type = kind
+			if kind == "Item":
+				target.target = "SKU-" + target.target
+		return policy
+
+	def item_step(self, policy, source="Pool", take_from=allocation.LEDGER):
+		policy.segments.append(
+			D(policy.segments[0], sequence=2, source=source, target_type="Item", take_from=take_from)
+		)
+		policy.targets.append(D(sequence=2, target_type="Item", target="SKU-C", value=100, fixed_amount=0))
+
+	def test_control_single_step_with_other_cost(self):
+		self.fx.gl.lines.append(entry("R", 30000, account="Rent"))
+		result = self.preview(self.policy())
+		step = result.segments[0]
+		self.assertEqual((step.loaded, step.held, result.moved), (80000, 20000, 30000))
+		self.assertEqual({r.gl_entry for r in result.lines if r.gl_entry}, {"R"})
+
+	def test_same_cost_revisited_by_second_step(self):
+		policy = self.policy()
+		self.item_step(policy)
+		result = self.preview(policy)
+		self.assertEqual((result.segments[0].loaded, result.segments[0].held), (80000, 20000))
+		self.assertEqual(result.segments[1].allocated, 0)
+
+	def test_department_then_item_keeps_the_origin(self):
+		policy = self.policy("Cost Center")
+		policy.targets = [D(sequence=1, target_type="Cost Center", target="A", value=100, fixed_amount=0)]
+		self.item_step(policy, "A", allocation.EARLIER)
+		result = self.preview(policy)
+		# the move to A is a management transfer, allowed; the item step finds what goods already carry
+		self.assertEqual(result.segments[0].allocated, 100000)
+		self.assertEqual((result.segments[1].loaded, result.segments[1].held), (80000, 20000))
+		self.assertEqual(result.segments[1].allocated, 0)
+		self.assertEqual(result.moved, 100000)  # shown once, not 200,000
+
+	def test_unclassified_account_is_held_and_named(self):
+		self.fx.components["Wages"] = None
+		result = self.preview(self.policy())
+		self.assertEqual((result.segments[0].held, result.moved), (80000, 20000))
+		self.assertTrue(any("Wages" in note and "Pool" in note for note in result.review), result.review)
+
+	def test_installed_financial_budget_that_cannot_load(self):
+		with (
+			patch.object(frappe, "get_installed_apps", return_value=["financial_budget"]),
+			patch.dict("sys.modules", {"financial_budget.financial_budget.advanced_statements": None}),
+			patch.object(frappe, "log_error", create=True),  # the offline kit's frappe has none
+		):
+			found = TEMPORARY_ALLOCATION("Demo", START, END)
+		self.assertTrue(found.problem)
+		self.fx.temporary.return_value = found
+		result = self.preview(self.policy("Cost Center"))
+		self.assertEqual(result.moved, 0)
+		self.assertIn(found.problem, result.review)
+
+	def test_no_marks_do_not_clear_the_suspect_cost(self):
+		self.fx.loading.return_value = ({}, {}, None)
+		result = self.preview(self.policy())
+		self.assertEqual((result.moved, result.segments[0].held), (0, 100000))

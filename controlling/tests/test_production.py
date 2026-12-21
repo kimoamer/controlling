@@ -1,6 +1,7 @@
 """Production cost on a site, with the plan's own numbers. Everything is rolled back."""
 
 import copy
+from collections import defaultdict
 from unittest.mock import patch
 
 import frappe
@@ -367,6 +368,125 @@ class TestProduction(FrappeTestCase):
 	def test_company_without_production(self):
 		rows, result = self.report("Orders", from_date="2026-01-01", to_date="2026-01-31")
 		self.assertEqual((rows, result["report_summary"]), ([], []))
+
+	# The 0.6.0 follow-up review on a site: operations of Preparation load 400 of labour on goods in April. Its
+	# salaries (1,000, labour) and Packing's (500, labour, no operations) are merged in Processing, then split
+	# over two items. Office rent of Preparation (300) is a component the operations do not load.
+	def through_a_department(self):
+		self.open_order()
+		frappe.db.set_value("Account", "Salary - TPRD", "controlling_loading_component", "Labour")
+		frappe.db.set_value("Account", "Office Rent - TPRD", "controlling_loading_component", "Rent")
+		demo.journal(self.company, "2026-04-10", "Salary", {"Preparation": 1000, "Packing": 500})
+		demo.journal(self.company, "2026-04-10", "Office Rent", {"Preparation": 300})
+		other = sales.item("_Test Pr Other")
+		self.policy = demo.cycle(
+			self.company,
+			"_Test through a department",
+			[
+				{"source": "Preparation", "method": "Equal Parts"},
+				{"source": "Packing", "method": "Equal Parts"},
+				{
+					"source": "Processing",
+					"take_from": "Earlier Segments",
+					"method": "Fixed Weight",
+					"target_type": "Item",
+				},
+			],
+			[
+				(1, "Processing", {}),
+				(2, "Processing", {}),
+				(3, PRODUCT, {"value": 1}),
+				(3, other, {"value": 1}),
+			],
+		)
+
+	def books(self):
+		return frappe.db.sql(
+			"""select (select count(*) from `tabGL Entry` where company = %(c)s and is_cancelled = 0),
+				(select sum(debit - credit) from `tabGL Entry` where company = %(c)s and is_cancelled = 0),
+				(select count(*) from `tabStock Ledger Entry` where company = %(c)s and is_cancelled = 0),
+				(select sum(stock_value_difference) from `tabStock Ledger Entry` where company = %(c)s
+					and is_cancelled = 0)""",
+			{"c": self.company},
+		)
+
+	def preview(self):
+		return frappe.get_doc(doctype="Allocation Run", cycle=self.policy.name, **APRIL).insert()
+
+	def test_loaded_cost_reaches_no_item_through_a_department(self):
+		self.through_a_department()
+		run = self.preview()
+		merge, products = run.segments[0], run.segments[2]
+		# the transfer between departments is allowed in full: 1,300 and 500 reach Processing
+		self.assertEqual((merge.allocated, run.segments[1].allocated), (1300, 500))
+		# at the items: 400 of Preparation's salaries is in the goods, 600 waits; Packing's and the rent go on
+		self.assertEqual((products.loaded, products.held, products.allocated), (400, 600, 800))
+		items = {s.target: s.amount for s in run.shares if s.sequence == 3}
+		self.assertEqual(sorted(items.values()), [400, 400])
+		self.assertTrue(any("Preparation" in note and "600" in note for note in run.review_notes.split("\n")))
+
+		# a part sold or kept in stock changes nothing: the loading is already in the goods' value either way
+		buyer = sales.customer("_Test Pr Buyer")
+		sales.document(
+			"Delivery Note",
+			self.company,
+			"2026-04-20",
+			customer=buyer,
+			items=[
+				{
+					"item_code": PRODUCT,
+					"qty": 20,
+					"rate": 50,
+					"warehouse": f"Finished Goods - {frappe.get_cached_value('Company', self.company, 'abbr')}",
+					"cost_center": f"Selling - {frappe.get_cached_value('Company', self.company, 'abbr')}",
+				}
+			],
+		)
+		self.assertEqual(self.preview().segments[2].allocated, 800)
+
+		books = self.books()
+		run.reload()
+		run.refresh_preview()
+		self.assertEqual(self.books(), books)
+		run.submit()
+		self.assertEqual(self.books(), books)
+		lines = frappe.get_all(
+			"Management Accounting Line Item",
+			{"allocation_run": run.name},
+			["sequence", "account", "origin_cost_center", "holder_type", "amount", "gl_entry"],
+		)
+		for sequence in (1, 2, 3):
+			self.assertEqual(sum(line.amount for line in lines if line.sequence == sequence), 0)
+		to_items = [line for line in lines if line.holder_type == "Item"]
+		self.assertEqual(sum(line.amount for line in to_items), 800)
+		by_origin = defaultdict(float)
+		for line in to_items:
+			by_origin[line.origin_cost_center.split(" - ")[0], line.account.split(" - ")[0]] += line.amount
+		self.assertEqual(dict(by_origin), {("Packing", "Salary"): 500, ("Preparation", "Office Rent"): 300})
+		# each ledger line is taken at most once, at its source
+		for gl, moved in frappe.db.sql(
+			"""select gl_entry, sum(-amount) from `tabManagement Accounting Line Item`
+			where allocation_run = %s and gl_entry is not null group by gl_entry""",
+			run.name,
+		):
+			self.assertLessEqual(moved, frappe.db.get_value("GL Entry", gl, "debit"))
+
+		# cancelled and done again: the same figures
+		run.reload().cancel()
+		self.assertEqual(self.books(), books)
+		again = self.preview()
+		self.assertEqual((again.segments[2].loaded, again.segments[2].held, again.moved), (400, 600, 1800))
+
+	def test_classification_changed_between_preview_and_approval(self):
+		self.through_a_department()
+		run = self.preview()
+		frappe.db.set_value("Account", "Salary - TPRD", "controlling_loading_component", None)
+		self.assertRaisesRegex(frappe.ValidationError, "changed since this preview", run.submit)
+		run.reload()
+		run.refresh_preview()
+		# unclassified, the salaries of Preparation may be its loading: as much as was loaded waits, named
+		self.assertEqual(run.segments[2].held, 400)
+		self.assertIn("Salary", run.review_notes)
 
 
 class TestLoadingRows(FrappeTestCase):
