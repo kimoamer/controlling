@@ -30,6 +30,15 @@ CUSTOM_FIELDS = {
 			"depends_on": "eval:doc.root_type == 'Expense'",
 			"description": "Whether the cost changes with the hours worked. Used to compare a department's cost with its Activity Price. Blank: taken from the parent account, else shown as not classified.",
 		},
+		{
+			"fieldname": "controlling_loading_component",
+			"label": "Loaded Through Operation Rates As",
+			"fieldtype": "Select",
+			"options": "\nLabour\nElectricity\nConsumable\nRent",
+			"insert_after": "controlling_cost_behavior",
+			"depends_on": "eval:doc.root_type == 'Expense'",
+			"description": "The workstation hour rate that charges this cost to goods. An allocation to products leaves out what the operations already loaded for it. Blank: taken from the parent account.",
+		},
 	],
 	"Workstation": [
 		{

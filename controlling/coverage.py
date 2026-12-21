@@ -144,6 +144,7 @@ def get_accounts(company):
 			"controlling_cost_center_policy",
 			"controlling_margin_component",
 			"controlling_cost_behavior",
+			"controlling_loading_component",
 		],
 		order_by="lft",  # a parent is always read before its children
 	):
@@ -152,6 +153,9 @@ def get_accounts(company):
 		a.required = a.policy == "Required" if a.policy else a.report_type == PL
 		a.component = a.controlling_margin_component or (parent.component if parent else None)
 		a.behavior = a.controlling_cost_behavior or (parent.behavior if parent else None)
+		a.loading_component = a.controlling_loading_component or (
+			parent.loading_component if parent else None
+		)
 		accounts[a.name] = a
 	return accounts
 

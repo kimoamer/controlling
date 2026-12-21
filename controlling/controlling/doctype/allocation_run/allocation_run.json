@@ -16,6 +16,7 @@
   "status",
   "moved",
   "review_notes",
+  "temporary_allocation",
   "sb0",
   "problems",
   "sb1",
@@ -105,6 +106,15 @@
    "depends_on": "eval:!!doc.review_notes"
   },
   {
+   "fieldname": "temporary_allocation",
+   "label": "Temporary Allocation Read",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:!!doc.temporary_allocation",
+   "description": "The Financial Budget rules this preview was checked against. A change of them changes the preview."
+  },
+  {
    "fieldname": "sb0",
    "fieldtype": "Section Break",
    "depends_on": "problems"
@@ -172,7 +182,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-19 20:00:00.000000",
+ "modified": "2026-12-21 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Allocation Run",

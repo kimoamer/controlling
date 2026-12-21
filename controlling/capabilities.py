@@ -29,20 +29,55 @@ def statement_mapping(company):
 	return mapping.Mapping(company, doc=doc), None
 
 
-def temporary_allocation_sources(company, from_date, to_date):
-	"""Cost centers Financial Budget already splits in its own report during the period: a run on them too
-	would show the same cost divided in two ways."""
+def temporary_allocation(company, from_date, to_date):
+	"""What Financial Budget's Temporary Allocation splits of the company's actual amounts in the period.
+
+	{covers(line): the rule's targets or None, problem: why the scope cannot be proven, reference: the rules
+	read}. A run must not split again a ledger line Financial Budget splits in its report: the same cost
+	would show divided two ways. Each line is decided by Financial Budget's own rule for its account, cost
+	center and posting date. A rule that cannot be read is never taken as no rule: every Profit and Loss
+	line of the period is then said to be possibly covered."""
+	out = frappe._dict(covers=lambda line: None, problem=None, reference=None)
 	if "financial_budget" not in frappe.get_installed_apps():
-		return set()
+		return out
 	try:
 		from financial_budget.financial_budget.advanced_statements import mapping, temporary_allocation
-	except ImportError:
-		return set()
-	doc = mapping.get_mapping_doc(company)
-	if not temporary_allocation.enabled(doc) or not doc.allocate_actual:
-		return set()
-	if getdate(doc.allocation_from_date) > getdate(to_date) or getdate(doc.allocation_to_date) < getdate(
-		from_date
-	):
-		return set()
-	return {rule.source_cost_center for rule in doc.allocation_rules}
+	except ImportError:  # a version without the feature cannot split anything
+		return out
+	try:
+		doc = mapping.get_mapping_doc(company)
+		if not temporary_allocation.enabled(doc) or not doc.allocate_actual:
+			return out
+		start, end = getdate(doc.allocation_from_date), getdate(doc.allocation_to_date)
+		if start > getdate(to_date) or end < getdate(from_date):
+			return out
+		scope_of = getattr(temporary_allocation, "scope_of", None)
+		rules = {}
+		for rule in doc.allocation_rules:
+			part = scope_of(rule) if scope_of else ("All P&L Accounts", "")
+			rules.setdefault(rule.source_cost_center, {}).setdefault(part, []).append(
+				(rule.target_cost_center, rule.allocation_percentage)
+			)
+		out.reference = frappe.as_json(
+			{"mapping": doc.name, "rules": temporary_allocation.config(doc)}, indent=None
+		)
+		# a version before scopes split all Profit and Loss accounts of a source
+		targets_of = getattr(temporary_allocation, "targets_of", None)
+		state = frappe._dict(rules=rules, mapping=mapping.Mapping(company, doc=doc) if scope_of else None)
+	except Exception as e:
+		frappe.log_error(title="controlling: Temporary Allocation not readable")
+		out.problem = _("The Temporary Allocation of Financial Budget could not be read ({0})").format(e)
+		out.covers = lambda line: line.report_type == "Profit and Loss" or None
+		return out
+
+	def covers(line):
+		if line.cost_center not in rules or line.report_type != "Profit and Loss":
+			return None
+		if not start <= getdate(line.posting_date) <= end:
+			return None
+		if not targets_of:
+			return next(iter(rules[line.cost_center].values()))
+		return targets_of(state, line.account, line.cost_center)
+
+	out.covers = covers
+	return out

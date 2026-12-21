@@ -81,7 +81,8 @@ def posted(filters):
 	# The ledger side is restricted to P&L. Apply the same scope to BOTH sides of the run.
 	invalid = set(data.changed_runs or ())
 	moves = [
-		m for m in moves
+		m
+		for m in moves
 		if m.allocation_run not in invalid and engine.accounts[m.account].report_type == coverage.PL
 	]
 	engine.load(data.lines)
@@ -161,9 +162,9 @@ def reviewed_moves(data, period):
 
 
 def conflict_note(conflicts):
-	return _("Runs omitted because they overlap direct sales costs. Review and reverse if needed: {0}.").format(
-		", ".join(conflicts)
-	)
+	return _(
+		"Runs omitted because they overlap direct sales costs. Review and reverse if needed: {0}."
+	).format(", ".join(conflicts))
 
 
 def linked_amounts(lines, units, links, references):
@@ -192,7 +193,8 @@ def cost_parts(line, units, links, references):
 	out = []
 	for name, amount in apportion(units(line.amount), weights).items():
 		matches = {
-			link.name: link for link in links.get(name, ())
+			link.name: link
+			for link in links.get(name, ())
 			if (not link.get("source") or link.source == line.voucher_no)
 			and (not link.get("source_type") or link.source_type == line.voucher_type)
 		}

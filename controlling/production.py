@@ -486,6 +486,56 @@ def loaded_by_department(lines, company, identified=None):
 	return moves, unknown
 
 
+COMPONENTS = {
+	"Labour": "hour_rate_labour",
+	"Electricity": "hour_rate_electricity",
+	"Consumable": "hour_rate_consumable",
+	"Rent": "hour_rate_rent",
+}
+
+
+def loading_by_component(lines, company):
+	"""(known {(department, component): amount}, {department: amount whose component is unknown},
+	amount whose department is unknown, or None when this ERPNext does not mark operating cost).
+
+	What the manufacture entries of the period put on goods for each operation. The hour rate of an operation
+	is the sum of its workstation's rates for labour, electricity, consumables and rent, so the amount is split
+	in their proportion. ERPNext keeps no history of those rates: when the order's rate no longer equals the
+	workstation's, or the workstation has no split, the component is unknown."""
+	vouchers = {line.voucher_no for line in lines if line.voucher_type == "Stock Entry"}
+	known, unknown, nowhere = defaultdict(float), defaultdict(float), 0.0
+	if not vouchers:
+		return known, unknown, nowhere
+	meta = frappe.get_meta("Landed Cost Taxes and Charges")
+	if not all(meta.has_field(f) for f in ("operation_id", "has_operating_cost", "has_corrective_cost")):
+		return known, unknown, None
+	centers = set(workstation_centers(company).values())
+	rates = ", ".join(f"w.{field}" for field in COMPONENTS.values())
+	for row in in_batches(
+		f"""select c.base_amount amount, w.controlling_cost_center center, o.hour_rate, {rates}
+		from `tabLanded Cost Taxes and Charges` c join `tabStock Entry` s on s.name = c.parent
+		left join `tabWork Order Operation` o on o.name = c.operation_id and o.parent = s.work_order
+		left join `tabWorkstation` w on w.name = o.workstation
+		where c.parenttype = 'Stock Entry' and s.docstatus = 1 and s.company = %(company)s
+			and (c.has_operating_cost = 1 or c.has_corrective_cost = 1) and c.parent in %(names)s""",
+		vouchers,
+		company=company,
+	):
+		amount = flt(row.amount)
+		if row.center not in centers:
+			nowhere += amount
+			continue
+		parts = {name: flt(row[field]) for name, field in COMPONENTS.items()}
+		total = sum(parts.values())
+		if total <= 0 or abs(total - flt(row.hour_rate)) > 0.005:
+			unknown[row.center] += amount
+			continue
+		for name, rate in parts.items():
+			if rate:
+				known[row.center, name] += amount * rate / total
+	return known, unknown, nowhere
+
+
 def workstation_centers(company):
 	return dict(
 		frappe.db.sql(

@@ -400,7 +400,24 @@ class TestAllocation(FrappeTestCase):
 				}
 			],
 		).insert()
-		self.assertEqual(self.run_of(self.service_cycle).status, "Blocked")
+		# Each ledger line is decided by the rule: until the 15th Financial Budget splits Shared Services in
+		# its report, so those lines are left to it; the later ones are allocated (0.5.0 blocked the whole run).
+		demo.journal(self.service, "2026-03-20", "Salary", {"Shared Services": 2000})
+		split, later = (
+			frappe.db.sql(
+				f"""select ifnull(sum(debit - credit), 0) from `tabGL Entry` g
+				join `tabAccount` a on a.name = g.account and a.report_type = 'Profit and Loss'
+				where g.company = %s and g.cost_center = 'Shared Services - TASV' and g.is_cancelled = 0
+					and g.posting_date between {days}""",
+				self.service,
+			)[0][0]
+			for days in ("'2026-03-01' and '2026-03-15'", "'2026-03-16' and '2026-03-31'")
+		)
+		run = self.run_of(self.service_cycle)
+		self.assertTrue(split and later, (split, later))
+		self.assertEqual((run.status, run.segments[0].temporary), ("Preview", split))
+		self.assertEqual(run.segments[0].pool, later)
+		self.assertIn("Shared Services - TASV", run.temporary_allocation)
 
 	def test_wrong_policies_are_refused(self):
 		def refused(message, segments, targets, **fields):

@@ -276,7 +276,9 @@ def message(data, filters):
 		]
 		if any(order.unidentified for order in data.orders):
 			notes.append(
-				_("Unclassified charges require review. Incurred costs and variances for these orders are pending.")
+				_(
+					"Unclassified charges require review. Incurred costs and variances for these orders are pending."
+				)
 			)
 		if any(not op.price for order in data.orders for op in order.operations):
 			notes.append(

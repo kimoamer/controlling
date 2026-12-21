@@ -325,8 +325,14 @@ class TestProfitability(FrappeTestCase):
 		policy = demo.cycle(
 			self.factory,
 			"_Test unlinked freight",
-			[{"source": "Selling", "account": "Freight and Forwarding Charges",
-				"method": "Equal Parts", "target_type": "Item"}],
+			[
+				{
+					"source": "Selling",
+					"account": "Freight and Forwarding Charges",
+					"method": "Equal Parts",
+					"target_type": "Item",
+				}
+			],
 			[(1, g.first, {}), (1, g.second, {})],
 		)
 		run = frappe.get_doc(doctype="Allocation Run", cycle=policy.name, **MAY).insert()

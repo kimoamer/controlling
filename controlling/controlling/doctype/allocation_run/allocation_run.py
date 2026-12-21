@@ -24,15 +24,8 @@ class AllocationRun(Document):
 		self.set("segments", result.segments)
 		self.set("shares", result.shares)
 		self.moved = result.moved
-		warnings = [
-			_("Goods already carry {0} from {1}. Check component overlap before allocating to products.").format(
-				amount, center
-			)
-			for center, amount in result.loading_review.items()
-		]
-		if result.loading_unverified:
-			warnings.append(_("Some loading could not be traced to a department. Review before approval."))
-		self.review_notes = "\n".join(warnings)
+		self.review_notes = "\n".join(result.review)
+		self.temporary_allocation = result.temporary_allocation
 		self.problems = "\n".join(result.problems)
 		self.status = "Blocked" if result.problems else "Preview"
 		self.fingerprint = result.fingerprint
