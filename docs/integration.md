@@ -25,6 +25,8 @@ what is available.
 | 0.4.0 | Activity Price | Normal hours and planned cost, approved once for a period | The standard rate of an operation |
 | 0.4.0 | Report *Production Cost* | Work orders, job cards, stock entries, both ledgers, and `coverage.read` for capacity | Cost, process, differences and capacity |
 | 0.5.0 | Report *Cost After Allocation* · Loaded on Goods | The operation on each cost row of a stock entry, its workstation's cost center, and `coverage.read` | Cost a department did not charge to goods |
+| 0.6.0 | Account · `controlling_loading_component` | Set by the accountant, inherited by children: Labour, Electricity, Consumable or Rent | The workstation rate that already puts this cost on goods |
+| 0.6.0 | Allocation Run · `temporary_allocation`, `review_notes`; segment · `temporary`, `loaded`, `retained` | Calculated | What Financial Budget splits, what goods already carry, what an earlier run took |
 | later, only if the report proves the need | Derivation Rule | Lines with `CC_DEFAULT` or `CC_MISSING` | Proposed cost center |
 | in Financial Budget | Plan Version | Run results by contract | Plan and its release |
 
@@ -52,7 +54,18 @@ what is available.
 6. Submitting recalculates under a lock on the company. If the ledger, a reading or another run changed since
    the preview, it is refused. Cancelling reverses the run and its amounts are open again.
 7. If a ledger line behind a run is cancelled or reposted, new runs of that period wait until it is reversed.
-8. A source still split by Financial Budget's temporary allocation in that period is refused.
+8. Financial Budget's temporary allocation is read line by line with its own rules: source center, statement
+   line or income/expense scope, dates and "allocate actual". A line it splits is left to it and shown apart;
+   another line of the same center is allocated. The rules read are kept on the run, so a change of them
+   refuses the approval. If they cannot be read, every P&L line of the run is held and the reason is shown.
+9. A step takes its share of a ledger line once, whatever the period: an overlapping period finds it taken.
+   When nothing moves, the run says why: taken by an earlier run, below one coin, or sources adding up to zero.
+10. To products (any beneficiary that is not a cost center), a department's cost of one component (labour,
+    say) is matched with what its operations loaded on goods for that component in the period. That part is
+    already in the value of goods, sold or in stock, and goes to no product again; the difference is held for
+    review, never allocated in silence. Loading whose component cannot be proven (no split of the hour rate, or
+    the order's rate differs from the workstation's today) holds as much of the department's cost. The data
+    contract with ERPNext is the operation, workstation and amount on each operating cost row of a stock entry.
 
 A user who cannot read the whole ledger of the company cannot run an allocation.
 
@@ -109,6 +122,8 @@ nothing to set up.
 8. *Cost After Allocation* moves the credit of the loaded cost from the center of the goods to the department of each
    operation, by the same marks. Allocation runs still take a department's whole cost: the credit is not in their pool.
 
+Not in 0.6.0: the hour-rate split as it was on the day of the order (ERPNext keeps only today's), and loading
+by account rather than by component.
 Not in 0.5.0: posting the loaded cost to an account for each department, correcting valuation, equivalent units
 for long processes, joint products, subcontracting, and filling prices from a plan.
 

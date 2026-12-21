@@ -1,6 +1,7 @@
 """Production cost on a site, with the plan's own numbers. Everything is rolled back."""
 
 import copy
+from unittest.mock import patch
 
 import frappe
 from frappe.desk.query_report import run as run_report
@@ -13,6 +14,7 @@ from controlling.tests import demo, orders, sales
 APRIL = {"from_date": "2026-04-01", "to_date": "2026-04-30"}
 RAW, EXTRA, PRODUCT = "_Test Pr Raw", "_Test Pr Extra", "_Test Pr Product"
 WORK = "_Test Pr Preparation"
+MARKS = ("has_operating_cost", "operation_id", "has_corrective_cost")
 
 
 class TestProduction(FrappeTestCase):
@@ -148,6 +150,25 @@ class TestProduction(FrappeTestCase):
 		self.assertIn(frappe._("Additional cost without a mark, it may be operating cost"), order.review)
 		self.assertNotIn(frappe._("Finished, operating cost not fully loaded"), order.review)
 		self.assertEqual((order.stock_difference, order.ledger_difference), (0, 0))
+
+		# the same rows read by an ERPNext without the columns: the cause is the version, not the entry
+		meta = frappe.get_meta("Landed Cost Taxes and Charges")
+		with patch.object(
+			type(meta), "has_field", lambda self, name: name not in MARKS and bool(self.get_field(name))
+		):
+			older = self.read(doc, orders=pr.PRODUCED)
+		self.assertIn(frappe._("This ERPNext does not mark"), older.review)
+		self.assertNotIn(frappe._("Additional cost without a mark"), older.review)
+
+		# once someone identifies the 400 as operating cost, 80 is left short and is only shown, never posted
+		frappe.db.set_value(
+			"Landed Cost Taxes and Charges",
+			{"parent": first.name},
+			{"has_operating_cost": 1, "operation_id": doc.operations[0].name},
+		)
+		order = self.read(doc, orders=pr.PRODUCED)
+		self.assertEqual((order.loaded, order.unidentified, order.not_loaded), (1120, 0, 80))
+		self.assertIn(frappe._("Finished, operating cost not fully loaded"), order.review)
 
 	def test_differences_after_normal_loss(self):
 		orders.price(
@@ -346,3 +367,28 @@ class TestProduction(FrappeTestCase):
 	def test_company_without_production(self):
 		rows, result = self.report("Orders", from_date="2026-01-01", to_date="2026-01-31")
 		self.assertEqual((rows, result["report_summary"]), ([], []))
+
+
+class TestLoadingRows(FrappeTestCase):
+	def test_lump_detail_and_independent_cost_counted_once(self):
+		"""Kit V06: one entry carrying operating cost by operation, a lump operating row of an order with
+		several operations, a rework charge and a freight-in charge. Each row is counted in one place only."""
+		D = frappe._dict
+		ops = [
+			D(name="OP1", rework=0, loaded=0.0, evidence=None, cost=600),
+			D(name="OP2", rework=0, loaded=0.0, evidence=None, cost=600),
+			D(name="RW", rework=1, loaded=0.0, evidence=None, cost=100),
+		]
+		order = D(entries=["SE1"], operations=ops, use_multi_level_bom=0)
+		rows = [
+			D(parent="SE1", amount=500, operating=1, corrective=0, operation_id="OP1"),
+			D(parent="SE1", amount=300, operating=1, corrective=0, operation_id="OP2"),
+			D(parent="SE1", amount=200, operating=1, corrective=0, operation_id=None),
+			D(parent="SE1", amount=90, operating=0, corrective=1, operation_id=None),
+			D(parent="SE1", amount=70, operating=0, corrective=0, operation_id=None),
+		]
+		with patch.object(pr, "in_batches", return_value=rows):
+			pr.add_loading({"WO": order})
+		self.assertEqual(([op.loaded for op in ops], order.loaded_total), ([500, 300, 90], 200))
+		self.assertEqual((order.other, order.unidentified, order.additional), (70, 0, 1160))
+		self.assertEqual(sum(op.loaded for op in ops) + order.loaded_total + order.other, order.additional)

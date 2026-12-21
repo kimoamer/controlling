@@ -243,7 +243,10 @@ def add_loading(orders):
 	):
 		rows[row.parent].append(row)
 	for order in orders.values():
-		order.update(loaded_total=0.0, other=0.0, unidentified=0.0, additional=0.0)
+		# no column at all is an ERPNext that marks nothing; a row without the mark is an entry from before it
+		order.update(
+			loaded_total=0.0, other=0.0, unidentified=0.0, additional=0.0, unmarkable=operating == "0"
+		)
 	for entry, costs in rows.items():
 		order = order_of[entry]
 		regular = {op.name: op for op in order.operations if not op.rework}
@@ -431,7 +434,16 @@ def review(order):
 	tests = (
 		(abs(order.stock_difference) > TOLERANCE, _("Stock value differs from the cost of the entries")),
 		(abs(order.ledger_difference or 0) > TOLERANCE, _("Ledger differs from the stock ledger")),
-		(bool(order.unidentified), _("Additional cost without a mark, it may be operating cost")),
+		(
+			bool(order.unidentified) and order.unmarkable,
+			_(
+				"This ERPNext does not mark operating cost on stock entries, so the additional cost may be operating cost"
+			),
+		),
+		(
+			bool(order.unidentified) and not order.unmarkable,
+			_("Additional cost without a mark, it may be operating cost"),
+		),
 		(
 			order.finished and not order.unidentified and abs(order.not_loaded) > TOLERANCE,
 			_("Finished, operating cost not fully loaded"),
