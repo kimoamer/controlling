@@ -1,3 +1,5 @@
+import json
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -19,11 +21,13 @@ class AllocationRun(Document):
 		if submitting:
 			self.check_approval(result)
 			self.status = "In Effect"
-			self.lines = result.lines
+			self.lines = result.lines + result.holds
+			self.loading_met = json.dumps(result.loading_met)
 			return
 		self.set("segments", result.segments)
 		self.set("shares", result.shares)
 		self.moved = result.moved
+		self.loading_met = None
 		self.review_notes = "\n".join(result.review)
 		self.temporary_allocation = result.temporary_allocation
 		self.problems = "\n".join(result.problems)

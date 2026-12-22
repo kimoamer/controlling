@@ -112,6 +112,10 @@ def read(filters):
 		mapping_note=mapping_note,
 		restricted=restricted,
 		changed_runs=management_lines.changed_runs(filters.company, filters.from_date, filters.to_date),
+		history=filters.get("cycle")
+		and management_lines.history(
+			filters.company, filters.cycle, filters.from_date, filters.to_date, lock=filters.get("lock")
+		),
 	)
 
 

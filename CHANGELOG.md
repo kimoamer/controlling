@@ -2,6 +2,37 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.7.0 - 2026-12-22
+
+From the review of 0.6.3 (Controlling_063_Followup): six of its eleven cases failed. New stored fields: run
+`bench migrate`.
+
+### Fixed
+- Holds go with the cost through splits, merges and later moves, in the proportion the cost is split. The first
+  branch to reach a product used to take the whole hold, so an item's cost changed with the order of
+  independent steps.
+- What an applied run held is kept apart from what its percentage left. An overlapping period used to match the
+  loading of the period with every open balance of the lines already taken: December was held for November's
+  loading, or not held for its own.
+- Lines a run held in full, which had no record, are decided by that run too; an overlapping run held them, and
+  the cost of the next month with them, again.
+- Pending review is what is left of each account after its confirmed loading, not a second rounding: a coin of
+  loaded cost could reach a product.
+
+### Added
+- An applied run records its holds (`loaded`, `pending_review`, `unclassified_held` on Management Accounting Line
+  Item, in lines of no amount) and the stock entries whose loading they answer for (`loading_met` on Allocation
+  Run). A held ledger line that is cancelled or reposted asks for the run to be reversed, like a moved one.
+- Runs approved before are left as they are. Their holds are rebuilt when the amounts they moved prove them, and
+  the review notes say when they cannot be.
+- Tests: the eleven cases of the review as delivered (`test_epm_loading_paths.py`, `test_epm_overlap_history.py`),
+  `test_epm_holds.py` (70/30, smallest coin, merge, cost returned, late documents, reversal, runs without a
+  record) and `test_two_months.py` (November and December on a site with real documents).
+
+### Changed
+- `test_epm_review.py` reconciles each step's holds with the reservation alone; the part earlier runs used up,
+  which it added, no longer exists.
+
 ## 0.6.3 - 2026-12-21
 
 From the review of 0.6.2 (pre-allocation pass), scenarios A to N.

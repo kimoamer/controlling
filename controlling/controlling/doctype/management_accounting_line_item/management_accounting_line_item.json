@@ -17,7 +17,10 @@
   "holder",
   "amount",
   "gl_entry",
-  "source_amount"
+  "source_amount",
+  "loaded",
+  "pending_review",
+  "unclassified_held"
  ],
  "fields": [
   {
@@ -119,11 +122,32 @@
    "label": "Ledger Amount",
    "read_only": 1,
    "options": "Company:company:default_currency"
+  },
+  {
+   "fieldname": "loaded",
+   "fieldtype": "Currency",
+   "label": "Confirmed Loaded",
+   "options": "Company:company:default_currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "pending_review",
+   "fieldtype": "Currency",
+   "label": "Unabsorbed Cost Pending Review",
+   "options": "Company:company:default_currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "unclassified_held",
+   "fieldtype": "Currency",
+   "label": "Unclassified Cost Held",
+   "options": "Company:company:default_currency",
+   "read_only": 1
   }
  ],
  "in_create": 1,
  "links": [],
- "modified": "2026-12-19 20:00:00.000000",
+ "modified": "2026-12-22 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Management Accounting Line Item",

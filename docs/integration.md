@@ -53,7 +53,8 @@ what is available.
 5. A beneficiary that is not a cost center is a detail: its cost center stays the one responsible.
 6. Submitting recalculates under a lock on the company. If the ledger, a reading or another run changed since
    the preview, it is refused. Cancelling reverses the run and its amounts are open again.
-7. If a ledger line behind a run is cancelled or reposted, new runs of that period wait until it is reversed.
+7. If a ledger line behind a run, moved or held by it, is cancelled or reposted, new runs of that period wait
+   until it is reversed.
 8. Financial Budget's temporary allocation is read line by line with its own rules: source center, statement
    line or income/expense scope, dates and "allocate actual". A line it splits is left to it and shown apart;
    another line of the same center is allocated. The rules read are kept on the run, so a change of them
@@ -64,8 +65,8 @@ what is available.
     say) is matched with what its operations loaded on goods for that component in the period. That part is
     already in the value of goods, sold or in stock, and goes to no product again; the difference is held for
     review, never allocated in silence. This is decided once, before the steps (0.6.2): cost any step may take
-    is summed by the department it was posted in, account and component, and the reservation is used as the
-    cost reaches a step to products, wherever earlier steps moved it, so the order of the steps changes nothing.
+    is summed by the department it was posted in, account and component, and what is reserved goes with the
+    cost, wherever earlier steps move it (13).
     What one step leaves out stays out for the rest of the cycle. An account with no
     component, in a department whose operations loaded goods, is held up to that loading until it is set. When
     ERPNext marks no loading at all, accounts with a component are held. Loading whose component cannot be proven (no split of the hour rate, or
@@ -73,14 +74,28 @@ what is available.
     contract with ERPNext is the operation, workstation and amount on each operating cost row of a stock entry.
     Since 0.6.3 only cost a step can bring to a product counts in that pass: cost that only goes to centers no
     later step takes to products, split lines a step leaves to the ledger and project lines it leaves out do
-    not take part of a reservation. Lines an applied run of the cycle already took from keep what that run
-    left out of them, so an overlapping period does not move it to the other lines. Loading above the cost of
-    its accounts is named in the review notes, for reconciliation with the Production Cost report.
+    not take part of a reservation. Loading above the cost of its accounts is named in the review notes, for
+    reconciliation with the Production Cost report.
 11. Only Profit and Loss lines are allocated (0.6.3). ERPNext puts a cost center on cash, stock and opening
     lines too; they are balances, never a cost to allocate.
 12. ERPNext credits operating cost loaded on goods on the cost center of the goods. That credit is the
     loading itself: a step to products that takes it is a problem, and the run cannot be approved until the
     account is left out of the step.
+13. Holds go with the cost (0.7.0). A move between centers takes the holds of the cost in the proportion it
+    splits it, and they add up where branches merge; no branch meets them first for being earlier, so an item's
+    cost does not depend on the order of independent steps. Goods carry the loading, so a branch no later step
+    takes on to products gets holds only when the others have no room; what then meets no product is said in the
+    review notes. A step's percentage applies to what is left after the holds.
+14. An applied run records what it decided (0.7.0): a Management Accounting Line Item of no amount for each
+    held line, with its loaded, pending and unclassified parts, and on the run the stock entries whose loading
+    those holds answer for. A later run of the cycle over any overlapping period leaves those lines and that
+    loading to it. What a percentage left in a line is not a hold, and takes none of the new loading. Loading
+    that met no cost stays open, and a late cost of a component in a month already applied waits for review.
+    Reversing a run takes its record out of the count. To decide a held line again, reverse the run.
+15. Runs approved before 0.7.0 have no such record and are never rewritten. For a line one run and one step
+    took from, the hold is rebuilt as amount - moved / percentage, when the run is inside the period and the
+    loading can explain it; the review notes say so. Otherwise they say it cannot be proven, and the new cost is
+    held for all of the loading of the period: more than needed perhaps, never less.
 
 A user who cannot read the whole ledger of the company cannot run an allocation.
 
