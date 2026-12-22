@@ -33,7 +33,8 @@ def history(company, cycle, from_date, to_date, lock=False):
 	A run's `loading_met` is [[stock entry, department, component or None, amount]], the loading its holds
 	answer for; None when it was approved before 0.7.0, which recorded neither. `loading` is all the loading of
 	its period as the run read it, in the same form; None when approved before 0.7.1. `dates` is {stock entry of
-	loading_met: posting date}; empty when approved before 0.7.2.
+	loading_met: posting date}; empty when approved before 0.7.2. `received` is [[origin, account, month, amount]],
+	what it held of cost received from other centers; None when approved before 0.8.0.
 
 	rows: what each step of each run moved out of a ledger line and held of it, over the whole period of the run,
 	and what it held of cost received from other centers, of no gl_entry. `met` is the part of `held` that
@@ -55,10 +56,7 @@ def history(company, cycle, from_date, to_date, lock=False):
 	if not runs:
 		return None
 	for run in runs:
-		record = json.loads(run.loading_met) if run.loading_met else None
-		recorded = isinstance(record, dict)
-		run.loading_met, run.loading = (record["met"], record["loading"]) if recorded else (record, None)
-		run.dates = record.get("dates", {}) if recorded else {}
+		read_record(run)
 	rows = frappe.db.sql(
 		f"""select allocation_run, sequence, gl_entry, posting_date, origin_cost_center, account,
 			sum(-amount) moved, sum(loaded + unclassified_held) met,
@@ -73,6 +71,39 @@ def history(company, cycle, from_date, to_date, lock=False):
 		if row.gl_entry and row.held:
 			holds[row.gl_entry] += row.held
 	return frappe._dict(holds=dict(holds), runs=runs, rows=rows)
+
+
+def read_record(run):
+	"""Allocation Run.loading_met as the versions stored it, see history."""
+	record = json.loads(run.loading_met) if run.loading_met else None
+	recorded = isinstance(record, dict)
+	run.loading_met, run.loading = (record["met"], record["loading"]) if recorded else (record, None)
+	run.dates = record.get("dates", {}) if recorded else {}
+	run.received = record.get("received") if recorded else None
+
+
+def reversed_runs(cycle, from_date, to_date):
+	"""The cycle's reversed runs that touch the period with their record, in the order they were approved.
+	`loading` is None when the run kept no reading: before 0.7.1, and before 0.8.0 when it held nothing."""
+	runs = frappe.db.sql(
+		"""select name, from_date, to_date, loading_met from `tabAllocation Run`
+		where docstatus = 2 and cycle = %s and from_date <= %s and to_date >= %s order by name""",
+		(cycle, to_date, from_date),
+		as_dict=True,
+	)
+	if not runs:
+		return []
+	approved = dict(
+		frappe.db.sql(
+			f"select allocation_run, max(creation) from `tab{LINE}` where allocation_run in %s group by allocation_run",
+			([run.name for run in runs],),
+		)
+	)
+	for run in runs:
+		read_record(run)
+		if not run.loading and run.received is None:
+			run.loading = None
+	return sorted(runs, key=lambda run: str(approved.get(run.name) or ""))
 
 
 def consumed(company, from_date, to_date, lock=False):

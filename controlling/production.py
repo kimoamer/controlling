@@ -532,18 +532,10 @@ COMPONENTS = {
 }
 
 
-def loading_by_component(lines, company):
+def loading_by_component(rows):
 	"""(known {(department, component): amount}, {department: amount whose component is unknown},
-	amount whose department is unknown, or None when this ERPNext does not mark operating cost).
-
-	What the manufacture entries of the period put on goods for each operation. The hour rate of an operation
-	is the sum of its workstation's rates for labour, electricity, consumables and rent, so the amount is split
-	in their proportion. ERPNext keeps no history of those rates: when the order's rate no longer equals the
-	workstation's, or the workstation has no split, the component is unknown."""
-	return by_component(loading_rows(lines, company))
-
-
-def by_component(rows):
+	amount whose department is unknown, or None when this ERPNext does not mark operating cost) of rows of
+	loading_rows."""
 	known, unknown, nowhere = defaultdict(float), defaultdict(float), 0.0
 	if rows is None:
 		return known, unknown, None
@@ -557,24 +549,19 @@ def by_component(rows):
 	return known, unknown, nowhere
 
 
-def loading_rows(lines, company, saved=None):
-	"""[(stock entry, department or None, component or None, amount)] behind loading_by_component, or None when
-	this ERPNext does not mark operating cost. Amounts are whole coins, see whole_coins.
-
-	saved: {stock entry: its rows as an applied run read them}. They stand while the entry's amount is the same,
-	since the workstation they were read from may have another rate or department by now."""
-	vouchers = {line.voucher_no for line in lines if line.voucher_type == "Stock Entry"}
-	if not vouchers:
-		return []
+def loading_cells(vouchers, company):
+	"""({stock entry: {(department, component): exact units}}, {stock entry: {(workstation, hour rate of its order):
+	{component: rate today}}}), or (None, None) when this ERPNext does not mark operating cost."""
 	meta = frappe.get_meta("Landed Cost Taxes and Charges")
 	if not all(meta.has_field(f) for f in ("operation_id", "has_operating_cost", "has_corrective_cost")):
-		return None
+		return None, None
 	cells = defaultdict(lambda: defaultdict(Fraction))
+	rates = defaultdict(dict)
 	centers = set(workstation_centers(company).values())
 	unit = 10 ** coverage.currency_precision(frappe.get_cached_value("Company", company, "default_currency"))
-	rates = ", ".join(f"w.{field}" for field in COMPONENTS.values())
+	fields = ", ".join(f"w.{field}" for field in COMPONENTS.values())
 	for row in in_batches(
-		f"""select c.parent voucher, c.base_amount amount, w.controlling_cost_center center, o.hour_rate, {rates}
+		f"""select c.parent voucher, c.base_amount amount, w.name workstation, w.controlling_cost_center center, o.hour_rate, {fields}
 		from `tabLanded Cost Taxes and Charges` c join `tabStock Entry` s on s.name = c.parent
 		left join `tabWork Order Operation` o on o.name = c.operation_id and o.parent = s.work_order
 		left join `tabWorkstation` w on w.name = o.workstation
@@ -584,10 +571,13 @@ def loading_rows(lines, company, saved=None):
 		company=company,
 	):
 		amount = Fraction(str(flt(row.amount))) * unit
+		parts = {name: Fraction(str(flt(row[field]))) for name, field in COMPONENTS.items()}
+		rates[row.voucher][row.workstation or "", flt(row.hour_rate)] = {
+			name: float(rate) for name, rate in parts.items()
+		}
 		if row.center not in centers:
 			cells[row.voucher][None, None] += amount
 			continue
-		parts = {name: Fraction(str(flt(row[field]))) for name, field in COMPONENTS.items()}
 		total = sum(parts.values())
 		if total <= 0 or abs(total - Fraction(str(flt(row.hour_rate)))) > Fraction("0.005"):
 			cells[row.voucher][row.center, None] += amount
@@ -595,15 +585,69 @@ def loading_rows(lines, company, saved=None):
 		for name, rate in parts.items():
 			if rate:
 				cells[row.voucher][row.center, name] += amount * rate / total
+	return cells, rates
+
+
+def reading_changes(lines, company, recorded):
+	"""{stock entry: then, now, rates, other_amount} of recorded {stock entry: rows of loading_rows}, for those the
+	workstations of today read otherwise by a coin or more: less is the rounding of the entries together."""
+	vouchers = recorded.keys() & {line.voucher_no for line in lines if line.voucher_type == "Stock Entry"}
+	if not vouchers:
+		return {}
+	cells, rates = loading_cells(vouchers, company)
+	if cells is None:
+		return {}
+	unit = 10 ** coverage.currency_precision(frappe.get_cached_value("Company", company, "default_currency"))
+	out = {}
+	for voucher in sorted(vouchers & cells.keys()):
+		now = cells[voucher]
+		then = {(center, part): round(flt(amount) * unit) for _v, center, part, amount in recorded[voucher]}
+		if any(abs(then.get(key, 0) - now.get(key, 0)) >= 1 for key in {*then, *now}):
+			out[voucher] = frappe._dict(
+				then=[(*key, units / unit) for key, units in sorted(then.items(), key=str)],
+				now=[
+					(*key, units / unit)
+					for key, units in sorted(whole_coins({voucher: now})[voucher].items(), key=str)
+				],
+				rates=[(*key, rate) for key, rate in sorted(rates[voucher].items())],
+				other_amount=sum(then.values()) != round(sum(now.values())),
+			)
+	return out
+
+
+def loading_rows(lines, company, saved=None):
+	"""[(stock entry, department or None, component or None, amount)], or None when this ERPNext does not mark
+	operating cost. Amounts are whole coins, see whole_coins; no coin goes from one month to another.
+
+	What the manufacture entries of the period put on goods for each operation. The hour rate of an operation
+	is the sum of its workstation's rates for labour, electricity, consumables and rent, so the amount is split
+	in their proportion. ERPNext keeps no history of those rates: when the order's rate no longer equals the
+	workstation's, or the workstation has no split, the component is unknown.
+
+	saved: {stock entry: its rows as an applied run read them}. They stand while the entry's amount is the same,
+	since the workstation they were read from may have another rate or department by now."""
+	vouchers = {line.voucher_no for line in lines if line.voucher_type == "Stock Entry"}
+	if not vouchers:
+		return []
+	cells, _rates = loading_cells(vouchers, company)
+	if cells is None:
+		return None
+	unit = 10 ** coverage.currency_precision(frappe.get_cached_value("Company", company, "default_currency"))
 	kept = {}
 	for voucher, rows in (saved or {}).items():
 		units = {(center, component): round(flt(amount) * unit) for _v, center, component, amount in rows}
 		if voucher in cells and sum(units.values()) == round(sum(cells[voucher].values())):
 			kept[voucher] = units
 			del cells[voucher]  # its coins are settled: the other entries are rounded among themselves
+	month = {line.voucher_no: coverage.month(line.posting_date) for line in lines}
+	months = defaultdict(dict)
+	for voucher, parts in cells.items():
+		months[month[voucher]][voucher] = parts
+	for parts in months.values():
+		kept.update(whole_coins(parts))
 	return [
 		(voucher, center, component, units / unit)
-		for voucher, parts in sorted({**whole_coins(cells), **kept}.items())
+		for voucher, parts in sorted(kept.items())
 		for (center, component), units in sorted(parts.items(), key=str)
 		if units
 	]

@@ -628,3 +628,208 @@ class TestTwoMonths(FrappeTestCase):
 		self.assertIn(entries[1], run.problems)
 		self.assertRaises(frappe.ValidationError, run.submit)
 		self.assertEqual(frappe.parse_json(nov.reload().loading_met), old)  # never written again
+
+	# Loading meets cost of its own month only (0.8.0). The first digits are the case of the review of 0.7.2.
+
+	def month_by_month(self, cycle, november, december):
+		"""Each month alone, then both under one run: the sum of the two, in the preview and in the reports."""
+		books = self.books()
+		for period, expected in ((NOV, november), (DEC, december)):
+			run = self.preview(cycle, period)
+			self.assertEqual(self.figures(run), expected, period)
+			self.assertEqual(run.status == "Blocked", not expected[3], run.problems)
+			run.delete()
+		both = self.preview(cycle, BOTH)
+		self.assertEqual(self.figures(both), tuple(map(sum, zip(november, december, strict=True))))
+		both.submit()
+		self.assertEqual(self.overhead(BOTH), november[3] + december[3])
+		report = self.after_allocation(BOTH, "Beneficiaries")
+		received = sum(row[2] for (_center, beneficiary), row in report.items() if beneficiary == PRODUCT)
+		self.assertEqual(received, november[3] + december[3])
+		ledger = [
+			sum(row[0] for row in self.after_allocation(p, "Cost Centers").values()) for p in (NOV, DEC, BOTH)
+		]
+		self.assertEqual(flt(ledger[0] + ledger[1], 2), flt(ledger[2], 2))
+		for period in (NOV, DEC, BOTH):
+			again = self.preview(cycle, period)
+			self.assertEqual((again.status, flt(again.moved)), ("Blocked", 0), period)
+			again.delete()
+		both.reload().cancel()
+		self.assertEqual(self.overhead(BOTH), 0)
+		again = self.preview(cycle, BOTH)
+		self.assertEqual((self.figures(again), again.fingerprint), (self.figures(both), both.fingerprint))
+		again.submit()
+		self.assertEqual(self.books(), books)
+		return again
+
+	def test_month_01_november_coins_and_december_cost(self):
+		self.wages_of()
+		entry = self.produce("11", 0.002)
+		self.cost("12", amount=700)
+		run = self.month_by_month(self.with_rent("_Test 2M month 01"), (0, 0, 0, 300), (0, 0, 0, 700))
+		for part in (entry.name, "2026-11", "0.02"):  # what met nothing is named
+			self.assertIn(part, run.review_notes)
+
+	def test_month_02_december_coins_and_november_cost(self):
+		self.wages_of()
+		entry = self.produce("12", 0.002)
+		self.cost("11", amount=700)
+		run = self.month_by_month(self.with_rent("_Test 2M month 02"), (0, 0, 0, 1000), (0, 0, 0, 0))
+		self.assertIn(entry.name, run.review_notes)
+
+	def test_month_06_both_in_a_first_approval(self):
+		self.wages_of()
+		self.produce("11", 40)
+		self.cost("11", amount=500)
+		self.cost("12", amount=700)
+		self.month_by_month(self.with_rent("_Test 2M month 06"), (400, 100, 0, 300), (0, 0, 0, 700))
+
+	def test_month_07_after_a_run_of_both_months(self):
+		self.wages_of()
+		self.produce("11", 40)
+		self.cost("11")
+		cycle = self.with_rent("_Test 2M month 07")
+		first = self.preview(cycle, BOTH).submit()
+		self.assertEqual(self.figures(first), (400, 600, 0, 300))
+		self.cost("12", amount=700)
+		for period in (DEC, BOTH):
+			run = self.preview(cycle, period)
+			self.assertEqual((self.figures(run), run.problems or ""), ((0, 0, 0, 700), ""), period)
+		run.submit()
+		self.assertEqual((self.overhead(BOTH), self.overhead(NOV)), (1000, 0))
+
+	def test_month_09_unclassified_account(self):
+		self.wages_of(None)
+		self.produce("11", 40)
+		self.cost("12", amount=700)
+		self.month_by_month(self.with_rent("_Test 2M month 09"), (0, 0, 0, 300), (0, 0, 0, 700))
+
+	def test_month_11_open_loading_of_an_approved_month(self):
+		self.wages_of()
+		self.produce("11", 0.002)
+		cycle = self.with_rent("_Test 2M month 11")
+		nov = self.preview(cycle, NOV).submit()
+		self.assertEqual(self.figures(nov), (0, 0, 0, 300))
+		self.cost("12", amount=700)
+		for period in (DEC, BOTH):
+			run = self.preview(cycle, period)
+			self.assertEqual((self.figures(run), run.problems or ""), ((0, 0, 0, 700), ""), period)
+		run.submit()
+		self.assertEqual(self.overhead(BOTH), 1000)
+
+	def test_late_credit_through_another_center(self):
+		"""Both months under one run; the wages reach the item through Processing, all of them or half.
+		November's were held there, so their credit waits; December's credit reaches the item."""
+		self.wages_of()
+		self.produce("11", 40)
+		self.cost("11")
+		self.cost("11", "Office Rent", 300, "Packing")
+		self.cost("12", amount=700)
+		for percent, given in ((100, 700), (50, 350)):
+			with self.subTest(percent=percent):
+				step = {"method": "Equal Parts", "target_type": "Item"}
+				cycle = demo.cycle(
+					self.company,
+					f"_Test 2M through {percent}",
+					[
+						{"source": "Preparation", "method": "Equal Parts"},
+						{
+							**step,
+							"source": "Processing",
+							"take_from": "Earlier Segments",
+							"source_percent": percent,
+						},
+						{**step, "source": "Packing"},
+					],
+					[(1, "Processing", {}), (2, PRODUCT, {}), (3, PRODUCT, {})],
+				)
+				first = self.preview(cycle, BOTH).submit()
+				self.assertEqual(self.overhead(BOTH), given + 300)
+				frappe.db.savepoint("late_credit")
+				for month, change in (("11", 0), ("12", -200 * percent / 100)):
+					self.cost(month, amount=-200)
+					late = self.preview(cycle, BOTH)
+					self.assertEqual(
+						sum(flt(s.amount) for s in late.shares if s.target == PRODUCT), change, month
+					)
+					if late.status != "Blocked":
+						late.submit()
+					self.assertEqual(self.overhead(BOTH), given + 300 + change, month)
+					frappe.db.rollback(save_point="late_credit")
+				first.reload().cancel()
+
+	def test_reversed_run_after_the_workstation_moved(self):
+		"""Made again it is read as recorded, and says what today's workstation would give; the other only by
+		choice, kept on the run."""
+		self.wages_of()
+		entry = self.produce("11", 40)
+		self.cost("11")
+		cycle = self.with_rent("_Test 2M reading")
+		first = self.preview(cycle, NOV).submit()
+		first.reload().cancel()
+		same = self.preview(cycle, NOV)
+		self.assertEqual((same.fingerprint, same.review_notes), (first.fingerprint, first.review_notes))
+		same.delete()
+		frappe.db.set_value("Workstation", WORK, "controlling_cost_center", "Processing - T2M")
+		self.rates(labour=4, electricity=8)
+		again = self.preview(cycle, NOV)
+		self.assertEqual(self.figures(again), (400, 600, 0, 300))
+		for part in (
+			entry.name,
+			"Preparation - T2M",
+			"Processing - T2M",
+			WORK,
+			"12.0",
+			f"{PRODUCT} 300.0 → 1300.0",
+		):
+			self.assertIn(part, again.review_notes)
+		again.read_loading_again = 1
+		again.save()
+		self.assertEqual(self.figures(again), (0, 0, 0, 1300))
+		self.assertIn(f"{PRODUCT} 1300.0 → 300.0", again.review_notes)
+		again.submit()
+		self.assertEqual((again.reload().read_loading_again, self.overhead(NOV)), (1, 1300))
+
+	def test_invoice_dated_in_an_earlier_month(self):
+		"""Posted in December, dated by the supplier in November: December's cost, named, and November's loading
+		is not used for it."""
+		self.wages_of()
+		self.produce("11", 40)
+		bill = sales.bill(
+			self.company, "2026-12-05", "_Test 2M Agency", "_Test 2M Labour", 700, "Salary", "Preparation"
+		)
+		bill.db_set("bill_date", "2026-11-28")
+		run = self.month_by_month(self.with_rent("_Test 2M invoice"), (0, 0, 0, 300), (0, 0, 0, 700))
+		self.assertIn(f"{bill.name} (2026-11-28)", run.review_notes)
+
+	def test_list_of_runs_over_several_months(self):
+		"""Reads only: a run approved month by month is not in it; one that held December for November's loading
+		is, with the amount; and one with no record is."""
+		self.wages_of()
+		self.produce("11", 40)
+		self.cost("11", amount=100)
+		self.cost("12", amount=700)
+		run = self.preview(self.with_rent("_Test 2M list"), BOTH).submit()
+		name = "Allocation Runs Over Several Months"
+
+		def listed():
+			rows = run_report(name, filters={"company": self.company}, ignore_prepared_report=True)["result"]
+			return [(r["run"], flt(r.get("across")), flt(r.get("pending"))) for r in rows]
+
+		self.assertEqual(listed(), [])
+		# as 0.7.2 recorded it: 400 met by November's 100 and 300 of December's 700, whose rest waited
+		record = frappe.parse_json(run.reload().loading_met)
+		record.pop("received")
+		record["met"][0][3] = 400
+		run.db_set("loading_met", frappe.as_json(record))
+		december = frappe.get_all(
+			management_lines.LINE, {"allocation_run": run.name, "source_amount": 700}, pluck="name"
+		)
+		frappe.db.set_value(
+			management_lines.LINE,
+			{"name": ("in", december)},
+			{"amount": 0, "loaded": 300, "pending_review": 400},
+		)
+		self.assertEqual(listed(), [(run.name, 300, 400)])
+		run.db_set("loading_met", None)
+		self.assertEqual(listed(), [(run.name, 0, 0)])

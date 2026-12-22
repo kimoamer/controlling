@@ -17,13 +17,24 @@ class AllocationRun(Document):
 		if submitting:
 			# one approval at a time per company: two cycles may want the same ledger lines
 			frappe.db.get_value("Company", self.company, "name", for_update=True)
-		result = allocation.compute(cycle, self.from_date, self.to_date, lock=submitting)
+		result = allocation.compute(
+			cycle,
+			self.from_date,
+			self.to_date,
+			lock=submitting,
+			read_again=getattr(self, "read_loading_again", 0),
+		)
 		if submitting:
 			self.check_approval(result)
 			self.status = "In Effect"
 			self.lines = result.lines + result.holds
 			self.loading_met = json.dumps(
-				{"met": result.loading_met, "loading": result.loading, "dates": result.loading_dates}
+				{
+					"met": result.loading_met,
+					"loading": result.loading,
+					"dates": result.loading_dates,
+					"received": result.loading_received,
+				}
 			)
 			return
 		self.set("segments", result.segments)

@@ -116,7 +116,14 @@ def read(filters):
 		and management_lines.history(
 			filters.company, filters.cycle, filters.from_date, filters.to_date, lock=filters.get("lock")
 		),
+		reversed_runs=filters.get("cycle")
+		and management_lines.reversed_runs(filters.cycle, filters.from_date, filters.to_date),
 	)
+
+
+def month(date):
+	"""Calendar month and year of a date, or of its text: 2026-11."""
+	return str(date)[:7]
 
 
 def currency_precision(currency):

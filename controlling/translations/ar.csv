@@ -443,14 +443,39 @@ Eligible for Allocation,مؤهل للتوزيع
 "Cost of accounts without Loaded Through Operation Rates As, held as far as the department's loading may be theirs.",تكلفة حسابات بلا «يُحمَّل عبر معدلات العمليات كبند»، محتجزة بقدر ما قد يكون تحميل القسم منها.
 "{0}, {1}: {2} pending review. Its accounts are loaded through operation rates, and this ERPNext does not show what goods already carry.",{0}، {1}: {2} قيد المراجعة. حساباته تُحمَّل عبر معدلات العمليات، وهذا الإصدار من ERPNext لا يبيّن ما تحمله البضاعة بالفعل.
 "{0}, {1}: {2} loaded on goods is more than the cost of its accounts that reaches them ({3}). The difference is not allocated; reconcile it with the Production Cost report.",{0}، {1}: {2} محمّلة على البضاعة تزيد على تكلفة حساباته التي تصل إليها ({3}). الفرق لا يوزع؛ طابقه مع تقرير تكلفة الإنتاج.
-"{0} on {1} in {2} is the ledger's credit for operating cost loaded on goods, and a step to products takes it: the loading would come off the products a second time. Leave {1} out of those steps with an account filter.","{0} على {1} في {2} هو قيد الدائن في الأستاذ مقابل تكلفة التشغيل المحمّلة على البضاعة، وتأخذه مرحلة توزيع على المنتجات: فيُخصم التحميل من المنتجات مرة ثانية. استبعد {1} من هذه المراحل بفلتر حساب."
 "{0}, {1}: {2} pending review. An applied run already met the loading of its period.",{0}، {1}: {2} قيد المراجعة. تشغيل مطبَّق استوفى بالفعل تحميل فترته.
 "{0}, {1}: {2} goods already carry went with the cost to centers no later step takes on to products. It was not left out of any product.",{0}، {1}: {2} تحمله البضاعة بالفعل وانتقل مع التكلفة إلى مراكز لا توصلها أي مرحلة لاحقة إلى المنتجات. لم يُستبعد من أي منتج.
 "{0} held cost for operating cost loaded by {1}, which the ledger of the period no longer has. Reverse the run and make it again to release the hold.",{0} احتجز تكلفة مقابل تكلفة تشغيل حمّلتها {1}، ولم تعد في أستاذ الفترة. اعكس التشغيل وأعد تنفيذه لتحرير الحجز.
 "{0}: {1} was held by a run approved before holds were recorded, rebuilt from the amounts it moved. It stays with that run.",{0}: {1} احتجزها تشغيل اعتُمد قبل تسجيل الحجز، وأُعيد بناؤها من المبالغ التي نقلها. تبقى لذلك التشغيل.
-"{0}: what an earlier run held cannot be proven, since it was approved before holds were recorded and the amounts it moved do not explain it. The new cost is held for all of the loading of the period; to separate them, reverse the run and make it again.",{0}: تعذّر إثبات ما احتجزه تشغيل سابق، لأنه اعتُمد قبل تسجيل الحجز والمبالغ التي نقلها لا تفسّره. التكلفة الجديدة محتجزة مقابل كل تحميل الفترة؛ للفصل بينهما اعكس التشغيل وأعد تنفيذه.
 Loading Met,التحميل المقابل للحجز
 "{0} held cost for operating cost loaded by {1}, whose amount, department or cost components are read differently now and cannot be matched with what the run recorded. Reverse the run and make it again.",{0} احتجز تكلفة مقابل تكلفة تشغيل حمّلتها {1}، وقد تغيرت الآن قراءة مبلغها أو قسمها أو مكوناتها فلا يمكن مطابقتها بما سجله التشغيل. اعكس التشغيل وأعد تنفيذه.
 "{0}, {1}: the credit {2} of {3} is not in the record of the applied run that held this cost. It waits with the held cost and goes to no product; reverse the run and make it again to count it.",{0}، {1}: القيد الدائن {2} في {3} غير موجود في سجل التشغيل المعتمد الذي احتجز هذه التكلفة. ينتظر مع التكلفة المحتجزة ولا يذهب إلى أي منتج؛ اعكس التشغيل وأعد تنفيذه لاحتسابه.
 "{0}, {1}: {2} held for operating cost no stock entry of the period loaded.",{0}، {1}: {2} محتجز مقابل تكلفة تشغيل لم يحمّلها أي مستند مخزون في الفترة.
 "{0} was approved by a version that rounded each stock entry alone, and what it met of {1} cannot be proven to the last coin. Reverse the run and make it again.",{0} اعتُمد بإصدار كان يقرّب كل مستند مخزون وحده، ولا يمكن إثبات ما قابله من {1} حتى آخر وحدة نقدية. اعكس التشغيل وأعد تنفيذه.
+Loaded,محمّل
+Pending Review,قيد المراجعة
+Unclassified Held,غير مصنف محتجز
+Moved,المنقول
+no department,بدون قسم
+the same figures,نفس الأرقام
+{0} more,و{0} غيرها
+"{0}: {1} an hour on the order, {2} now ({3})",{0}: {1} للساعة في أمر الشغل، و{2} الآن ({3})
+{0}: a reversed run read its loading as {1}; it reads now as {2}. {3}.,{0}: قرأ تشغيل معكوس تحميله هكذا: {1}. ويُقرأ الآن: {2}. {3}.
+"{0}: a reversed run read its loading as {1}. The entry's amount is another now, so that reading cannot be used again; it reads now as {2}. {3}.",{0}: قرأ تشغيل معكوس تحميله هكذا: {1}. تغيّر مبلغ المستند، فلا يمكن استخدام تلك القراءة مرة أخرى؛ ويُقرأ الآن: {2}. {3}.
+"This preview uses the reading of today, as chosen. With the recorded reading: {0}.",هذه المعاينة تستخدم قراءة اليوم كما اخترت. بالقراءة المسجلة: {0}.
+"This preview uses the recorded reading. With the reading of today: {0}. To use that one, tick Read Loading Again With Today's Workstations; the run keeps the choice and this note.",هذه المعاينة تستخدم القراءة المسجلة. بقراءة اليوم: {0}. لاستخدام قراءة اليوم فعّل «إعادة قراءة التحميل بمحطات العمل الحالية»؛ ويحتفظ التشغيل بالاختيار وبهذه الملاحظة.
+{0} is reversed and kept no reading of the loading of {1}. Whether their workstations had another department or rate then cannot be proven; they are read with the workstations of today.,{0} معكوس ولم يحتفظ بقراءة لتحميل {1}. لا يمكن إثبات هل كان لمحطات عملها قسم أو معدل آخر وقتها؛ وتُقرأ بمحطات العمل الحالية.
+"{0} on {1} in {2}, from {3}, is the ledger's credit for operating cost loaded on goods, and step {4} takes it: the loading would come off the products a second time. Set the Account of that step to one that does not include {1}, or its source to a center that does not include {2}. Other credits are not affected.",{0} على {1} في {2}، من {3}، هو قيد الدائن في الأستاذ مقابل تكلفة التشغيل المحمّلة على البضاعة، وتأخذه المرحلة {4}: فيُخصم التحميل من المنتجات مرة ثانية. اضبط حساب هذه المرحلة على حساب لا يشمل {1}، أو مصدرها على مركز لا يشمل {2}. لا تتأثر القيود الدائنة الأخرى.
+"{0}, {1}, {2}: {3} loaded on goods that no cost of the month answers for: {4}. It stays in its month for review, and no other month is held for it.",{0}، {1}، {2}: {3} محمّلة على البضاعة ولا تقابلها تكلفة في الشهر: {4}. تبقى في شهرها للمراجعة، ولا يُحتجز لها أي شهر آخر.
+"{0}: what an earlier run held cannot be proven, since it was approved before holds were recorded and the amounts it moved do not explain it. The new cost of the month is held for all of its loading; to separate them, reverse the run and make it again.",{0}: لا يمكن إثبات ما احتجزه تشغيل سابق، لأنه اعتُمد قبل تسجيل الحجوزات ولا تفسره المبالغ التي نقلها. تكلفة الشهر الجديدة محتجزة مقابل كل تحميله؛ للفصل بينهما اعكس التشغيل وأعد تنفيذه.
+"Dated by the supplier in an earlier month than they are posted in: {0}. They are counted in the month of posting, and nothing is taken for them from the loading of an earlier month; review whether they are cost of that month.",فواتير بتاريخ مورد في شهر أسبق من شهر ترحيلها: {0}. تُحسب في شهر الترحيل، ولا يُخصم لها شيء من تحميل شهر سابق؛ راجع هل هي تكلفة ذلك الشهر.
+Read Loading Again With Today's Workstations,إعادة قراءة التحميل بمحطات العمل الحالية
+"For stock entries a reversed run read before. Without it they are read as that run recorded them. What differs, and its effect on the figures, is in Production Loading Review.",لمستندات المخزون التي قرأها تشغيل معكوس من قبل. بدونه تُقرأ كما سجلها ذلك التشغيل. الفرق وأثره على الأرقام في «مراجعة التحميل على الإنتاج».
+Allocation Runs Over Several Months,تشغيلات توزيع تغطي عدة شهور
+Held for Loading of Another Month,محتجز مقابل تحميل شهر آخر
+Pending Review in Those Months,قيد المراجعة في تلك الشهور
+What to Review,ما يحتاج مراجعة
+Approved before 0.7.0: it kept no record of the loading it held cost for.,اعتُمد قبل 0.7.0: لم يحتفظ بسجل للتحميل الذي احتجز التكلفة مقابله.
+"{0} no longer exists, so the month of its loading cannot be said.",{0} لم يعد موجودًا، فلا يمكن تحديد شهر تحميله.
+"It held cost after moving it to another center, and did not record of which month.",احتجز تكلفة بعد نقلها إلى مركز آخر ولم يسجل شهرها.
+Cost of {0} was held for loading of another month.,احتُجزت تكلفة {0} مقابل تحميل شهر آخر.

@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from controlling import allocation, production
 from controlling.tests import test_epm_guards as g
-from controlling.tests.test_epm_review import CC, DEC, NOV, D, Review, line, step, to
+from controlling.tests.test_epm_review import CC, DEC, LOADING, NOV, D, Review, line, step, to
 
 EARLIER = allocation.EARLIER
 
@@ -153,9 +153,7 @@ class AppliedRuns(Holds):
 		):
 			change.start()
 			self.addCleanup(change.stop)
-		self.fx.loading.side_effect = lambda lines, company: production.by_component(
-			production.loading_rows(lines, company)
-		)
+		self.fx.loading.side_effect = LOADING
 
 	def books(self, lines, entries, runs=(), **components):
 		"""entries: operations, or (stock entry, component or None, amount) loaded by Dept; "-12" in the name is a
@@ -221,6 +219,7 @@ class AppliedRuns(Holds):
 			loading_met=met,
 			loading=rows,
 			dates={row[0]: days[row[0]] for row in met},
+			received=self.calc.received_holds(),
 		)
 
 	def two_months(self, nov, dec, policy=None, **components):
@@ -342,15 +341,16 @@ class TestAppliedRunHolds(AppliedRuns):
 		self.assertTrue(any("NOV" in note and "SE-11" in note for note in result.problems), result.problems)
 
 	def test_run_without_a_record(self):
-		"""Approved before 0.7.0: rebuilt when the amounts it moved prove it, else held in full and said."""
+		"""Approved before 0.7.0: rebuilt when the amounts it moved prove it, else said. Whatever it held of
+		November, December is held for the 100 of its own entry only."""
 		nov, dec = line("O-11", 1000, "Other", "Dept"), line("P-12", 1000, "Other B", "Dept", DEC)
 		loaded = [("SE-11", None, 900), ("SE-12", None, 100)]
 		cases = (
 			(100, 100, "in", (0, 0, 100, 900), "rebuilt"),
-			(100, 100, "wider", (0, 0, 1000, 0), "cannot be proven"),  # it covered more than this period
-			(50, 500, "in", (0, 0, 1000, 0), None),  # its share explains all it left
+			(100, 100, "wider", (0, 0, 100, 900), "cannot be proven"),  # it covered more than this period
+			(50, 500, "in", (0, 0, 100, 450), None),  # its share explains all it left
 			(50, 50, "in", (0, 0, 100, 450), "rebuilt"),
-			(100, -500, "in", (0, 0, 1000, 0), "cannot be proven"),
+			(100, -500, "in", (0, 0, 100, 900), "cannot be proven"),
 		)
 		for pct, moved, scope, expected, note in cases:
 			with self.subTest(pct=pct, moved=moved, scope=scope):
@@ -368,6 +368,12 @@ class TestAppliedRunHolds(AppliedRuns):
 				self.assertEqual(
 					any(note in n for n in result.review) if note else False, bool(note), result.review
 				)
+				# a new cost of November itself is still held for all that may be November's
+				late = line("L-11", 1000, "Other B", "Dept")
+				prior = self.books([nov, dec, late], loaded, [run])
+				held = self.preview([step(1, "Dept", pct=pct)], [to(1, "SKU")], prior=prior).holds
+				held = sum(row.unclassified_held for row in held if row.gl_entry == "L-11")
+				self.assertEqual(held, 0 if note == "rebuilt" else 900)
 
 
 class TestNetHolds(AppliedRuns):
@@ -528,12 +534,14 @@ class TestLoadingOfEachEntry(AppliedRuns):
 					self.assertFalse(self.blocked(result))
 
 	def test_entry_met_in_part(self):
-		"""100 of 400 met. The rest is still labour for a run that kept its reading; for one of 0.7.0 that is
-		not proven, and the approval stops with the entry's number."""
+		"""100 of 400 met. The rest is still labour for a run that kept its reading, and November's: December's
+		wages are free of it. For a run of 0.7.0 that is not proven, and the approval stops with the entry's
+		number."""
 		before = [operation("SE-11", 400, Labour=10)]
 		after = [operation("SE-11", 400, rate=10, Labour=20)]
 		_alone, both, result = self.months(before, after, wages=100)
-		self.assertEqual((both[0][:2], self.blocked(result)), ((300, 700), []))
+		self.assertEqual((both[0], self.blocked(result)), ((0, 0, 0, 1000), []))
+		self.assertTrue(any("SE-11 300.0" in note and "2026-11" in note for note in result.review))
 		_alone, _both, result = self.months(before, after, saved=False, wages=100)
 		self.assertTrue(any("NOV" in p and "SE-11" in p for p in result.problems), result.problems)
 
@@ -763,8 +771,8 @@ class TestHistoryByPeriodAndStep(AppliedRuns):
 		self.assertEqual(self.sku(result), 700)
 
 	def test_run_wider_than_the_credit_s_month(self):
-		"""One approval of both months held November's and gave December's: they are one period, so a credit
-		lowers what the item got in it."""
+		"""One approval of both months: 600 of November's wages went to the item, so November's credit lowers
+		them. December's 700 are no room for it, see test_epm_months."""
 		lines, entries, _runs = self.approved_months(self.POLICY)
 		both = self.approve(self.read(lines, entries), "BOTH", **self.BOTH)
 		result = self.read([*lines, line("ADJ", -200, "Salaries", "Dept")], entries, [both])
