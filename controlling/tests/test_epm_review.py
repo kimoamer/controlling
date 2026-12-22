@@ -176,10 +176,8 @@ class Review(TestCase):
 				used[field] += units - remaining
 				self.assertLessEqual(units - remaining, max(0, book[k]["original"]), (k, field))
 		for field in FIELDS[:3]:
-			# what lines an applied run already took from meet is theirs, shown in that run
-			self.assertEqual(
-				used[field], sum(u(s[field]) for s in result.segments) + calc.earlier[field], field
-			)
+			# lines an applied run decided about use none of this calculation's reservation
+			self.assertEqual(used[field], sum(u(s[field]) for s in result.segments), field)
 		self.assertEqual(sum(left_out.values()), sum(used.values()))
 		by_component = defaultdict(int)
 		for (center, account), fields in planned.items():

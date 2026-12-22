@@ -537,17 +537,34 @@ def loading_by_component(lines, company):
 	is the sum of its workstation's rates for labour, electricity, consumables and rent, so the amount is split
 	in their proportion. ERPNext keeps no history of those rates: when the order's rate no longer equals the
 	workstation's, or the workstation has no split, the component is unknown."""
-	vouchers = {line.voucher_no for line in lines if line.voucher_type == "Stock Entry"}
 	known, unknown, nowhere = defaultdict(float), defaultdict(float), 0.0
+	rows = loading_rows(lines, company)
+	if rows is None:
+		return known, unknown, None
+	for _voucher, center, component, amount in rows:
+		if not center:
+			nowhere += amount
+		elif not component:
+			unknown[center] += amount
+		else:
+			known[center, component] += amount
+	return known, unknown, nowhere
+
+
+def loading_rows(lines, company):
+	"""[(stock entry, department or None, component or None, amount)] behind loading_by_component, or None when
+	this ERPNext does not mark operating cost."""
+	vouchers = {line.voucher_no for line in lines if line.voucher_type == "Stock Entry"}
 	if not vouchers:
-		return known, unknown, nowhere
+		return []
 	meta = frappe.get_meta("Landed Cost Taxes and Charges")
 	if not all(meta.has_field(f) for f in ("operation_id", "has_operating_cost", "has_corrective_cost")):
-		return known, unknown, None
+		return None
+	out = []
 	centers = set(workstation_centers(company).values())
 	rates = ", ".join(f"w.{field}" for field in COMPONENTS.values())
 	for row in in_batches(
-		f"""select c.base_amount amount, w.controlling_cost_center center, o.hour_rate, {rates}
+		f"""select c.parent voucher, c.base_amount amount, w.controlling_cost_center center, o.hour_rate, {rates}
 		from `tabLanded Cost Taxes and Charges` c join `tabStock Entry` s on s.name = c.parent
 		left join `tabWork Order Operation` o on o.name = c.operation_id and o.parent = s.work_order
 		left join `tabWorkstation` w on w.name = o.workstation
@@ -558,17 +575,17 @@ def loading_by_component(lines, company):
 	):
 		amount = flt(row.amount)
 		if row.center not in centers:
-			nowhere += amount
+			out.append((row.voucher, None, None, amount))
 			continue
 		parts = {name: flt(row[field]) for name, field in COMPONENTS.items()}
 		total = sum(parts.values())
 		if total <= 0 or abs(total - flt(row.hour_rate)) > 0.005:
-			unknown[row.center] += amount
+			out.append((row.voucher, row.center, None, amount))
 			continue
-		for name, rate in parts.items():
-			if rate:
-				known[row.center, name] += amount * rate / total
-	return known, unknown, nowhere
+		out.extend(
+			(row.voucher, row.center, name, amount * rate / total) for name, rate in parts.items() if rate
+		)
+	return out
 
 
 def workstation_centers(company):

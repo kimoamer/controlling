@@ -1,13 +1,18 @@
-"""What applied Allocation Runs moved. Only runs that are submitted and not reversed count."""
+"""What applied Allocation Runs moved, and in lines of no amount what they held.
+
+Only runs that are submitted and not reversed count."""
+
+import json
 
 import frappe
 from frappe.utils import flt
 
 LINE = "Management Accounting Line Item"
+HOLDS = ("loaded", "pending_review", "unclassified_held")
 
 
 def used_by_cycle(cycle, from_date, to_date, lock=False):
-	"""{(step, GL Entry)} an applied run of this cycle already took a share of, whatever its period was.
+	"""{(step, GL Entry)} an applied run of this cycle already took a share of or held, whatever its period was.
 
 	A partial share leaves a balance for other policies, not for a second pass of the same step: a run of
 	the same cycle over the same or an overlapping period must not take its percentage again."""
@@ -21,12 +26,45 @@ def used_by_cycle(cycle, from_date, to_date, lock=False):
 	return {(sequence, entry) for sequence, entry in rows}
 
 
+def history(company, cycle, from_date, to_date, lock=False):
+	"""{holds: {GL Entry: amount held}, runs} of this cycle's applied runs that touch the period, or None.
+
+	A run's `loading_met` is [[stock entry, department, component or None, amount]], the loading its holds
+	answer for; None when it was approved before 0.7.0, which recorded neither."""
+	share = " lock in share mode" if lock else ""
+	# by name, from their lines: a locking search of the runs would also wait for the drafts of other sessions,
+	# which wait for this approval. What a run gave is dated at its end.
+	names = frappe.db.sql_list(
+		f"select distinct allocation_run from `tab{LINE}` where company = %s and posting_date >= %s{share}",
+		(company, from_date),
+	)
+	runs = names and frappe.db.sql(
+		f"""select name, from_date, to_date, loading_met from `tabAllocation Run`
+		where name in %s and docstatus = 1 and cycle = %s and from_date <= %s and to_date >= %s
+		order by name{share}""",
+		(names, cycle, to_date, from_date),
+		as_dict=True,
+	)
+	if not runs:
+		return None
+	for run in runs:
+		run.loading_met = json.loads(run.loading_met) if run.loading_met else None
+	held = frappe.db.sql(
+		f"""select gl_entry, sum(loaded + pending_review + unclassified_held) from `tab{LINE}`
+		where allocation_run in %s and posting_date between %s and %s and amount = 0
+			and ifnull(gl_entry, '') != '' group by gl_entry{share}""",
+		([run.name for run in runs], from_date, to_date),
+	)
+	return frappe._dict(holds=dict(held), runs=runs)
+
+
 def consumed(company, from_date, to_date, lock=False):
 	"""{GL Entry: amount, runs} already moved out of the ledger's lines of the period."""
 	rows = frappe.db.sql(
 		f"""select l.gl_entry, sum(-l.amount) amount, group_concat(distinct l.allocation_run) runs
 		from `tab{LINE}` l join `tabAllocation Run` r on r.name = l.allocation_run and r.docstatus = 1
 		where l.company = %s and l.posting_date between %s and %s and ifnull(l.gl_entry, '') != ''
+			and l.amount != 0
 		group by l.gl_entry{" lock in share mode" if lock else ""}""",
 		(company, from_date, to_date),
 		as_dict=True,
@@ -67,7 +105,7 @@ def applied(company, from_date, to_date, by_entry=False):
 	group = "allocation_run, account, cost_center, origin_cost_center, holder_type, holder, sequence"
 	lines = frappe.get_list(
 		LINE,
-		filters={"allocation_run": ("in", inside or [""])},
+		filters={"allocation_run": ("in", inside or [""]), "amount": ("!=", 0)},
 		fields=[
 			"allocation_run",
 			"account",
@@ -104,6 +142,7 @@ def insert(run, lines):
 		"amount",
 		"gl_entry",
 		"source_amount",
+		*HOLDS,
 	]
 	user, now = frappe.session.user, frappe.utils.now()
 	frappe.db.bulk_insert(
@@ -133,6 +172,7 @@ def insert(run, lines):
 					)
 				),
 				flt(line.get("source_amount")),
+				*(flt(line.get(f)) for f in HOLDS),
 			)
 			for i, line in enumerate(lines, 1)
 		),
