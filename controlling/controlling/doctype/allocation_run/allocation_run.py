@@ -22,7 +22,9 @@ class AllocationRun(Document):
 			self.check_approval(result)
 			self.status = "In Effect"
 			self.lines = result.lines + result.holds
-			self.loading_met = json.dumps({"met": result.loading_met, "loading": result.loading})
+			self.loading_met = json.dumps(
+				{"met": result.loading_met, "loading": result.loading, "dates": result.loading_dates}
+			)
 			return
 		self.set("segments", result.segments)
 		self.set("shares", result.shares)
