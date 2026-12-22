@@ -2,6 +2,23 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.8.1 - 2026-12-22
+
+From trying the new field and report of 0.8.0 on screen. No figure of an allocation changed.
+
+### Fixed
+- The effect of the other reading, in the review notes, is said in words: *Loaded from 400.0 to 0.0*. The arrow
+  between the two numbers pointed backwards in Arabic, so a fall read as a rise.
+- *Allocation Runs Over Several Months* leaves both amounts empty where the run kept no record to work them out
+  from. It showed 0.00, as if nothing had been held. Dates and column titles are no longer cut off, and the reason
+  is on the page without scrolling.
+- *Refresh Preview* raised an error in the browser on every use, since 0.2.0, and stayed disabled when the refresh
+  was refused.
+
+### Tests
+- The notes are expected in words (`test_epm_months`, `test_two_months`), and the amounts of a run without a record
+  are expected empty, not zero. No other expectation changed.
+
 ## 0.8.0 - 2026-12-22
 
 From the review of 0.7.2 (Controlling_072_Monthly): eight of its twelve cases failed, of one cause, and the owner

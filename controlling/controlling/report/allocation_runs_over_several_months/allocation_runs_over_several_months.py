@@ -13,7 +13,6 @@ from frappe.utils import flt, getdate
 from controlling import coverage, management_lines
 from controlling.controlling.report.cost_center_and_statement_coverage.cost_center_and_statement_coverage import (
 	column,
-	money,
 )
 
 
@@ -48,13 +47,13 @@ def execute(filters=None):
 		pending[key] += row.pending_review
 	data = [row for run in runs.values() if (row := review(run, held, pending))]
 	columns = [
-		column("run", _("Allocation Run"), "Link", 160, "Allocation Run"),
-		column("cycle", _("Allocation Cycle"), "Link", 180, "Allocation Cycle"),
-		column("from_date", _("From Date"), "Date", 100),
-		column("to_date", _("To Date"), "Date", 100),
-		money("across", _("Held for Loading of Another Month")),
-		money("pending", _("Pending Review in Those Months")),
+		column("run", _("Allocation Run"), "Link", 140, "Allocation Run"),
+		column("from_date", _("From Date"), "Date", 110),
+		column("to_date", _("To Date"), "Date", 110),
+		column("across", _("Held for Another Month"), "Currency", 180, "currency"),
+		column("pending", _("Pending in Those Months"), "Currency", 205, "currency"),
 		column("why", _("What to Review"), "Data", 480),
+		column("cycle", _("Allocation Cycle"), "Link", 180, "Allocation Cycle"),
 	]
 	return columns, data
 
@@ -65,6 +64,7 @@ def review(run, held, pending):
 	row = frappe._dict(
 		run=run.name, cycle=run.cycle, from_date=run.from_date, to_date=run.to_date, currency=run.currency
 	)
+	row.across = row.pending = None  # not known: left out, the screen would show 0.00
 	if run.loading_met is None:
 		row.why = _("Approved before 0.7.0: it kept no record of the loading it held cost for.")
 		return row

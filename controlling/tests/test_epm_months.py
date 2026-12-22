@@ -274,10 +274,10 @@ class TestReversedReading(Months):
 		notes = "\n".join(result.review)
 		for part in ("SE-11", "Dept, Labour 400.0", "P1, Labour 160.0", "P1, Electricity 240.0", "Press"):
 			self.assertIn(part, notes)
-		self.assertIn("SKU 0.0 → 1000.0", notes)
+		self.assertIn("SKU from 0.0 to 1000.0", notes)
 		_first, chosen = self.again(change, read_again=True)
 		self.assertEqual(self.facts(chosen), (0, 0, 0, 1000))
-		self.assertIn("SKU 1000.0 → 0.0", "\n".join(chosen.review))
+		self.assertIn("SKU from 1000.0 to 0.0", "\n".join(chosen.review))
 		self.assertNotEqual(chosen.fingerprint, result.fingerprint)
 
 	def test_nothing_changed(self):

@@ -780,13 +780,13 @@ class TestTwoMonths(FrappeTestCase):
 			"Processing - T2M",
 			WORK,
 			"12.0",
-			f"{PRODUCT} 300.0 → 1300.0",
+			f"{PRODUCT} from 300.0 to 1300.0",
 		):
 			self.assertIn(part, again.review_notes)
 		again.read_loading_again = 1
 		again.save()
 		self.assertEqual(self.figures(again), (0, 0, 0, 1300))
-		self.assertIn(f"{PRODUCT} 1300.0 → 300.0", again.review_notes)
+		self.assertIn(f"{PRODUCT} from 1300.0 to 300.0", again.review_notes)
 		again.submit()
 		self.assertEqual((again.reload().read_loading_again, self.overhead(NOV)), (1, 1300))
 
@@ -814,7 +814,7 @@ class TestTwoMonths(FrappeTestCase):
 
 		def listed():
 			rows = run_report(name, filters={"company": self.company}, ignore_prepared_report=True)["result"]
-			return [(r["run"], flt(r.get("across")), flt(r.get("pending"))) for r in rows]
+			return [(r["run"], r["across"], r["pending"]) for r in rows]
 
 		self.assertEqual(listed(), [])
 		# as 0.7.2 recorded it: 400 met by November's 100 and 300 of December's 700, whose rest waited
@@ -832,4 +832,4 @@ class TestTwoMonths(FrappeTestCase):
 		)
 		self.assertEqual(listed(), [(run.name, 300, 400)])
 		run.db_set("loading_met", None)
-		self.assertEqual(listed(), [(run.name, 0, 0)])
+		self.assertEqual(listed(), [(run.name, None, None)])  # not known, which is not zero
