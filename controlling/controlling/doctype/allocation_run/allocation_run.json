@@ -12,6 +12,7 @@
   "cb1",
   "from_date",
   "to_date",
+  "read_loading_again",
   "cb2",
   "status",
   "moved",
@@ -74,6 +75,14 @@
    "label": "To Date",
    "reqd": 1,
    "in_list_view": 1
+  },
+  {
+   "default": "0",
+   "description": "For stock entries a reversed run read before. Without it they are read as that run recorded them. What differs, and its effect on the figures, is in Production Loading Review.",
+   "fieldname": "read_loading_again",
+   "fieldtype": "Check",
+   "label": "Read Loading Again With Today's Workstations",
+   "no_copy": 1
   },
   {
    "fieldname": "cb2",
@@ -192,7 +201,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-22 14:00:00.000000",
+ "modified": "2026-12-22 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Allocation Run",

@@ -2,6 +2,40 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.8.0 - 2026-12-22
+
+From the review of 0.7.2 (Controlling_072_Monthly): eight of its twelve cases failed, of one cause, and the owner
+settled three open questions. A new field on Allocation Run: run `bench migrate`.
+
+### Changed
+- Loading meets cost of its own calendar month, by the posting dates of the stock entry and of the ledger line. It
+  used to meet any cost of the period, so two coins of November held 700 of December when both were read together.
+  A period of several months now gives what each month gives alone. Loading no cost of its month answers for is
+  named in the review notes with its entry, component, amount and month. It goes to no other month, is not written
+  off and is not called rounding.
+- What a run held after a move between centers is recorded by month (`received` in `loading_met`), so a late credit
+  under a run of several months is weighed against its own month. For older runs the month is not known, and such a
+  credit waits as before.
+- Whole coins are settled within a month: the split of one month's entries does not depend on another's.
+- A cycle made again after its run was reversed reads the stock entries as that run recorded them. When today's
+  workstations say otherwise, the review notes show the department, rate, components and the effect on every figure.
+  *Read Loading Again With Today's Workstations* chooses the other reading, and the run keeps the choice. It used
+  to read today's workstations and say nothing. Where a reversed run kept no reading, the notes say so.
+- The refusal of a step to products that takes the ledger's credit for loading names the amount, account, center,
+  entries, step and how to set the filter. Other credits are allocated as they were.
+
+### Added
+- *Allocation Runs Over Several Months*: a list, for reading only, of applied runs whose figures may differ under
+  the rule above. Nothing is reversed by it.
+- A review note on supplier invoices dated in an earlier month than they are posted in. They stay in the month of
+  posting: there is no path yet to settle one with the loading of an earlier month.
+
+### Tests
+- `test_run_without_a_record`: a run with no record holds the new cost of the loading's own month only.
+- `test_entry_met_in_part`: 300 of November's loading left open no longer holds December's cost.
+- The in-memory loading of `test_epm_review` and `test_epm_overlap_history` comes from dated stock entries: one
+  total for two months has no month to belong to. No figure they expected changed.
+
 ## 0.7.2 - 2026-12-22
 
 From the review of 0.7.1 (Controlling_071_Followup): five of its twelve cases failed, of four causes. No new field:

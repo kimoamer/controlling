@@ -90,14 +90,15 @@ what is available.
     held line, with its loaded, pending and unclassified parts, and on the run the stock entries whose loading
     those holds answer for. A later run of the cycle over any overlapping period leaves those lines and that
     loading to it. What a percentage left in a line is not a hold, and takes none of the new loading. Loading
-    that met no cost stays open, and a late cost of a component in a month already applied waits for review.
+    that met no cost stays open in its month, and a late cost of a component in a month already applied waits for
+    review.
     Reversing a run takes its record out of the count. To decide a held line again, reverse the run.
     Lines a step counted and moved nothing from, a credit that offset held cost for one, are recorded too (0.7.1),
     with no hold. No report counts lines of no amount.
 15. Runs approved before 0.7.0 have no such record and are never rewritten. For a line one run and one step
     took from, the hold is rebuilt as amount - moved / percentage, when the run is inside the period and the
-    loading can explain it; the review notes say so. Otherwise they say it cannot be proven, and the new cost is
-    held for all of the loading of the period: more than needed perhaps, never less.
+    loading can explain it; the review notes say so. Otherwise they say it cannot be proven, and the new cost of
+    a month is held for all of the loading of that month: more than needed perhaps, never less.
 16. Loading is matched by stock entry (0.7.1). The run keeps how it read the entries of its period, in whole coins
     of the currency; a later run reads them the same way, whatever the workstation's rate, split or center is by
     then. An entry with another amount cannot be matched, nor one dated in the period that was cancelled: the
@@ -105,13 +106,25 @@ what is available.
     of a month outside the period is not looked for. A run of 0.7.0 kept only what it met: an entry it met whole
     is matched whatever its component is read as now; one met in part, and read otherwise now, stops the approval.
     It also rounded each entry alone: coins its record has on the wrong entry, or on none, are matched when they
-    are all that is open in the run's own period, and stop the approval otherwise. Once no applied run has read
-    an entry, it is read from the workstation as it is that day.
+    are all that is open in the run's own period, and stop the approval otherwise.
 17. A credit on an account whose cost a run held, dated in the run's period and not recorded by it, lowers what
     was allocated of that account to products; the rest waits as a negative pending review. Only what was allocated
     by the steps that take the credit counts, out of lines dated in the credit's period: the days all the runs
     over its date cover (0.7.2). So two months approved apart are two periods, and two approved together are one.
     A line no step to products takes uses none of it. Credits of other accounts are allocated as they are.
+18. Loading meets cost of its own month (0.8.0): the calendar month of the stock entry's posting date and of the
+    ledger line's, within the dates of the run. Only the matching, the holds and their record go by month; weights,
+    key figures and fixed amounts are still those of the whole period. What no cost of the month answers for is
+    named in the review notes and stays there. A run approved before 0.8.0 keeps its figures; *Allocation Runs Over
+    Several Months* lists those that may differ, for an accountant to reverse and make again where it matters.
+19. A supplier invoice belongs to the month it is posted in. One the supplier dated in an earlier month is named in
+    the review notes. Nothing settles it with that month's loading: such a path would need the invoice, the month,
+    the amount and an approver, and a guard against using it twice.
+20. While a run is applied its reading of the stock entries stands. When the cycle's last run that read an entry is
+    reversed, that reading is still used, and the review notes compare it with today's workstations: department,
+    rate, components, and the effect on the figures. *Read Loading Again With Today's Workstations* uses today's
+    instead. An entry with another amount is read as it is today. A reversed run kept no reading before 0.7.1, or
+    before 0.8.0 when it held nothing: the notes say that the old state cannot be proven.
 
 A user who cannot read the whole ledger of the company cannot run an allocation.
 

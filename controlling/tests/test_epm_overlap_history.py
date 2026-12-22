@@ -10,7 +10,10 @@ from datetime import date
 from unittest import TestCase
 from unittest.mock import patch
 
+from controlling import production
 from controlling.tests import test_epm_guards as g
+
+LOADING = production.loading_by_component  # itself, not the fixture's stand-in
 
 
 class TestOverlapHistory(TestCase):
@@ -34,27 +37,61 @@ class TestOverlapHistory(TestCase):
 				posting_date=date(2026, 12, 15),
 			)
 
+			fx.loading.side_effect = LOADING
+
 			def preview(rows, loading, prior=()):
-				fx.gl.lines = rows
-				fx.loading.return_value = ({}, {"Pool": loading} if loading else {}, 0.0)
+				"""loading: {month: amount}, each on a stock entry of its month."""
+				stock = [
+					g.entry(
+						f"GL-SE-{month}",
+						-amount,
+						account="Other",
+						cost_center="A",
+						report_type=g.coverage.PL,
+						posting_date=date(2026, month, 20),
+						voucher_type="Stock Entry",
+						voucher_no=f"SE-{month}",
+					)
+					for month, amount in loading.items()
+				]
+				operations = [
+					g.D(
+						dict.fromkeys(production.COMPONENTS.values(), 0),
+						voucher=f"SE-{month}",
+						amount=amount,
+						center="Pool",
+						hour_rate=10,
+					)
+					for month, amount in loading.items()
+				]
+				fx.gl.lines = [*rows, *stock]
 				fx.prior.return_value = set(prior)
 				start = date(2026, rows[0].posting_date.month, 1)
 				end = date(2026, 12, 31) if rows[-1] is dec else date(2026, 11, 30)
-				with patch.object(g, "START", start), patch.object(g, "END", end):
+				with (
+					patch.object(g, "START", start),
+					patch.object(g, "END", end),
+					patch.object(production, "workstation_centers", lambda company: {"W": "Pool"}),
+					patch.object(
+						production,
+						"in_batches",
+						lambda sql, names, **values: operations if "c.parent voucher" in sql else [],
+					),
+				):
 					result = case.preview(policy)
 				self.assertFalse(result.problems, result.problems)
 				self.assertEqual(sum(line.amount for line in result.lines), 0)
 				return result
 
-			first = preview([nov], november_hold)
-			standalone = preview([dec], december_hold)
+			first = preview([nov], {11: november_hold})
+			standalone = preview([dec], {12: december_hold})
 			self.assertEqual(first.moved, (100000 - november_hold) * pct / 100)
 			self.assertEqual(standalone.moved, (100000 - december_hold) * pct / 100)
 			self.assertEqual(standalone.segments[0].unclassified_held, december_hold)
 			nov.open = nov.amount - first.moved
 			nov.runs = "RUN-NOV"
 			nov.reasons = ["RUN_CONSUMED"]
-			combined = preview([nov, dec], november_hold + december_hold, [(1, nov.name)])
+			combined = preview([nov, dec], {11: november_hold, 12: december_hold}, [(1, nov.name)])
 			self.assertEqual({x.gl_entry for x in combined.lines if x.gl_entry}, {dec.name})
 			self.assertEqual(combined.segments[0].retained, nov.open)
 			actual = (combined.segments[0].unclassified_held, combined.moved)

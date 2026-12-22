@@ -13,10 +13,11 @@ from unittest.mock import patch
 
 import frappe
 
-from controlling import allocation, coverage
+from controlling import allocation, coverage, production
 from controlling.tests import test_epm_guards as g
 
 D = frappe._dict
+LOADING = production.loading_by_component  # itself, not the fixture's stand-in
 CC, ITEM, GROUP = allocation.COST_CENTER, "Item", "Item Group"
 FIELDS = ("loaded", "pending_review", "unclassified_held", "allocated")
 NOV, DEC = date(2026, 11, 15), date(2026, 12, 15)
@@ -145,24 +146,25 @@ class Review(TestCase):
 		return tuple(sum(s[f] for s in result.segments) for f in FIELDS)
 
 	def reconcile(self, result):
-		"""Original = earlier runs + left in the source + left out + at centers + at products, per origin and
-		account; each reservation used at most once; confirmed loading within the department's loading."""
+		"""Original = earlier runs + left in the source + left out + at centers + at products, per origin,
+		account and month; each reservation used at most once; confirmed loading within the department's loading."""
 		calc = self.calc
 		u = calc.units
 		left_out = defaultdict(int)
 		for key, units in calc.kept.items():
-			left_out[key[3], key[1]] += units
+			account, _center, origin, month = calc.group(key)
+			left_out[origin, account, month] += units
 		book = defaultdict(lambda: defaultdict(int))
 		for gl in calc.data.lines:
-			k = (gl.cost_center, gl.account)
+			k = (gl.cost_center, gl.account, coverage.month(gl.posting_date))
 			book[k]["original"] += u(gl.amount)
 			book[k]["earlier_runs"] += u(gl.amount) - u(gl.open)
 			key = (gl.name, gl.account, gl.cost_center, gl.cost_center)
 			book[k]["in_source"] += u(gl.open) - calc.taken[gl.name] - calc.kept[key]
 		for (kind, holder), parts in calc.received.items():
-			for (account, _center, origin), units in parts.items():
-				units -= calc.kept["", account, _center, origin, holder]
-				book[origin, account]["at_centers" if kind == CC else "at_products"] += units
+			for (account, _center, origin, month), units in parts.items():
+				units -= calc.kept["", account, _center, origin, holder, month]
+				book[origin, account, month]["at_centers" if kind == CC else "at_products"] += units
 		for k, units in left_out.items():
 			book[k]["left_out"] += units
 		for k, row in book.items():
@@ -182,13 +184,13 @@ class Review(TestCase):
 			self.assertEqual(used[field], sum(u(s[field]) for s in result.segments), field)
 		self.assertEqual(sum(left_out.values()), sum(used.values()))
 		by_component = defaultdict(int)
-		for (center, account), fields in planned.items():
-			by_component[center, calc.components.get(account)] += fields.get("loaded", 0)
-		for (center, component), units in by_component.items():
-			self.assertLessEqual(units, calc.loading.get((center, component), 0), (center, component))
+		for (center, account, month), fields in planned.items():
+			by_component[center, calc.components.get(account), month] += fields.get("loaded", 0)
+		for key, units in by_component.items():
+			self.assertLessEqual(units, calc.loading.get(key, 0), key)
 		self.assertEqual(result.moved, calc.money(sum(calc.taken.values())))
 		self.book = {k: dict(v) for k, v in book.items()}
-		self.used = {}
+		self.used = {}  # {(origin, account): units}, of a ledger of one month
 		for k, fields in planned.items():
 			found = {
 				f: units - calc.reservation[k][f]
@@ -196,7 +198,7 @@ class Review(TestCase):
 				if units - calc.reservation[k][f]
 			}
 			if found:
-				self.used[k] = found
+				self.used[k[:2]] = found
 
 	def orders(self, filters, targets_to=ITEM, target="SKU"):
 		"""Independent product steps, one per account filter, in both orders, and one combined step."""
@@ -430,20 +432,34 @@ class TestReviewScenarios(Review):
 
 	def test_l_periods_and_an_earlier_run(self):
 		def month(day, cost, loaded):
-			return [line(f"O-{day.month}", cost, "Other", "Dept", day)], {"Dept": loaded}
+			entry = f"SE-{day.month}"
+			rows.append((entry, "Dept", None, loaded))
+			stock = line(entry, -1, "Valuation", "Main", day, voucher_type="Stock Entry", voucher_no=entry)
+			return [line(f"O-{day.month}", cost, "Other", "Dept", day), stock]
 
-		nov, nov_unknown = month(NOV, 100000, 90000)
-		dec, dec_unknown = month(DEC, 100000, 10000)
+		rows = []
+		nov, dec = month(NOV, 100000, 90000), month(DEC, 100000, 10000)
 		policy = ([step(1, "Dept")], [to(1, "SKU")])
-		self.ledger(*nov, unknown=nov_unknown)
+		for change in (
+			patch.object(
+				production,
+				"loading_rows",
+				lambda lines, company, saved: [r for r in rows if r[0] in {x.voucher_no for x in lines}],
+			),
+			patch.object(production, "loading_credits", lambda lines: set()),
+		):
+			change.start()
+			self.addCleanup(change.stop)
+		self.fx.loading.side_effect = LOADING
+		self.ledger(*nov)
 		self.assertEqual(self.totals(self.preview(*policy)), (0, 0, 90000, 10000))
-		self.ledger(*dec, unknown=dec_unknown)
+		self.ledger(*dec)
 		self.assertEqual(self.totals(self.preview(*policy)), (0, 0, 10000, 90000))
-		self.ledger(*nov, *dec, unknown={"Dept": 100000})
+		self.ledger(*nov, *dec)
 		self.assertEqual(self.totals(self.preview(*policy)), (0, 0, 100000, 100000))
 		# November was applied: 10,000 of its line moved, 90,000 held stays open and belongs to that run
 		nov[0].open, nov[0].runs, nov[0].reasons = 90000, "RUN-NOV", ["RUN_CONSUMED"]
-		self.ledger(*nov, *dec, unknown={"Dept": 100000})
+		self.ledger(*nov, *dec)
 		result = self.preview(*policy, prior={(1, "O-11")})
 		self.assertEqual(result.segments[0].retained, 90000)
 		# December keeps its own figures: November's loading and held balance do not reach it
