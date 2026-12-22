@@ -528,6 +528,131 @@ class TestProduction(FrappeTestCase):
 			self.assertEqual(second, expected)
 			self.assertEqual(doc.moved, expected[-1])
 
+	def test_manufacturing_cycle_to_item_profitability(self):
+		"""Scenario N of the 0.6.2 review, on a site: a bill of materials, a work order with a job card and a
+		manufacture entry (40 made, 400 of Preparation's labour loaded), half sold on an invoice that moves stock,
+		half kept. Preparation's salaries (1,000, labour) and rent (300, unclassified), Selling's telephone
+		(200). The cycle charges the item; profitability must show the loading once, in cost of goods sold."""
+		self.open_order()
+		abbr = frappe.get_cached_value("Company", self.company, "abbr")
+		frappe.db.set_value("Account", f"Salary - {abbr}", "controlling_loading_component", "Labour")
+		frappe.db.set_value("Account", f"Office Rent - {abbr}", "controlling_loading_component", None)
+		demo.journal(self.company, "2026-04-10", "Salary", {"Preparation": 1000})
+		demo.journal(self.company, "2026-04-10", "Office Rent", {"Preparation": 300})
+		demo.journal(self.company, "2026-04-10", "Telephone Expenses", {"Selling": 200})
+		sales.invoice(
+			self.company,
+			"2026-04-20",
+			sales.customer("_Test Pr Buyer"),
+			[(PRODUCT, 20, 50)],
+			"Selling",
+			update_stock=1,
+			set_warehouse=f"Finished Goods - {abbr}",
+		)
+		policy = demo.cycle(
+			self.company,
+			"_Test manufacturing to profitability",
+			[
+				{"source": "Preparation", "method": "Equal Parts", "target_type": "Item"},
+				{
+					"source": "Selling",
+					"account": "Telephone Expenses",
+					"method": "Equal Parts",
+					"target_type": "Item",
+				},
+			],
+			[(1, PRODUCT, {}), (2, PRODUCT, {})],
+		)
+		books = self.books()
+		run = frappe.get_doc(doctype="Allocation Run", cycle=policy.name, **APRIL).insert()
+		step = run.segments[0]
+		self.assertEqual(
+			(step.ledger, step.loaded, step.pending_review, step.unclassified_held, step.allocated),
+			(1300, 400, 600, 0, 300),
+		)
+		self.assertEqual((run.segments[1].allocated, run.moved), (200, 500))
+		run.submit()
+		self.assertEqual(self.books(), books)  # nothing posted, no stock moved
+		applied = frappe.get_all("Management Accounting Line Item", {"allocation_run": run.name}, ["amount"])
+		self.assertEqual(sum(flt(r.amount) for r in applied), 0)
+
+		# lifecycle: applied once; a second run of the period finds nothing and cannot be approved
+		from controlling import management_lines
+		from controlling.controlling.doctype.allocation_run.allocation_run import start
+
+		self.assertEqual(start(policy.name, **APRIL), run.name)
+		twice = frappe.get_doc(doctype="Allocation Run", cycle=policy.name, **APRIL).insert()
+		self.assertEqual((twice.status, twice.moved), ("Blocked", 0))
+		self.assertRaises(frappe.ValidationError, twice.submit)
+		twice.delete()
+		# reversed: its lines no longer count, nothing is posted; recalculated and applied again, the same
+		run.reload().cancel()
+		self.assertEqual(management_lines.consumed(self.company, "2026-04-01", "2026-04-30"), {})
+		again = frappe.get_doc(doctype="Allocation Run", cycle=policy.name, **APRIL).insert()
+		self.assertEqual(
+			[(s.loaded, s.pending_review, s.allocated) for s in again.segments],
+			[(400, 600, 300), (0, 0, 200)],
+		)
+		self.assertEqual(again.fingerprint, run.fingerprint)
+		again.submit()
+		self.assertEqual(self.books(), books)
+
+		# 20 at 20 each: 10 of material and 10 of loaded labour; the other 20 stay in stock with theirs
+		value = frappe.db.get_value(
+			"Bin", {"item_code": PRODUCT, "warehouse": f"Finished Goods - {abbr}"}, "stock_value"
+		)
+		self.assertEqual(flt(value), 400)
+		rows = run_report(
+			"Sales Profitability",
+			filters={"company": self.company, "basis": "Posting Period", "group_by": "Item", **APRIL},
+			ignore_prepared_report=True,
+		)["result"]
+		item = next(frappe._dict(r) for r in rows if isinstance(r, dict) and r.get("key_1") == PRODUCT)
+		# the loading reaches the item once, in cost of goods sold (200 of it); the 200 in stock is no cost of
+		# the period; the 600 pending stays on Preparation, unattributed
+		self.assertEqual((flt(item.net), flt(item.cogs), flt(item.overhead)), (1000, 400, 500))
+		self.assertEqual(flt(item.profit), 100)
+
+	def test_credit_for_loading_never_reaches_products(self):
+		"""The ledger credits operating cost loaded on goods on the goods' center: that credit is the loading
+		itself. A step to products that takes it would take the loading off the products a second time."""
+		self.open_order()
+		frappe.db.set_value("Account", "Salary - TPRD", "controlling_loading_component", "Labour")
+		demo.journal(self.company, "2026-04-10", "Salary", {"Preparation": 1000})
+		policy = demo.cycle(
+			self.company,
+			"_Test the credit for loading",
+			[
+				{"source": "Preparation", "method": "Equal Parts", "target_type": "Item"},
+				{"source": "Main", "method": "Equal Parts", "target_type": "Item"},
+			],
+			[(1, PRODUCT, {}), (2, PRODUCT, {})],
+		)
+		run = frappe.get_doc(doctype="Allocation Run", cycle=policy.name, **APRIL).insert()
+		self.assertEqual((run.segments[0].loaded, run.segments[0].allocated), (400, 0))
+		credit = frappe.db.sql(
+			"""select sum(debit - credit) from `tabGL Entry` where company = %s and cost_center = 'Main - TPRD'
+			and voucher_type = 'Stock Entry' and is_cancelled = 0 and account = 'Expenses Included In Valuation - TPRD'""",
+			self.company,
+		)[0][0]
+		self.assertEqual(flt(credit), -400)
+		# the items must not receive -400: the run says why and cannot be approved as it is
+		self.assertIn("Expenses Included In Valuation", run.problems)
+		self.assertEqual(run.status, "Blocked")
+		self.assertRaises(frappe.ValidationError, run.submit)
+		# with the account left out, the step to products finds nothing of the loading's credit
+		frappe.db.set_value(
+			"Allocation Segment",
+			{"parent": policy.name, "sequence": 2},
+			"account",
+			"Indirect Expenses - TPRD",
+		)
+		run.reload()
+		run.refresh_preview()
+		self.assertNotIn("Expenses Included In Valuation", run.problems)  # only: nothing is left to allocate
+		# the balance sheet lines on Main (cash, stock, opening) are never a cost to allocate
+		self.assertEqual(run.segments[1].ledger, 0)
+
 
 class TestLoadingRows(FrappeTestCase):
 	def test_lump_detail_and_independent_cost_counted_once(self):

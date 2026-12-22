@@ -498,6 +498,29 @@ def loaded_by_department(lines, company, identified=None):
 	return moves, unknown
 
 
+def loading_credits(lines):
+	"""Names of the lines that are the ledger's credit for operating cost loaded on goods: the account of the
+	operating cost rows of a manufacture entry, which ERPNext credits on the cost center of the goods."""
+	vouchers = {line.voucher_no for line in lines if line.voucher_type == "Stock Entry"}
+	if not vouchers:
+		return set()
+	meta = frappe.get_meta("Landed Cost Taxes and Charges")
+	if not all(meta.has_field(f) for f in ("has_operating_cost", "has_corrective_cost")):
+		return set()
+	rows = in_batches(
+		"""select distinct c.parent, c.expense_account account from `tabLanded Cost Taxes and Charges` c
+		where c.parenttype = 'Stock Entry' and (c.has_operating_cost = 1 or c.has_corrective_cost = 1)
+			and c.parent in %(names)s""",
+		vouchers,
+	)
+	pairs = {(row.parent, row.account) for row in rows}
+	return {
+		line.name
+		for line in lines
+		if line.voucher_type == "Stock Entry" and (line.voucher_no, line.account) in pairs
+	}
+
+
 COMPONENTS = {
 	"Labour": "hour_rate_labour",
 	"Electricity": "hour_rate_electricity",
