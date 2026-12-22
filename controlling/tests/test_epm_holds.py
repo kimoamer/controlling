@@ -129,8 +129,13 @@ def operation(voucher, amount, center="Dept", rate=None, **rates):
 
 
 class AppliedRuns(Holds):
-	"""Stock entries read by production.loading_rows itself, and runs as Allocation Run stores them."""
+	"""Stock entries read by production.loading_rows itself, and runs as Allocation Run stores them. The lines
+	are not cut to the period: a test gives the ledger it is to read."""
 
+	NOVEMBER = MappingProxyType({"start": NOV.replace(day=1), "end": NOV.replace(day=30)})
+	DECEMBER = MappingProxyType({"start": DEC.replace(day=1), "end": DEC.replace(day=31)})
+	BOTH = MappingProxyType({"start": NOV.replace(day=1), "end": DEC.replace(day=31)})
+	period = tuple(BOTH.values())
 	PRODUCT = ([step(1, "Dept")], [to(1, "SKU")])
 
 	def setUp(self):
@@ -153,51 +158,69 @@ class AppliedRuns(Holds):
 		)
 
 	def books(self, lines, entries, runs=(), **components):
-		"""entries: operations, or (stock entry, component or None, amount) loaded by Dept. runs: what `approve`
-		returned."""
+		"""entries: operations, or (stock entry, component or None, amount) loaded by Dept; "-12" in the name is a
+		stock entry of December. runs: what `approve` returned."""
 		self.operations = [
 			e if isinstance(e, dict) else operation(e[0], e[2], **({e[1]: 10} if e[1] else {}))
 			for e in entries
 		]
 		stock = [
-			line(v, -1, "Valuation", "Main", voucher_type="Stock Entry", voucher_no=v)
-			for v in sorted({row.voucher for row in self.operations})
+			line(v, -1, "Valuation", "Main", day, voucher_type="Stock Entry", voucher_no=v)
+			for v, day in sorted(
+				{r.voucher: r.day or (DEC if "-12" in r.voucher else NOV) for r in self.operations}.items()
+			)
 		]
+		for run in runs:
+			run.setdefault("dates", {})
 		for row in lines:
 			row.open = row.amount - sum(run.moved.get(row.name, 0) for run in runs)
 			row.runs = ",".join(run.name for run in runs if run.moved.get(row.name)) or None
 		self.ledger(*lines, *stock, **components)
-		holds, received = defaultdict(float), defaultdict(float)
+		holds = defaultdict(float)
 		for run in runs:
 			for name, amount in run.held.items():
 				holds[name] += amount
-			for origin, amount in (run.received or {}).items():
-				received[origin] += amount
-		self.fx.gl.history = D(holds=dict(holds), received=received, runs=list(runs)) if runs else None
+		rows = [row for run in runs for row in run.rows or ()]
+		self.fx.gl.history = D(holds=dict(holds), rows=rows, runs=list(runs)) if runs else None
 		return {(sequence, name) for run in runs for sequence, name in run.steps}
 
 	def approve(self, result, name="NOV", start=None, end=None):
-		moved, held, received = defaultdict(float), defaultdict(float), defaultdict(float)
-		for row in result.lines:
-			if row.gl_entry:
+		moved, held, recorded = defaultdict(float), defaultdict(float), []
+		for row in [*(row for row in result.lines if row.gl_entry), *result.holds]:
+			fields = {f: row.get(f) or 0 for f in allocation.FIELDS}
+			amount = sum(fields.values())
+			recorded.append(
+				D(
+					allocation_run=name,
+					moved=-row.amount,
+					met=amount - fields["pending_review"],
+					held=amount,
+					**{
+						k: row.get(k)
+						for k in ("sequence", "gl_entry", "posting_date", "origin_cost_center", "account")
+					},
+				)
+			)
+			if row.gl_entry and row.amount:
 				moved[row.gl_entry] -= row.amount
-		for row in result.holds:
-			amount = sum(row.get(f) or 0 for f in allocation.FIELDS)
-			if row.gl_entry:
+			elif row.gl_entry:
 				held[row.gl_entry] += amount
-			else:
-				received[row.origin_cost_center, row.account] += amount
 		rows = self.calc.loading_read or production.loading_rows(self.calc.data.lines, "Demo")
+		days = {row.voucher_no: str(row.posting_date) for row in self.calc.data.lines}
+		met = self.calc.met_by_voucher(rows)
+		# its lines never hold more than its record; less, where a move took a share of the cost
+		self.assertLessEqual(round(sum(row.met for row in recorded), 6), round(sum(row[3] for row in met), 6))
 		return D(
 			name=name,
-			from_date=start or g.START,
-			to_date=end or g.END,
+			from_date=start or NOV.replace(day=1),
+			to_date=end or NOV.replace(day=30),
 			moved=dict(moved),
 			held=dict(held),
-			received=dict(received),
+			rows=recorded,
 			steps={(r.sequence, r.gl_entry) for r in [*result.lines, *result.holds] if r.gl_entry},
-			loading_met=self.calc.met_by_voucher(rows),
+			loading_met=met,
 			loading=rows,
+			dates={row[0]: days[row[0]] for row in met},
 		)
 
 	def two_months(self, nov, dec, policy=None, **components):
@@ -323,23 +346,22 @@ class TestAppliedRunHolds(AppliedRuns):
 		nov, dec = line("O-11", 1000, "Other", "Dept"), line("P-12", 1000, "Other B", "Dept", DEC)
 		loaded = [("SE-11", None, 900), ("SE-12", None, 100)]
 		cases = (
-			(100, 100, g.START, (0, 0, 100, 900), "rebuilt"),
-			(100, 100, NOV, (0, 0, 1000, 0), "cannot be proven"),  # it covered more than this period
-			(50, 500, g.START, (0, 0, 1000, 0), None),  # its share explains all it left
-			(50, 50, g.START, (0, 0, 100, 450), "rebuilt"),
-			(100, -500, g.START, (0, 0, 1000, 0), "cannot be proven"),
+			(100, 100, "in", (0, 0, 100, 900), "rebuilt"),
+			(100, 100, "wider", (0, 0, 1000, 0), "cannot be proven"),  # it covered more than this period
+			(50, 500, "in", (0, 0, 1000, 0), None),  # its share explains all it left
+			(50, 50, "in", (0, 0, 100, 450), "rebuilt"),
+			(100, -500, "in", (0, 0, 1000, 0), "cannot be proven"),
 		)
-		for pct, moved, start, expected, note in cases:
-			with self.subTest(pct=pct, moved=moved, start=start):
+		for pct, moved, scope, expected, note in cases:
+			with self.subTest(pct=pct, moved=moved, scope=scope):
 				run = D(
 					name="OLD",
-					from_date=start,
-					to_date=g.END,
+					from_date=NOV.replace(year=2026 if scope == "in" else 2025, day=1),
+					to_date=NOV.replace(day=30),
 					moved={"O-11": moved},
 					held={},
 					steps={(1, "O-11")},
 				)
-				run.from_date = g.START if start == g.START else NOV.replace(year=2025)
 				prior = self.books([nov, dec], loaded, [run])
 				result = self.preview([step(1, "Dept", pct=pct)], [to(1, "SKU")], prior=prior)
 				self.assertEqual(self.totals(result), expected)
@@ -352,7 +374,6 @@ class TestNetHolds(AppliedRuns):
 	"""Credits that offset cost a run held (the 0.7.0 review): decided with it, whatever is read later."""
 
 	POLICY = ([step(1, "Dept"), step(2, "Mid")], [to(1, "SKU"), to(2, "OTHER")])
-	NOVEMBER = MappingProxyType({"start": NOV.replace(day=1), "end": NOV.replace(day=30)})
 
 	def wages(self, credit=-200, account="Salaries"):
 		return [
@@ -555,6 +576,8 @@ class TestLoadingOfEachEntry(AppliedRuns):
 	def test_small_entries_of_two_months(self):
 		"""November's coins stay as its run read them; December's three are rounded among themselves."""
 		entries = [operation(f"SE{i}", 0.01, Labour=4, Electricity=6) for i in range(6)]
+		for later in entries[3:]:
+			later.day = DEC
 		lines = [line("W", 5, "Salaries", "Dept"), line("E", 5, "Power", "Dept"), line("R", 1, "Rent", "Mid")]
 		self.books(lines, entries[:3], Salaries="Labour", Power="Electricity")
 		first = self.approve(self.preview(*self.POLICY))
@@ -563,7 +586,7 @@ class TestLoadingOfEachEntry(AppliedRuns):
 		prior = self.books(lines, entries[::-1], [first])
 		result = self.preview(*self.POLICY, prior=prior)
 		self.assertEqual((self.totals(result)[:2], self.items(result)), ((0.03, 9.97), {"OTHER": 1}))
-		second = self.approve(result, "DEC")
+		second = self.approve(result, "DEC", **self.DECEMBER)
 		for run, vouchers in ((first, "012"), (second, "345")):
 			self.assertEqual({row[0] for row in run.loading_met}, {f"SE{i}" for i in vouchers})
 			self.assertEqual(
@@ -625,3 +648,350 @@ class TestLoadingOfEachEntry(AppliedRuns):
 				shuffled = list(cells.items())
 				draw.shuffle(shuffled)
 				self.assertEqual(production.whole_coins(dict(shuffled)), found)
+
+
+class TestHistoryByPeriodAndStep(AppliedRuns):
+	"""Two approved months, or an approved one read again, each run answering for its own period and lines only
+	(the 0.7.1 review)."""
+
+	POLICY = ([step(1, "Dept"), step(2, "Mid")], [to(1, "SKU"), to(2, "OTHER")])
+	THROUGH = (
+		[step(1, "Dept", CC), step(2, "A", take_from=EARLIER), step(3, "Mid")],
+		[to(1, "A", CC), to(2, "SKU"), to(3, "OTHER")],
+	)
+	HALF = ([step(1, "Dept", pct=50), step(2, "Mid")], POLICY[1])
+
+	def setUp(self):
+		super().setUp()
+		self.catalog["Stock Entry"] = []
+
+	def sku(self, result):
+		return self.items(result).get("SKU", 0)
+
+	def read(self, lines, entries, runs=(), policy=None, period=AppliedRuns.BOTH, **components):
+		"""The ledger of a period, and its preview by the cycle after `runs`."""
+		self.period = tuple(period.values())
+		start, end = self.period
+		inside = [row for row in lines if start <= row.posting_date <= end]
+		entries = [
+			e
+			for e in entries
+			if (DEC if "-12" in (e.voucher if isinstance(e, dict) else e[0]) else NOV) <= end
+		]
+		prior = self.books(inside, entries, runs, **components)
+		return self.preview(*(policy or self.POLICY), prior=prior)
+
+	def blocked(self, result, *names):
+		return any(all(name in problem for name in names) for problem in result.problems)
+
+	# credits
+
+	def approved_months(self, policy, wages=1000, order=("NOV", "DEC"), **components):
+		"""(ledger, entries, runs) of November's wages with 400 loaded and December's with none, each month
+		approved alone."""
+		lines = [
+			line("W-11", wages, "Salaries", "Dept"),
+			line("R-11", 300, "Rent", "Mid"),
+			line("W-12", 700, "Salaries", "Dept", DEC),
+			line("R-12", 300, "Rent", "Mid", DEC),
+		]
+		entries, runs = [("SE-11", "Labour", 400)], {}
+		for name, period in (("NOV", self.NOVEMBER), ("DEC", self.DECEMBER)):
+			month = [row for row in lines if period["start"] <= row.posting_date <= period["end"]]
+			result = self.read(month, entries if name == "NOV" else [], (), policy, period, **components)
+			runs[name] = self.approve(result, name, **period)
+		return lines, entries, [runs[name] for name in order]
+
+	def test_credit_of_a_month_wholly_held(self):
+		"""No product got November's wages, so no product gets their credit, whatever December gave."""
+		for policy, order in itertools.product(
+			(self.POLICY, self.THROUGH, self.HALF), (("NOV", "DEC"), ("DEC", "NOV"))
+		):
+			with self.subTest(steps=len(policy[0]), pct=policy[0][0].source_percent, order=order):
+				lines, entries, runs = self.approved_months(policy, order=order, Salaries="Labour")
+				lines.append(line("ADJ", -200, "Salaries", "Dept"))
+				for period in (self.NOVEMBER, self.BOTH):
+					result = self.read(lines, entries, runs, policy, period, Salaries="Labour")
+					self.assertEqual((result.moved, self.items(result)), (0, {}))
+					self.assertTrue(any("credit -200" in note for note in result.review), result.review)
+
+	def test_credit_of_the_month_products_got(self):
+		"""The control: the same credit dated December is December's, and lowers what products got of it."""
+		lines, entries, runs = self.approved_months(self.POLICY, Salaries="Labour")
+		lines.append(line("ADJ", -200, "Salaries", "Dept", DEC))
+		for period in (self.DECEMBER, self.BOTH):
+			result = self.read(lines, entries, runs, None, period, Salaries="Labour")
+			self.assertEqual((self.sku(result), result.review), (-200, []))
+
+	def test_several_credits_of_one_month(self):
+		"""600 went to the item in November: three credits of 250 take 600 of it together, in two approvals
+		too, and none of December's 700."""
+		lines, entries, runs = self.approved_months(self.POLICY)
+		self.assertEqual(
+			[run.moved.get(name) for run, name in zip(runs, ("W-11", "W-12"), strict=True)], [600, 700]
+		)
+		for names in itertools.permutations(("X", "Y", "Z")):
+			late = [line(name, -250, "Salaries", "Dept") for name in names]
+			with self.subTest(names=names):
+				together = self.read([*lines, *late], entries, runs)
+				self.assertEqual(self.sku(together), -600)
+				first = self.read([*lines, *late[:2]], entries, runs)
+				self.assertEqual(self.sku(first), -500)
+				second = self.approve(first, "LATE", **self.NOVEMBER)
+				after = self.read([*lines, *late], entries, [*runs, second])
+				self.assertEqual(self.sku(after), -100)
+				last = self.approve(after, "LAST", **self.BOTH)
+				again = self.read([*lines, *late], entries, [*runs, second, last])
+				self.assertEqual((again.moved, again.nothing_to_allocate), (0, True))
+				# the second approval reversed: the credits are free again and give the same
+				self.assertEqual(self.sku(self.read([*lines, *late], entries, runs)), -600)
+
+	def test_credit_under_overlapping_runs(self):
+		"""A run of both months after November's: a November credit belongs to the days both cover, one of
+		December to the later run alone. Then without either."""
+		lines, entries, (nov, _dec) = self.approved_months(self.POLICY, Salaries="Labour")
+		wide = self.approve(self.read(lines, entries, [nov], Salaries="Labour"), "WIDE", **self.BOTH)
+		self.assertEqual(wide.moved, {"W-12": 700, "R-12": 300})
+		late = line("ADJ", -200, "Salaries", "Dept")
+		for runs in ([nov, wide], [wide, nov]):
+			self.assertEqual(self.items(self.read([*lines, late], entries, runs, Salaries="Labour")), {})
+		# November reversed: all of its wages and the credit are decided together, and 400 + 400 held
+		result = self.read([*lines, late], entries, [wide], Salaries="Labour")
+		self.assertEqual((self.totals(result)[:2], self.sku(result)), ((400, 400), 0))
+		# the later run reversed: December is new, and November's credit still draws on none of it
+		result = self.read([*lines, late], entries, [nov], Salaries="Labour")
+		self.assertEqual(self.sku(result), 700)
+
+	def test_run_wider_than_the_credit_s_month(self):
+		"""One approval of both months held November's and gave December's: they are one period, so a credit
+		lowers what the item got in it."""
+		lines, entries, _runs = self.approved_months(self.POLICY)
+		both = self.approve(self.read(lines, entries), "BOTH", **self.BOTH)
+		result = self.read([*lines, line("ADJ", -200, "Salaries", "Dept")], entries, [both])
+		self.assertEqual(self.sku(result), -200)
+
+	def test_credits_in_steps_equal_one_calculation(self):
+		"""Any amounts, holds, shares and routes: the approvals together give what one reading of November
+		gives, within a coin of rounding each, and December's cost is not touched."""
+		draw = random.Random(71)
+		for case in range(120):
+			pct = draw.choice((100, 100, 50, 37))
+			policy = draw.choice((self.POLICY, self.THROUGH))
+			policy = [step_.copy() for step_ in policy[0]], policy[1]
+			policy[0][0].source_percent = pct
+			component = draw.choice(("Labour", None))
+			wages, loaded = draw.randint(1, 99999) / 100, draw.randint(1, 120000) / 100
+			lines = [
+				line("W-11", wages, "Salaries", "Dept"),
+				line("R-11", 300, "Rent", "Mid"),
+				line("W-12", 700, "Salaries", "Dept", DEC),
+				line("R-12", 300, "Rent", "Mid", DEC),
+			]
+			late = [line(f"C{i}", -draw.randint(1, 40000) / 100, "Salaries", "Dept") for i in range(3)]
+			entries = [("SE-11", component, loaded)]
+			with self.subTest(case=case, pct=pct, component=component, wages=wages, loaded=loaded):
+				nov = self.read(lines, entries, (), policy, self.NOVEMBER, Salaries=component)
+				runs = [self.approve(nov, **self.NOVEMBER)]
+				dec = self.read(lines[2:], [], (), policy, self.DECEMBER, Salaries=component)
+				runs.append(self.approve(dec, "DEC", **self.DECEMBER))
+				given, shown = self.sku(nov), lines
+				for credit in late:
+					shown = [*shown, credit]
+					result = self.read(shown, entries, runs, policy, Salaries=component)
+					given += self.sku(result)
+					if result.lines:
+						runs.append(self.approve(result, credit.name, **self.BOTH))
+				whole = self.sku(
+					self.read([*lines[:2], *late], entries, (), policy, self.NOVEMBER, Salaries=component)
+				)
+				self.assertGreaterEqual(round(given, 2), 0)
+				self.assertAlmostEqual(given, max(whole, 0), delta=0.045)
+
+	# lines no step to products takes
+
+	def test_lines_that_cannot_reach_products_use_no_room(self):
+		"""600 to the item. A credit the step leaves out, whatever its name, is not taken off the room of one
+		it takes."""
+		policy = [step(1, "Dept"), step(2, "Mid")], self.POLICY[1]
+		policy[0][0].update(leave_out_projects=1, include_ledger_allocated=0)
+		lines, entries = [line("U", 1000, "Other", "Dept")], [("SE-11", None, 400)]
+		run = self.approve(self.read(lines, entries, (), policy, self.NOVEMBER), **self.NOVEMBER)
+		self.assertEqual(run.moved, {"U": 600})
+		kinds = {
+			"project": {"project": "P"},
+			"split by the ledger": {"proof": g.coverage.SPLIT},
+			"left out of allocation": {"reasons": [sorted(allocation.HELD)[0]]},
+			"temporary allocation": {},
+			"ledger's credit for loading": {},
+			"decided by another step": {},
+		}
+		for (kind, fields), name in itertools.product(kinds.items(), ("A", "Z")):
+			with self.subTest(kind=kind, name=name):
+				other = line(name, -600, "Other", "Dept", **fields)
+				good = line("M", -200, "Other", "Dept")
+				self.fx.temporary.return_value = D(
+					covers=lambda row, name=name: kind == "temporary allocation" and row.name == name
+				)
+				loaded = {name} if kind == "ledger's credit for loading" else set()
+				with patch.object(production, "loading_credits", return_value=loaded):
+					found = []
+					for extra in ([good], [good, other]):
+						self.period = tuple(self.NOVEMBER.values())
+						prior = self.books([*lines, *extra], entries, [run])
+						if kind == "decided by another step":
+							prior.add((1, name))
+						result = self.preview(*policy, prior=prior)
+						given = {
+							row.gl_entry: row.amount
+							for row in result.lines
+							if row.gl_entry and row.sequence == 1
+						}
+						found.append(given.get("M"))
+				self.assertEqual(found, [200, 200])
+
+	def test_step_that_ends_in_no_product(self):
+		"""A step to a center no step takes from again: its share is not room, and its credit is not held."""
+		policy = (
+			[step(1, "Dept", CC, pct=50), step(2, "Dept"), step(3, "Mid")],
+			[to(1, "Admin", CC), to(2, "SKU"), to(3, "OTHER")],
+		)
+		lines = [line("W-11", 1000, "Salaries", "Dept"), line("R-11", 300, "Rent", "Mid")]
+		entries = [("SE-11", None, 300)]
+		first = self.read(lines, entries, (), policy, self.NOVEMBER)
+		self.assertEqual(self.sku(first), 200)
+		run = self.approve(first, **self.NOVEMBER)
+		credit = line("ADJ", -600, "Salaries", "Dept")
+		result = self.read([*lines, credit], entries, [run], policy, self.NOVEMBER)
+		self.assertGreaterEqual(self.sku(first) + self.sku(result), 0)
+
+	# runs of 0.7.0
+
+	COINS = (("SE2", "Dept", "Electricity", 0.01), ("SE1", "Dept", "Labour", 0.02))
+
+	def coins(self, period=AppliedRuns.BOTH, change=None, policy=None):
+		"""December's power read with the three entries of one coin 0.7.0 recorded as COINS."""
+		entries = [operation(f"SE{i}", 0.01, Labour=4, Electricity=6) for i in range(3)]
+		lines = [
+			line("W", 1, "Salaries", "Dept"),
+			line("E", 1, "Power", "Dept"),
+			line("R", 1, "Rent", "Mid"),
+		]
+		names = {"Salaries": "Labour", "Power": "Electricity"}
+		run = self.approve(self.read(lines, entries, (), policy, self.NOVEMBER, **names), **self.NOVEMBER)
+		run.update(loading=None, dates={}, loading_met=[*self.COINS])
+		if change:
+			change(entries, run)
+		dec = [line("E-12", 700, "Power", "Dept", DEC), line("R-12", 100, "Rent", "Mid", DEC)]
+		return self.read([*lines, *dec], entries, [run], policy, period, **names)
+
+	def test_coins_of_0_7_0_do_not_hold_december(self):
+		"""0.03 held and 0.03 on record, one coin of it on the wrong entry: nothing of November is open."""
+		result = self.coins()
+		self.assertEqual((self.totals(result)[:2], self.sku(result), result.problems), ((0, 0), 700, []))
+
+	def test_coins_of_0_7_0_with_another_rate_now(self):
+		def change(entries, run):
+			for row in entries:
+				row.update(hour_rate_labour=9, hour_rate_electricity=1)
+
+		result = self.coins(change=change)
+		self.assertEqual((self.totals(result)[:2], self.sku(result), result.problems), ((0, 0), 700, []))
+
+	def test_coins_of_0_7_0_that_prove_nothing_block(self):
+		"""Loading met in part, an entry cancelled, or a coin that has two places to be: the run and the entries
+		are named, and what to do."""
+
+		def in_part(entries, run):
+			run.loading_met = [("SE1", "Dept", "Labour", 0.02)]
+			for row in run.rows:
+				row.met = row.met * 2 / 3
+
+		def cancelled(entries, run):
+			entries.pop(1)
+
+		def posted_late(entries, run):
+			entries.append(operation("SE3", 5, Labour=4, Electricity=6))
+
+		for change, names in (
+			(in_part, ("SE0", "SE2")),
+			(cancelled, ("SE1",)),
+			(posted_late, ("SE0", "SE3")),
+		):
+			with self.subTest(change=change.__name__):
+				result = self.coins(change=change)
+				self.assertTrue(self.blocked(result, "NOV", *names), result.problems)
+				self.assertTrue(self.blocked(result, "Reverse the run and make it again"))
+
+	def test_coin_no_row_of_0_7_0_has(self):
+		"""A coin its lines hold and its record has on no entry."""
+
+		def change(entries, run):
+			run.loading_met = [("SE2", "Dept", "Electricity", 0.01), ("SE1", "Dept", "Labour", 0.01)]
+
+		result = self.coins(change=change)
+		self.assertEqual((self.totals(result)[:2], self.sku(result), result.problems), ((0, 0), 700, []))
+
+	def test_coin_of_0_7_0_after_the_cost_was_moved(self):
+		"""Holds after a move: when they add up to a coin more than the record, it is November's; when a share of
+		them stayed behind, the lines cannot say how much was met."""
+
+		def lost(entries, run):
+			run.loading_met = [("SE2", "Dept", "Electricity", 0.01), ("SE1", "Dept", "Labour", 0.01)]
+
+		def lost_and_shared(entries, run):
+			lost(entries, run)
+			for row in run.rows:
+				row.met = 0.01 if row.met and row.account == "Power" else 0
+
+		policy = [row.copy() for row in self.THROUGH[0]], self.THROUGH[1]
+		policy[0][0].source_percent = 50
+		result = self.coins(change=lost, policy=policy)
+		self.assertEqual((self.totals(result)[:2], self.sku(result), result.problems), ((0, 0), 350, []))
+		result = self.coins(change=lost_and_shared, policy=policy)
+		self.assertTrue(self.blocked(result, "NOV", "SE0"), result.problems)
+
+	# a stock entry of the run that this period does not show
+
+	def test_entry_cancelled_and_part_of_the_period_read(self):
+		lines = [line("W-11", 1000, "Other", "Dept"), line("W-12", 1000, "Other", "Dept", DEC)]
+		entries = [("SE-11", None, 400), ("SE-12", None, 100)]
+		both = self.approve(self.read(lines, entries), "BOTH", **self.BOTH)
+		self.assertEqual(both.dates, {"SE-11": str(NOV), "SE-12": str(DEC)})
+		late = [line("L-11", 80, "Other", "Dept"), line("L-12", 80, "Other", "Dept", DEC)]
+		old = both.copy()
+		old.dates = {}  # approved before 0.7.2: the dates come from the stock entries
+		self.catalog["Stock Entry"] = [
+			D(name="SE-11", posting_date=NOV),
+			D(name="SE-12", posting_date=DEC),
+		]
+		for run in (both, old):
+			with self.subTest(dates=bool(run.dates)):
+				# both are there: each month is whole, and names no entry of the other
+				for period, month in ((self.NOVEMBER, "11"), (self.DECEMBER, "12")):
+					mine = [e for e in entries if month in e[0]]
+					shown = [row for row in [*lines, *late] if month in row.name]
+					result = self.read(shown, mine, [run], None, period)
+					self.assertEqual((self.sku(result), result.problems), (80, []))
+				# November's is cancelled: November is stopped, alone or with December; December is not
+				result = self.read([lines[0], late[0]], [], [run], None, self.NOVEMBER)
+				self.assertTrue(self.blocked(result, "BOTH", "SE-11"), result.problems)
+				self.assertFalse(self.blocked(result, "SE-12"))
+				result = self.read([*lines, *late], entries[1:], [run])
+				self.assertTrue(self.blocked(result, "BOTH", "SE-11"), result.problems)
+				result = self.read([lines[1], late[1]], entries[1:], [run], None, self.DECEMBER)
+				self.assertEqual((self.sku(result), result.problems), (80, []))
+		# reversed and made again: nothing of the cancelled entry is held
+		result = self.read([*lines, *late], entries[1:])
+		self.assertEqual(
+			(self.totals(result)[2:], self.sku(result), result.problems), ((100, 2060), 2060, [])
+		)
+
+	def test_entry_that_no_longer_exists(self):
+		"""Deleted, so nothing says its month: whichever period is read, the run is named."""
+		lines = [line("W-11", 1000, "Other", "Dept"), line("W-12", 1000, "Other", "Dept", DEC)]
+		both = self.approve(self.read(lines, [("SE-11", None, 400)]), "BOTH", **self.BOTH)
+		both.dates = {}
+		result = self.read(
+			[lines[1], line("L-12", 80, "Other", "Dept", DEC)], [], [both], None, self.DECEMBER
+		)
+		self.assertTrue(self.blocked(result, "BOTH", "SE-11"), result.problems)

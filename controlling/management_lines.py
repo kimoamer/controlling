@@ -3,6 +3,7 @@
 Only runs that are submitted and not reversed count."""
 
 import json
+from collections import defaultdict
 
 import frappe
 from frappe.utils import flt
@@ -27,12 +28,16 @@ def used_by_cycle(cycle, from_date, to_date, lock=False):
 
 
 def history(company, cycle, from_date, to_date, lock=False):
-	"""{holds: {GL Entry: amount held}, received: {(origin, account): held of cost received from other centers},
-	runs} of this cycle's applied runs that touch the period, or None.
+	"""{holds: {GL Entry: amount held}, runs, rows} of this cycle's applied runs that touch the period, or None.
 
 	A run's `loading_met` is [[stock entry, department, component or None, amount]], the loading its holds
 	answer for; None when it was approved before 0.7.0, which recorded neither. `loading` is all the loading of
-	its period as the run read it, in the same form; None when approved before 0.7.1."""
+	its period as the run read it, in the same form; None when approved before 0.7.1. `dates` is {stock entry of
+	loading_met: posting date}; empty when approved before 0.7.2.
+
+	rows: what each step of each run moved out of a ledger line and held of it, over the whole period of the run,
+	and what it held of cost received from other centers, of no gl_entry. `met` is the part of `held` that
+	answers for loading."""
 	share = " lock in share mode" if lock else ""
 	# by name, from their lines: a locking search of the runs would also wait for the drafts of other sessions,
 	# which wait for this approval. What a run gave is dated at its end.
@@ -53,24 +58,21 @@ def history(company, cycle, from_date, to_date, lock=False):
 		record = json.loads(run.loading_met) if run.loading_met else None
 		recorded = isinstance(record, dict)
 		run.loading_met, run.loading = (record["met"], record["loading"]) if recorded else (record, None)
-	names = [run.name for run in runs]
-	held = frappe.db.sql(
-		f"""select gl_entry, sum(loaded + pending_review + unclassified_held) from `tab{LINE}`
-		where allocation_run in %s and posting_date between %s and %s and amount = 0
-			and ifnull(gl_entry, '') != '' group by gl_entry{share}""",
-		(names, from_date, to_date),
+		run.dates = record.get("dates", {}) if recorded else {}
+	rows = frappe.db.sql(
+		f"""select allocation_run, sequence, gl_entry, posting_date, origin_cost_center, account,
+			sum(-amount) moved, sum(loaded + unclassified_held) met,
+			sum(loaded + pending_review + unclassified_held) held
+		from `tab{LINE}` where allocation_run in %s and (amount = 0 or ifnull(gl_entry, '') != '')
+		group by allocation_run, sequence, gl_entry, posting_date, origin_cost_center, account{share}""",
+		([run.name for run in runs],),
+		as_dict=True,
 	)
-	received = frappe.db.sql(
-		f"""select origin_cost_center, account, sum(loaded + pending_review + unclassified_held) from `tab{LINE}`
-		where allocation_run in %s and amount = 0 and ifnull(gl_entry, '') = ''
-		group by origin_cost_center, account{share}""",
-		(names,),
-	)
-	return frappe._dict(
-		holds=dict(held),
-		received={(origin, account): amount for origin, account, amount in received},
-		runs=runs,
-	)
+	holds = defaultdict(float)
+	for row in rows:
+		if row.gl_entry and row.held:
+			holds[row.gl_entry] += row.held
+	return frappe._dict(holds=dict(holds), runs=runs, rows=rows)
 
 
 def consumed(company, from_date, to_date, lock=False):

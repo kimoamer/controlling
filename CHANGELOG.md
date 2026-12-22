@@ -2,6 +2,28 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.7.2 - 2026-12-22
+
+From the review of 0.7.1 (Controlling_071_Followup): five of its twelve cases failed, of four causes. No new field:
+a site already on 0.7.0 or 0.7.1 needs no change of its tables.
+
+### Fixed
+- A credit no run recorded is taken off what products got of the same period, step and kind of line only. With
+  November's wages wholly held and December approved apart, a late credit of November took 200 off December's cost.
+- A credit no step to products takes (of a project the step leaves out, split by the ledger, left to the temporary
+  allocation, or the ledger's own credit for loading) uses none of that room. It used to when its entry was
+  read first, so the entries' names decided what an item cost.
+- Coins a run of 0.7.0 put on the wrong stock entry, or on none, are matched when the run is read, with what is
+  left open in its own period and nothing else. A single coin of November held all of December's power. When the
+  amounts do not prove which entry they belong to, the approval stops with the run, the entries and what to do.
+- A stock entry cancelled after the run that met its loading stops the approval when part of the run's period is
+  made again too. Entries of the run's other months do not.
+
+### Changed
+- `loading_met` on Allocation Run has a third key, `dates`: the posting date of each stock entry it met. For runs
+  approved before 0.7.2 the date is read from the stock entry. No approved run is rewritten.
+- The tests' in-memory ledger is dated by month and records runs by step and line. No figure they expected changed.
+
 ## 0.7.1 - 2026-12-22
 
 From the review of 0.7.0 (Controlling_070_Followup): four of its eight cases failed. No new field: a site already

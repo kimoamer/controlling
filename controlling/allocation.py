@@ -9,6 +9,7 @@ import hashlib
 import json
 from collections import defaultdict
 from fractions import Fraction
+from functools import cache
 from math import floor
 
 import frappe
@@ -147,6 +148,7 @@ def compute(cycle, from_date, to_date, lock=False):
 			if calc.loading_read is None:
 				calc.loading_read = production.loading_rows(data.lines, cycle.company)
 			out.loading_met, out.loading = calc.met_by_voucher(calc.loading_read), calc.loading_read
+		out.loading_dates = {row[0]: str(calc.dates[row[0]]) for row in out.loading_met}
 	return out
 
 
@@ -185,6 +187,11 @@ class Calculation:
 		self.components = {}  # account: the workstation rate component it pays for
 		self.credits = set()  # GL Entry: the ledger's credit for operating cost loaded on goods
 		self.by_name = {line.name: line for line in data.lines}
+		self.dates = {  # stock entry: its date
+			line.voucher_no: getdate(line.posting_date)
+			for line in data.lines
+			if line.voucher_type == "Stock Entry"
+		}
 		self.received = defaultdict(lambda: defaultdict(int))  # holder: {(account, center, origin): units}
 		self.temporary = capabilities.temporary_allocation(cycle.company, from_date, to_date)
 		self.out = frappe._dict(segments=[], shares=[], lines=[], problems=[], review=[], holds=[])
@@ -393,7 +400,8 @@ class Calculation:
 		for voucher, center, component, amount in rows or ():
 			read[voucher][center, component] = self.units(amount)
 		left = {voucher: dict(parts) for voucher, parts in read.items()}
-		vouchers = {line.voucher_no for line in self.data.lines if line.voucher_type == "Stock Entry"}
+		coins = {}  # run of 0.7.0: units it met that its record puts on no entry, or on one that has no room
+		sure = {}  # the same run: whether its lines and this period show all it met
 		for run in history.runs:
 			met, saved = defaultdict(lambda: defaultdict(int)), defaultdict(dict)
 			for voucher, center, component, amount in run.loading_met or ():
@@ -401,32 +409,43 @@ class Calculation:
 				met[voucher][center, component] += self.units(amount)
 			for voucher, center, component, amount in run.loading or ():
 				saved[voucher][center, component] = self.units(amount)
-			gone, changed = [], []
+			gone, changed = self.gone(run, met.keys() - self.dates.keys()), []
+			unsaved = run.loading_met is not None and run.loading is None
+			if unsaved and rows is not None:
+				known = sum(sum(parts.values()) for parts in met.values())
+				held = [row for row in history.rows if row.allocation_run == run.name and row.met]
+				coins[run.name] = max(0, sum(self.units(row.met) for row in held) - known)
+				# where a move took a share of the cost, the lines hold that share of what the run met
+				sure[run.name] = self.inside(run) and all(row.gl_entry for row in held)
 			for voucher, parts in sorted(met.items()):
-				if voucher not in vouchers:  # outside this period, or cancelled
-					gone.append(voucher)
-				elif rows is None:
+				if voucher not in self.dates or rows is None:
 					continue
-				elif run.loading is None:
-					if not self.match_unsaved(left.get(voucher, {}), parts, len(run.loading_met)):
+				if unsaved:
+					over = self.match_unsaved(left.get(voucher, {}), parts)
+					coins[run.name] += over
+					if over > len(run.loading_met):  # more than a coin of rounding for each of its rows
 						changed.append(voucher)
 				elif read.get(voucher) != saved[voucher]:
 					changed.append(voucher)
 				else:
 					for key, units in parts.items():
 						left[voucher][key] -= units
-			if gone and self.inside(run):
+			if gone:
 				self.out.problems.append(
 					_(
 						"{0} held cost for operating cost loaded by {1}, which the ledger of the period no longer has. Reverse the run and make it again to release the hold."
 					).format(run.name, ", ".join(gone))
 				)
 			if changed:
+				coins.pop(run.name, None)
 				self.out.problems.append(
 					_(
 						"{0} held cost for operating cost loaded by {1}, whose amount, department or cost components are read differently now and cannot be matched with what the run recorded. Reverse the run and make it again."
 					).format(run.name, ", ".join(changed))
 				)
+		for run in history.runs:  # once every run took its own, what is open is open for all of them
+			if run.name in coins:
+				self.place_coins(run, coins[run.name], sure[run.name], left)
 		if rows is None:
 			return None
 		self.loading_open = {
@@ -438,19 +457,60 @@ class Calculation:
 			if units
 		]
 
-	def match_unsaved(self, left, met, coins):
-		"""Take out of an entry's loading what a run of 0.7.0 met: it kept no reading of the whole entry, and may
-		have put a coin for each of its rows on another entry. False when the two cannot be the same loading."""
-		over = sum(max(0, units - left.get(key, 0)) for key, units in met.items())
+	def gone(self, run, missing):
+		"""The stock entries the run met that this period should show and does not: cancelled, or deleted. One of
+		another month is not missing."""
+		dates = {name: getdate(date) for name, date in run.dates.items()}
+		unknown = sorted(missing - dates.keys())
+		for start in range(0, len(unknown), coverage.BATCH):  # runs approved before 0.7.2
+			for entry in frappe.get_all(
+				"Stock Entry",
+				filters={
+					"name": ("in", unknown[start : start + coverage.BATCH]),
+					"company": self.cycle.company,
+				},
+				fields=["name", "posting_date"],
+			):
+				dates[entry.name] = getdate(entry.posting_date)
+		start, end = getdate(self.from_date), getdate(self.to_date)
+		return sorted(name for name in missing if name not in dates or start <= dates[name] <= end)
+
+	def match_unsaved(self, left, met):
+		"""Take out of an entry's loading what a run of 0.7.0 met: it kept no reading of the whole entry. The units
+		that find no room in it, as it is read now."""
 		if sum(met.values()) >= sum(left.values()):  # all of it, whatever its component is read as now
-			if sum(met.values()) > sum(left.values()) + coins:
-				return False
-			left.clear()
-		elif over > coins:
-			return False
-		for key in left:
-			left[key] = max(0, left[key] - met.get(key, 0))
-		return True
+			over = sum(met.values()) - sum(left.values())
+			left.update(dict.fromkeys(left, 0))
+			return over
+		over = 0
+		for key, units in met.items():
+			part = min(units, left.get(key, 0))
+			if part:
+				left[key] -= part
+			over += units - part
+		return over
+
+	def place_coins(self, run, coins, sure, left):
+		"""A run of 0.7.0 rounded each entry alone and gave the difference to one of them, or to none. Those coins
+		were met by entries of its own period: all that is open there, or it cannot be said which."""
+		start, end = getdate(run.from_date), getdate(run.to_date)
+		open_units = {
+			voucher: sum(parts.values())
+			for voucher, parts in left.items()
+			if start <= self.dates[voucher] <= end and any(parts.values())
+		}
+		total = sum(open_units.values())
+		if not total:
+			return
+		if coins >= total and self.inside(run):  # else they may be of an entry this period does not show
+			for voucher in open_units:
+				left[voucher] = dict.fromkeys(left[voucher], 0)
+		elif coins or (not sure and total <= len(run.loading_met)):
+			self.out.problems.append(
+				_(
+					"{0} was approved by a version that rounded each stock entry alone, and what it met of {1} cannot be proven to the last coin. Reverse the run and make it again."
+				).format(run.name, ", ".join(sorted(open_units)))
+			)
 
 	def inside(self, run):
 		return str(run.from_date) >= str(self.from_date) and str(run.to_date) <= str(self.to_date)
@@ -458,7 +518,6 @@ class Calculation:
 	def met_by_voucher(self, rows):
 		"""[(stock entry, department, component or None, amount)] of the loading this calculation holds cost
 		for: the latest entries first, so what is left unmet stays with the period it comes from."""
-		dates = {line.voucher_no: str(line.posting_date) for line in self.data.lines}
 		open_units = self.loading_open
 		if open_units is None:
 			open_units = defaultdict(int)
@@ -467,7 +526,7 @@ class Calculation:
 		out = []
 		for (center, component), units in sorted(self.met.items(), key=str):
 			mine = [key for key in open_units if key[:2] == (center, component) and open_units[key] > 0]
-			for key in sorted(mine, key=lambda k: (dates[k[2]], k[2]), reverse=True):
+			for key in sorted(mine, key=lambda k: (self.dates[k[2]], k[2]), reverse=True):
 				part = min(units, open_units[key])
 				if part:
 					out.append((key[2], center, component, self.money(part)))
@@ -512,45 +571,88 @@ class Calculation:
 				found[line.cost_center] += held
 		return found, doubtful
 
+	def for_products(self, line):
+		"""Whether a step that can bring cost to products takes the line."""
+		return not (self.temporary.covers(line) or HELD & set(line.reasons)) and any(
+			self.takes(s, line) and self.reaches_products(s, line.account) for s in self.cycle.segments
+		)
+
 	def find_late_credits(self):
 		"""A credit on an account whose cost applied runs held, posted in their period and not decided by them,
 		lowers first what they allocated of the account; the rest lowers what they held, and waits with it. No
-		product got that cost, so none gets its credit."""
+		product got that cost, so none gets its credit.
+
+		What they allocated is read step by step, from the lines of the credit's own period: the days every run
+		over its date covers. Cost of another month, or of a step that does not take the credit, is no room."""
 		history = self.data.history
 		if not history:
 			return
-		held = defaultdict(int)  # by (department, account)
-		room = defaultdict(int)  # the same: what went beyond the holds
-		for origin, amount in (history.received or {}).items():
-			held[origin] += self.units(amount)
-			room[origin] -= self.units(amount)
-		received = {origin for origin, units in held.items() if units}
+		steps = sorted(self.cycle.segments, key=lambda s: s.sequence)
+		runs = {run.name: (getdate(run.from_date), getdate(run.to_date)) for run in history.runs}
+		held = defaultdict(int)  # (run, origin), an origin being (department, account)
+		received = defaultdict(int)  # the same: the part held after the cost moved to another center
+		moves = defaultdict(list)  # (run, origin, step): [(date, units)]
+		for row in history.rows:
+			origin = row.origin_cost_center, row.account
+			held[row.allocation_run, origin] += self.units(row.held)
+			if not row.gl_entry:
+				received[row.allocation_run, origin] += self.units(row.held)
+			elif row.moved:
+				moves[row.allocation_run, origin, row.sequence].append(
+					(getdate(row.posting_date), self.units(row.moved))
+				)
+		for name in self.held_before.keys() - history.holds.keys():  # rebuilt, see rebuild_holds
+			line = self.by_name[name]
+			for run in line.runs.split(","):
+				held[run, (line.cost_center, line.account)] += self.held_before[name]
+
+		@cache
+		def allocated(origin, step, over, first, last):
+			"""Units of the period the runs moved in the step, but what they held of them after the move."""
+			total = 0
+			for run in over:
+				moved = sum(units for day, units in moves[run, origin, step] if first <= day <= last)
+				if to_centers[step]:  # a hold does not say of which month it is: all of it comes off
+					moved -= min(max(moved, 0), received[run, origin])
+				total += moved
+			return total
+
+		to_centers = {step.sequence: step.target_type == COST_CENTER for step in steps}
 		decided = {name for _step, name in self.prior}
-		late = []
-		for line in self.data.lines:
-			origin, before = (line.cost_center, line.account), self.held_before.get(line.name, 0)
-			held[origin] += before
-			if line.name in decided:
-				if line.runs:
-					moved = self.units(line.amount) - self.units(line.open)
-					room[origin] += moved if origin in received else self.units(line.amount) - before
-			elif self.units(line.open) < 0 and line.name not in self.credits:
-				late.append(line)
-		for line in sorted(late, key=lambda line: (str(line.posting_date), line.name)):
+		used = defaultdict(int)  # (origin, step, first day, last day): units taken by credits of this period
+		for line in sorted(self.data.lines, key=lambda line: (str(line.posting_date), line.name)):
+			units = self.units(line.open) - self.reserved.get(line.name, 0)
+			if units >= 0 or line.name in decided or line.name in self.credits:
+				continue
 			origin, date = (line.cost_center, line.account), getdate(line.posting_date)
-			if held[origin] > 0 and any(
-				getdate(run.from_date) <= date <= getdate(run.to_date) for run in history.runs
-			):
-				units = self.units(line.open)
-				free = min(-units, max(0, room[origin]))
-				room[origin] -= free
-				if units + free:
-					self.late_credits[line.name] = units + free
-					self.out.review.append(
-						_(
-							"{0}, {1}: the credit {2} of {3} is not in the record of the applied run that held this cost. It waits with the held cost and goes to no product; reverse the run and make it again to count it."
-						).format(*origin, self.money(units + free), line.voucher_no)
-					)
+			over = tuple(run for run, (start, end) in runs.items() if start <= date <= end)
+			if not any(held[run, origin] > 0 for run in over) or not self.for_products(line):
+				continue
+			first, last = max(runs[run][0] for run in over), min(runs[run][1] for run in over)
+			free, rest, parts = -units, Fraction(1), {}
+			for step in steps:
+				if not self.takes(step, line):
+					continue
+				part = rest * Fraction(str(step.source_percent or 100)) / 100
+				rest -= part
+				if not part or not self.reaches_products(step, line.account):
+					continue
+				parts[step.sequence] = part
+				room = allocated(origin, step.sequence, over, first, last) - sum(
+					taken
+					for (other, sequence, start, end), taken in used.items()
+					if (other, sequence) == (origin, step.sequence) and start <= last and first <= end
+				)
+				free = min(free, floor(max(room, 0) / part))
+			for sequence, part in parts.items():
+				used[origin, sequence, first, last] += free * part
+			if units + free:
+				self.late_credits[line.name] = units + free
+				self.out.review.append(
+					_(
+						"{0}, {1}: the credit {2} of {3} is not in the record of the applied run that held this cost. It waits with the held cost and goes to no product; reverse the run and make it again to count it."
+					).format(*origin, self.money(units + free), line.voucher_no)
+				)
 
 	def plan_loading(self):
 		"""Decide once, before any step, what of each department's cost goods already carry.
@@ -578,11 +680,7 @@ class Calculation:
 		cost = defaultdict(int)  # (origin, account): units a step may bring to a product
 		credits = defaultdict(int)
 		for line in self.data.lines:
-			if self.temporary.covers(line) or HELD & set(line.reasons):
-				continue
-			if not any(
-				self.takes(s, line) and self.reaches_products(s, line.account) for s in self.cycle.segments
-			):
+			if not self.for_products(line):
 				continue
 			if line.name in self.credits:
 				credits[line.cost_center, line.account] += self.units(line.open)

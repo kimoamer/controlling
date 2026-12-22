@@ -103,6 +103,8 @@ def to(sequence, target, target_type=ITEM, value=1):
 
 
 class Review(TestCase):
+	period = g.START, g.END
+
 	def setUp(self):
 		self.fx = g.TestEPMDecisions()
 		self.addCleanup(self.fx.doCleanups)
@@ -134,7 +136,7 @@ class Review(TestCase):
 			patch.object(allocation.Calculation, "run", keep),
 			patch.object(allocation.Calculation, "plan_loading", planned),
 		):
-			result = allocation.compute(policy, g.START, g.END)
+			result = allocation.compute(policy, *self.period)
 		self.calc = calcs[0]
 		self.reconcile(result)
 		return result
