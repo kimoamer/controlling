@@ -9,8 +9,10 @@ frappe.ui.form.on("Allocation Run", {
 		const { docstatus, status } = frm.doc;
 		if (frm.is_new()) return;
 		if (docstatus === 0) {
-			frm.add_custom_button(__("Refresh Preview"), () =>
-				frm.call({ method: "refresh_preview", doc: frm.doc, freeze: true }).then(() => frm.reload_doc()));
+			frm.add_custom_button(__("Refresh Preview"), () => {
+				// not returned: Frappe calls finally() on what a button returns, and this promise has none
+				frm.call({ method: "refresh_preview", doc: frm.doc, freeze: true }).then(() => frm.reload_doc());
+			});
 			frm.set_intro(
 				status === "Blocked"
 					? __("This run cannot be approved yet. See what to resolve below.")

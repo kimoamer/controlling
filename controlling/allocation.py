@@ -215,7 +215,8 @@ def explain_changes(changes, out, other, read_again):
 
 	mine, others = figures(out), figures(other)
 	effect = ", ".join(
-		f"{name} {flt(mine.get(name), 9)} → {flt(others.get(name), 9)}"
+		# words, not an arrow: between two numbers an arrow points backwards in Arabic
+		_("{0} from {1} to {2}").format(name, flt(mine.get(name), 9), flt(others.get(name), 9))
 		for name in {**mine, **others}
 		if flt(mine.get(name), 9) != flt(others.get(name), 9)
 	)
