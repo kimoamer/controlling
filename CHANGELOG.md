@@ -2,6 +2,31 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.7.1 - 2026-12-22
+
+From the review of 0.7.0 (Controlling_070_Followup): four of its eight cases failed. No new field: a site already
+on 0.7.0 needs no change of its tables.
+
+### Fixed
+- A credit that offset held cost of its account came back alone: made again, November gave the item -200, and
+  with December 500 for 700. A step now records every ledger line it counted and moved nothing from, in a line
+  of no amount, and decides it once.
+- A credit no run recorded, on an account whose cost a run held (posted late, or offset by a run of 0.7.0),
+  lowers what products got of that account and never more. The rest waits with the held cost, and is named in the
+  review notes.
+- Loading an applied run met is matched with the stock entry it came from. It was taken off the total of its
+  department and component, so a new rate, center or split on the workstation left November's loading open for
+  December's cost. Entries are read as the run read them; when an entry's amount changed, or it was cancelled, the
+  approval stops with the numbers of the run and the entry.
+- Loading is read in whole coins that add up to each stock entry and to each department and component. The last row
+  used to take the coins lost in rounding, whatever its component was, and lost them when there was no row.
+
+### Changed
+- `loading_met` on Allocation Run keeps two lists, `met` and `loading` (all the period's loading as the run read
+  it). The one list of 0.7.0 is still read, and never rewritten.
+- A stock entry cancelled after the run that met its loading blocks the approval. It was a review note.
+- `test_epm_holds.py` and `test_two_months.py` follow those two; no figure they expected changed.
+
 ## 0.7.0 - 2026-12-22
 
 From the review of 0.6.3 (Controlling_063_Followup): six of its eleven cases failed. New stored fields: run

@@ -1,4 +1,4 @@
-"""What applied Allocation Runs moved, and in lines of no amount what they held.
+"""What applied Allocation Runs moved, and in lines of no amount what they held or found adding up to nothing.
 
 Only runs that are submitted and not reversed count."""
 
@@ -12,7 +12,7 @@ HOLDS = ("loaded", "pending_review", "unclassified_held")
 
 
 def used_by_cycle(cycle, from_date, to_date, lock=False):
-	"""{(step, GL Entry)} an applied run of this cycle already took a share of or held, whatever its period was.
+	"""{(step, GL Entry)} an applied run of this cycle already decided about, whatever its period was.
 
 	A partial share leaves a balance for other policies, not for a second pass of the same step: a run of
 	the same cycle over the same or an overlapping period must not take its percentage again."""
@@ -27,10 +27,12 @@ def used_by_cycle(cycle, from_date, to_date, lock=False):
 
 
 def history(company, cycle, from_date, to_date, lock=False):
-	"""{holds: {GL Entry: amount held}, runs} of this cycle's applied runs that touch the period, or None.
+	"""{holds: {GL Entry: amount held}, received: {(origin, account): held of cost received from other centers},
+	runs} of this cycle's applied runs that touch the period, or None.
 
 	A run's `loading_met` is [[stock entry, department, component or None, amount]], the loading its holds
-	answer for; None when it was approved before 0.7.0, which recorded neither."""
+	answer for; None when it was approved before 0.7.0, which recorded neither. `loading` is all the loading of
+	its period as the run read it, in the same form; None when approved before 0.7.1."""
 	share = " lock in share mode" if lock else ""
 	# by name, from their lines: a locking search of the runs would also wait for the drafts of other sessions,
 	# which wait for this approval. What a run gave is dated at its end.
@@ -48,14 +50,27 @@ def history(company, cycle, from_date, to_date, lock=False):
 	if not runs:
 		return None
 	for run in runs:
-		run.loading_met = json.loads(run.loading_met) if run.loading_met else None
+		record = json.loads(run.loading_met) if run.loading_met else None
+		recorded = isinstance(record, dict)
+		run.loading_met, run.loading = (record["met"], record["loading"]) if recorded else (record, None)
+	names = [run.name for run in runs]
 	held = frappe.db.sql(
 		f"""select gl_entry, sum(loaded + pending_review + unclassified_held) from `tab{LINE}`
 		where allocation_run in %s and posting_date between %s and %s and amount = 0
 			and ifnull(gl_entry, '') != '' group by gl_entry{share}""",
-		([run.name for run in runs], from_date, to_date),
+		(names, from_date, to_date),
 	)
-	return frappe._dict(holds=dict(held), runs=runs)
+	received = frappe.db.sql(
+		f"""select origin_cost_center, account, sum(loaded + pending_review + unclassified_held) from `tab{LINE}`
+		where allocation_run in %s and amount = 0 and ifnull(gl_entry, '') = ''
+		group by origin_cost_center, account{share}""",
+		(names,),
+	)
+	return frappe._dict(
+		holds=dict(held),
+		received={(origin, account): amount for origin, account, amount in received},
+		runs=runs,
+	)
 
 
 def consumed(company, from_date, to_date, lock=False):

@@ -119,13 +119,22 @@ def compute(cycle, from_date, to_date, lock=False):
 	calc = Calculation(cycle, from_date, to_date, data)
 	calc.reserved = profitability.reserved_costs(data.lines, calc.units)
 	if any(s.target_type != COST_CENTER for s in cycle.segments):
-		known, unknown, nowhere = production.loading_by_component(data.lines, cycle.company)
+		if data.history:
+			saved = {}
+			for run in reversed(data.history.runs):
+				readings = defaultdict(list)
+				for row in run.loading or ():
+					readings[row[0]].append(row)
+				saved.update(readings)
+			calc.loading_read = production.loading_rows(data.lines, cycle.company, saved)
+			known, unknown, nowhere = production.by_component(calc.leave_out_met(calc.loading_read))
+		else:
+			known, unknown, nowhere = production.loading_by_component(data.lines, cycle.company)
 		calc.loading = {key: calc.units(amount) for key, amount in known.items() if calc.units(amount) > 0}
 		calc.loading_unknown = {
 			c: calc.units(amount) for c, amount in unknown.items() if calc.units(amount) > 0
 		}
 		calc.loading_nowhere = None if nowhere is None else calc.units(nowhere)
-		calc.leave_out_met(data.history)
 		calc.credits = production.loading_credits(data.lines)
 		accounts = coverage.get_accounts(cycle.company)
 		calc.components = {name: account.loading_component for name, account in accounts.items()}
@@ -133,18 +142,19 @@ def compute(cycle, from_date, to_date, lock=False):
 		calc.prior = management_lines.used_by_cycle(cycle.name, from_date, to_date, lock)
 	out = calc.run()
 	if lock:  # being approved: keep which loading these holds answer for
-		out.loading_met = calc.met_by_voucher(production.loading_rows) if calc.met else []
+		out.loading_met, out.loading = [], []
+		if calc.met:
+			if calc.loading_read is None:
+				calc.loading_read = production.loading_rows(data.lines, cycle.company)
+			out.loading_met, out.loading = calc.met_by_voucher(calc.loading_read), calc.loading_read
 	return out
 
 
 class Calculation:
 	def __init__(self, cycle, from_date, to_date, data):
 		self.cycle, self.from_date, self.to_date, self.data = cycle, from_date, to_date, data
-		precision = frappe.get_precision("GL Entry", "debit", currency=data.currency)
-		if precision is None:
-			precision = 2
-		self.unit = 10**precision
-		self.precision = precision
+		self.precision = coverage.currency_precision(data.currency)
+		self.unit = 10**self.precision
 		self.trees = {
 			doctype: {
 				d.name: d
@@ -166,6 +176,9 @@ class Calculation:
 		# (department, component): periods of applied runs that met its loading
 		self.answered = defaultdict(list)
 		self.held_before = {}  # GL Entry: units an applied run of this cycle held, with the loading they met
+		self.late_credits = {}  # GL Entry: units of a credit on cost applied runs held, see find_late_credits
+		self.loading_read = None  # rows of production.loading_rows
+		self.loading_open = None  # {(department, component, stock entry): units} no applied run held cost for
 		self.reserved = {}  # GL Entry: units a sale is directly linked to
 		# operating cost already put on goods: {(department, component): units}, {department: units}
 		self.loading, self.loading_unknown, self.loading_nowhere = {}, {}, 0
@@ -268,8 +281,9 @@ class Calculation:
 		row.update({field: self.money(units) for field, units in totals.items()})
 		row.pool_units, row.available_units = totals["pool"], available
 		self.out.segments.append(row)
-		if allocated:
-			self.move(segment, pool, shares, allocated)
+		moved = self.move(segment, pool, shares, allocated) if allocated else {}
+		if not problem:
+			self.record_unmoved(segment, pool, moved)
 		for target in sorted({*shares, *basis}):
 			units = shares.get(target, 0)
 			self.out.shares.append(
@@ -334,6 +348,7 @@ class Calculation:
 					before = left
 					if (segment.sequence, line.name) not in self.prior:
 						before = min(max(left, 0), self.held_before.get(line.name, 0))
+						before += self.late_credits.get(line.name, 0)
 					totals["retained"] += before
 					if left - before:
 						pool[key] = left - before
@@ -369,49 +384,86 @@ class Calculation:
 			and (segment.sequence, line.name) not in self.prior
 		)
 
-	def leave_out_met(self, history):
-		"""Read what applied runs of the cycle held: their lines, and the loading those holds answer for."""
-		if not history:
-			return
+	def leave_out_met(self, rows):
+		"""Read what applied runs of the cycle held: their lines, and the loading those holds answer for. The rows
+		of loading that is still open, each stock entry matched with itself only."""
+		history = self.data.history
 		self.held_before = {name: self.units(amount) for name, amount in history.holds.items()}
+		read = defaultdict(dict)  # stock entry: {(department, component): units}
+		for voucher, center, component, amount in rows or ():
+			read[voucher][center, component] = self.units(amount)
+		left = {voucher: dict(parts) for voucher, parts in read.items()}
 		vouchers = {line.voucher_no for line in self.data.lines if line.voucher_type == "Stock Entry"}
 		for run in history.runs:
-			gone = set()
+			met, saved = defaultdict(lambda: defaultdict(int)), defaultdict(dict)
 			for voucher, center, component, amount in run.loading_met or ():
 				self.answered[center, component].append((getdate(run.from_date), getdate(run.to_date)))
+				met[voucher][center, component] += self.units(amount)
+			for voucher, center, component, amount in run.loading or ():
+				saved[voucher][center, component] = self.units(amount)
+			gone, changed = [], []
+			for voucher, parts in sorted(met.items()):
 				if voucher not in vouchers:  # outside this period, or cancelled
-					gone.add(voucher)
-				elif component:
-					self.loading[center, component] = max(
-						0, self.loading.get((center, component), 0) - self.units(amount)
-					)
+					gone.append(voucher)
+				elif rows is None:
+					continue
+				elif run.loading is None:
+					if not self.match_unsaved(left.get(voucher, {}), parts, len(run.loading_met)):
+						changed.append(voucher)
+				elif read.get(voucher) != saved[voucher]:
+					changed.append(voucher)
 				else:
-					self.loading_unknown[center] = max(
-						0, self.loading_unknown.get(center, 0) - self.units(amount)
-					)
+					for key, units in parts.items():
+						left[voucher][key] -= units
 			if gone and self.inside(run):
-				self.out.review.append(
+				self.out.problems.append(
 					_(
 						"{0} held cost for operating cost loaded by {1}, which the ledger of the period no longer has. Reverse the run and make it again to release the hold."
-					).format(run.name, ", ".join(sorted(gone)))
+					).format(run.name, ", ".join(gone))
 				)
+			if changed:
+				self.out.problems.append(
+					_(
+						"{0} held cost for operating cost loaded by {1}, whose amount, department or cost components are read differently now and cannot be matched with what the run recorded. Reverse the run and make it again."
+					).format(run.name, ", ".join(changed))
+				)
+		if rows is None:
+			return None
+		self.loading_open = {
+			(*key, voucher): u for voucher, parts in left.items() for key, u in parts.items()
+		}
+		return [
+			(voucher, center, component, self.money(units))
+			for (center, component, voucher), units in self.loading_open.items()
+			if units
+		]
+
+	def match_unsaved(self, left, met, coins):
+		"""Take out of an entry's loading what a run of 0.7.0 met: it kept no reading of the whole entry, and may
+		have put a coin for each of its rows on another entry. False when the two cannot be the same loading."""
+		over = sum(max(0, units - left.get(key, 0)) for key, units in met.items())
+		if sum(met.values()) >= sum(left.values()):  # all of it, whatever its component is read as now
+			if sum(met.values()) > sum(left.values()) + coins:
+				return False
+			left.clear()
+		elif over > coins:
+			return False
+		for key in left:
+			left[key] = max(0, left[key] - met.get(key, 0))
+		return True
 
 	def inside(self, run):
 		return str(run.from_date) >= str(self.from_date) and str(run.to_date) <= str(self.to_date)
 
-	def met_by_voucher(self, loading_rows):
+	def met_by_voucher(self, rows):
 		"""[(stock entry, department, component or None, amount)] of the loading this calculation holds cost
 		for: the latest entries first, so what is left unmet stays with the period it comes from."""
 		dates = {line.voucher_no: str(line.posting_date) for line in self.data.lines}
-		open_units = defaultdict(int)
-		for voucher, center, component, amount in loading_rows(self.data.lines, self.cycle.company) or ():
-			if center:
-				open_units[center, component, voucher] += amount
-		open_units = {key: self.units(amount) for key, amount in open_units.items()}
-		for run in self.data.history.runs if self.data.history else ():
-			for voucher, center, component, amount in run.loading_met or ():
-				if (center, component, voucher) in open_units:
-					open_units[center, component, voucher] -= self.units(amount)
+		open_units = self.loading_open
+		if open_units is None:
+			open_units = defaultdict(int)
+			for voucher, center, component, amount in rows or ():
+				open_units[center, component, voucher] += self.units(amount)
 		out = []
 		for (center, component), units in sorted(self.met.items(), key=str):
 			mine = [key for key in open_units if key[:2] == (center, component) and open_units[key] > 0]
@@ -420,9 +472,12 @@ class Calculation:
 				if part:
 					out.append((key[2], center, component, self.money(part)))
 				units -= part
-			if units and out:  # coins lost in rounding each entry
-				voucher, _center, _component, amount = out[-1]
-				out[-1] = (voucher, center, component, self.money(self.units(amount) + units))
+			if units:  # never put on another entry, department or component
+				frappe.throw(
+					_("{0}, {1}: {2} held for operating cost no stock entry of the period loaded.").format(
+						center, _(component or "Unknown"), self.money(units)
+					)
+				)
 		return out
 
 	def rebuild_holds(self):
@@ -457,6 +512,46 @@ class Calculation:
 				found[line.cost_center] += held
 		return found, doubtful
 
+	def find_late_credits(self):
+		"""A credit on an account whose cost applied runs held, posted in their period and not decided by them,
+		lowers first what they allocated of the account; the rest lowers what they held, and waits with it. No
+		product got that cost, so none gets its credit."""
+		history = self.data.history
+		if not history:
+			return
+		held = defaultdict(int)  # by (department, account)
+		room = defaultdict(int)  # the same: what went beyond the holds
+		for origin, amount in (history.received or {}).items():
+			held[origin] += self.units(amount)
+			room[origin] -= self.units(amount)
+		received = {origin for origin, units in held.items() if units}
+		decided = {name for _step, name in self.prior}
+		late = []
+		for line in self.data.lines:
+			origin, before = (line.cost_center, line.account), self.held_before.get(line.name, 0)
+			held[origin] += before
+			if line.name in decided:
+				if line.runs:
+					moved = self.units(line.amount) - self.units(line.open)
+					room[origin] += moved if origin in received else self.units(line.amount) - before
+			elif self.units(line.open) < 0 and line.name not in self.credits:
+				late.append(line)
+		for line in sorted(late, key=lambda line: (str(line.posting_date), line.name)):
+			origin, date = (line.cost_center, line.account), getdate(line.posting_date)
+			if held[origin] > 0 and any(
+				getdate(run.from_date) <= date <= getdate(run.to_date) for run in history.runs
+			):
+				units = self.units(line.open)
+				free = min(-units, max(0, room[origin]))
+				room[origin] -= free
+				if units + free:
+					self.late_credits[line.name] = units + free
+					self.out.review.append(
+						_(
+							"{0}, {1}: the credit {2} of {3} is not in the record of the applied run that held this cost. It waits with the held cost and goes to no product; reverse the run and make it again to count it."
+						).format(*origin, self.money(units + free), line.voucher_no)
+					)
+
 	def plan_loading(self):
 		"""Decide once, before any step, what of each department's cost goods already carry.
 
@@ -477,6 +572,7 @@ class Calculation:
 		self.reservation = defaultdict(lambda: defaultdict(int))
 		self.reach = {}  # (step, account): whether it reaches products
 		rebuilt, doubtful = self.rebuild_holds()
+		self.find_late_credits()
 		lines = defaultdict(dict)  # (origin, account): {pool key: units}
 		late = defaultdict(dict)  # the same, of a month whose loading for the component an applied run met
 		cost = defaultdict(int)  # (origin, account): units a step may bring to a product
@@ -493,6 +589,7 @@ class Calculation:
 				continue
 			units = self.units(line.open) - self.reserved.get(line.name, 0)
 			units -= min(max(units, 0), self.held_before.get(line.name, 0))
+			units -= self.late_credits.get(line.name, 0)
 			cost[line.cost_center, line.account] += units
 			key = (line.name, line.account, line.cost_center, line.cost_center)
 			lines[line.cost_center, line.account][key] = units
@@ -846,6 +943,16 @@ class Calculation:
 				holder=target,
 			)
 			self.add_line(segment, line, units)
+		return moved
+
+	def record_unmoved(self, segment, pool, moved):
+		"""A line of no amount for each ledger line the step counted and nothing moved from: a credit that offset
+		what was left of a held line, say. The step decided about both; taken alone later, one of them would be
+		a new amount."""
+		told = {row.gl_entry for row in self.out.holds if row.sequence == segment.sequence}
+		for key in sorted(pool, key=str):
+			if key[0] and not moved.get(key) and key[0] not in told:
+				self.add_line(segment, self.minus_line(segment, key), 0, self.out.holds)
 
 	def minus_line(self, segment, key):
 		"""The source side of a pool key."""
