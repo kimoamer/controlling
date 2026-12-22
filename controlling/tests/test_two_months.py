@@ -1,7 +1,7 @@
 """Two consecutive months on a site, with real documents: work orders, job cards, manufacture entries, salary
 and rent entries, sales invoices, allocation runs approved, reversed and made again. Rolled back at the end.
 
-The figures are those of the 0.6.3 review: what December gives an item must not change because November, already
+The figures are those of the 0.6.3 and 0.7.0 reviews: what December gives an item must not change because November, already
 applied, is in the period; and an item's cost must not depend on which independent branch comes first."""
 
 import copy
@@ -42,13 +42,15 @@ class TestTwoMonths(FrappeTestCase):
 		frappe.db.savepoint("two_months")
 		self.addCleanup(frappe.db.rollback, save_point="two_months")
 
-	def produce(self, month, hours):
-		"""Ten made, sold in the month; the operation loads hours x 10 of labour."""
+	def produce(self, month, hours, rate=10, sold=True, day=2):
+		"""Ten made, sold in the month; the operation loads hours x rate."""
 		recipe = orders.bom(self.company, PRODUCT, [(RAW, 10)], [(WORK, hours)], quantity=10)
 		doc = orders.order(self.company, recipe, 10, f"2026-{month}-01")
-		orders.work(doc, WORK, hours, 10, f"2026-{month}-02 08:00:00")
+		orders.work(doc, WORK, hours, 10, f"2026-{month}-{day:02} 08:00:00")
 		entry = orders.produce(doc, 10, f"2026-{month}-15")
-		self.assertEqual(flt(entry.total_additional_costs), hours * 10)
+		self.assertEqual(flt(entry.total_additional_costs, 9), flt(hours * rate, 9))
+		if not sold:
+			return entry
 		sales.invoice(
 			self.company,
 			f"2026-{month}-20",
@@ -60,8 +62,8 @@ class TestTwoMonths(FrappeTestCase):
 		)
 		return entry
 
-	def cost(self, month, account="Salary", amount=1000):
-		return demo.journal(self.company, f"2026-{month}-10", account, {"Preparation": amount})
+	def cost(self, month, account="Salary", amount=1000, center="Preparation"):
+		return demo.journal(self.company, f"2026-{month}-10", account, {center: amount})
 
 	def cycle(self, title, percent=100):
 		return demo.cycle(
@@ -77,6 +79,25 @@ class TestTwoMonths(FrappeTestCase):
 			],
 			[(1, PRODUCT, {})],
 		)
+
+	def with_rent(self, title, percent=100):
+		"""Preparation to the product, then Packing, whose rent alone keeps November's run worth approving."""
+		self.cost("11", "Office Rent", 300, "Packing")
+		step = {"method": "Equal Parts", "target_type": "Item"}
+		return demo.cycle(
+			self.company,
+			title,
+			[{**step, "source": "Preparation", "source_percent": percent}, {**step, "source": "Packing"}],
+			[(1, PRODUCT, {}), (2, PRODUCT, {})],
+		)
+
+	def rates(self, **values):
+		doc = frappe.get_doc("Workstation", WORK)
+		doc.update({f"hour_rate_{name}": rate for name, rate in values.items()})
+		doc.save()
+
+	def wages_of(self, component="Labour"):
+		frappe.db.set_value("Account", "Salary - T2M", "controlling_loading_component", component)
 
 	def preview(self, cycle, period):
 		return frappe.get_doc(doctype="Allocation Run", cycle=cycle.name, **period).insert()
@@ -120,12 +141,19 @@ class TestTwoMonths(FrappeTestCase):
 			if isinstance(r, dict) and r.get("cost_center")
 		}
 
-	def through_the_months(self, cycle, november, december):
-		"""November approved, December alone, then both months over the applied November; reversed and again."""
+	def through_the_months(self, cycle, november, december, between=None):
+		"""November approved, December alone, then both months over the applied November; reversed and again.
+		between: what happens after November's approval."""
 		books = self.books()
 		nov = self.preview(cycle, NOV)
 		self.assertEqual(self.figures(nov), november)
+		self.assertEqual(self.overhead(NOV), 0)
 		nov.submit()
+		self.assertEqual(self.overhead(NOV), november[3])
+		self.assertEqual(self.books(), books)
+		if between:
+			between()
+			books = self.books()
 		alone = self.preview(cycle, DEC)
 		self.assertEqual(self.figures(alone), december)
 		alone.delete()
@@ -134,7 +162,8 @@ class TestTwoMonths(FrappeTestCase):
 		both.submit()
 		self.assertEqual(self.overhead(BOTH), november[3] + december[3])
 		report = self.after_allocation(BOTH, "Beneficiaries")
-		self.assertEqual(report["Preparation", PRODUCT][2], november[3] + december[3])
+		received = sum(row[2] for (_center, beneficiary), row in report.items() if beneficiary == PRODUCT)
+		self.assertEqual(received, november[3] + december[3])
 		# nothing is left, whatever the period
 		for period in (NOV, DEC, BOTH):
 			again = self.preview(cycle, period)
@@ -171,7 +200,7 @@ class TestTwoMonths(FrappeTestCase):
 			["account", "unclassified_held", "gl_entry"],
 		)
 		self.assertEqual([(r.account, r.unclassified_held) for r in rows], [("Salary - T2M", 900)])
-		met = [frappe.parse_json(run.reload().loading_met) for run in (nov, dec)]
+		met = [frappe.parse_json(run.reload().loading_met)["met"] for run in (nov, dec)]
 		self.assertEqual(
 			[[row[1:] for row in rows] for rows in met],
 			[[["Preparation - T2M", "Labour", 900]], [["Preparation - T2M", "Labour", 100]]],
@@ -270,3 +299,162 @@ class TestTwoMonths(FrappeTestCase):
 				for order in (("Processing", "Packing"), ("Packing", "Processing"))
 			},
 		)
+
+	def test_credit_against_held_wages(self):
+		"""1,000 of wages and a credit of 200, 400 loaded: the credit is decided with the wages, once."""
+		self.wages_of()
+		self.produce("11", 40)
+		self.cost("11")
+		self.cost("11", amount=-200)
+		self.cost("12", amount=700)
+		cycle = self.with_rent("_Test 2M net wages")
+		nov, _both = self.through_the_months(cycle, (400, 400, 0, 300), (0, 0, 0, 700))
+		# the record of the credit is of no amount, and in no report
+		rows = frappe.get_all(
+			management_lines.LINE,
+			{"allocation_run": nov.name, "account": "Salary - T2M"},
+			["source_amount", "amount", "pending_review", "loaded"],
+			order_by="source_amount",
+		)
+		self.assertEqual([tuple(r.values()) for r in rows], [(-200, 0, 0, 0), (1000, 0, 400, 400)])
+		report = self.after_allocation(NOV, "Cost Centers and Accounts")
+		self.assertEqual(report["Preparation", "Salary - T2M"], (800, 0, 0))
+		report = self.after_allocation(BOTH, "Cost Centers and Accounts")
+		self.assertEqual(
+			report["Preparation", "Salary - T2M"], (1500, 0, 0)
+		)  # detailed to an item, still its cost
+		report = self.after_allocation(BOTH, "Beneficiaries")
+		self.assertEqual((report["Preparation", PRODUCT][2], report["Packing", PRODUCT][2]), (700, 300))
+
+	def test_credit_against_held_wages_in_half(self):
+		self.wages_of()
+		self.produce("11", 40)
+		self.cost("11")
+		self.cost("11", amount=-200)
+		self.cost("12", amount=700)
+		cycle = self.with_rent("_Test 2M net half", 50)
+		nov = self.preview(cycle, NOV).submit()
+		self.assertEqual((nov.moved, self.overhead(NOV)), (300, 300))
+		both = self.preview(cycle, BOTH)
+		self.assertEqual((both.moved, both.problems or ""), (350, ""))
+
+	def test_credit_cancelled_or_posted_late(self):
+		"""Its cancellation asks for the run to be reversed; posted again after the approval it waits."""
+		self.wages_of()
+		self.produce("11", 40)
+		self.cost("11")
+		credit = self.cost("11", amount=-200)
+		cycle = self.with_rent("_Test 2M credit again")
+		nov = self.preview(cycle, NOV).submit()
+		credit.cancel()
+		again = self.preview(cycle, NOV)
+		self.assertIn(nov.name, again.problems)
+		self.assertRaises(frappe.ValidationError, again.submit)
+		nov.reload().cancel()
+		again.reload().save()
+		self.assertEqual((self.figures(again), again.problems or ""), ((400, 600, 0, 300), ""))
+		again.submit()
+		self.cost("11", amount=-200)
+		late = self.preview(cycle, NOV)
+		self.assertEqual((flt(late.moved), late.status), (0, "Blocked"))
+		self.assertIn("-200", late.review_notes)
+		self.assertEqual(self.overhead(NOV), 300)
+		again.reload().cancel()
+		late.reload().save()
+		self.assertEqual(self.figures(late), (400, 400, 0, 300))
+
+	def test_workstation_rate_changed(self):
+		"""November's 400 were read as labour when approved; the new rate is December's only."""
+		self.wages_of()
+		self.produce("11", 40)
+		self.cost("11")
+		self.cost("12")
+		self.cost("12", "Office Rent", 100, "Packing")
+		cycle = self.with_rent("_Test 2M new rate")
+
+		def raise_the_rate():
+			self.rates(labour=20)
+			self.produce("12", 20, rate=20)
+
+		self.through_the_months(cycle, (400, 600, 0, 300), (400, 600, 0, 100), raise_the_rate)
+
+	def test_workstation_parts_changed(self):
+		"""The same 10 an hour, now 4 of labour and 6 of electricity: 160 of December's 400 are labour."""
+		self.wages_of()
+		frappe.db.set_value("Account", "Office Rent - T2M", "controlling_loading_component", "Electricity")
+		self.produce("11", 40)
+		self.cost("11")
+		self.cost("12")
+		self.cost("12", "Office Rent", 500)
+		self.cost("12", "Office Rent", 100, "Packing")
+		cycle = self.with_rent("_Test 2M new parts")
+
+		def split_the_rate():
+			self.rates(labour=4, electricity=6)
+			self.produce("12", 40)
+
+		self.through_the_months(cycle, (400, 600, 0, 300), (400, 1100, 0, 100), split_the_rate)
+
+	def test_workstation_moved_to_another_center(self):
+		"""December's operations load Processing: its wages are not Preparation's."""
+		self.wages_of()
+		self.produce("11", 40)
+		self.cost("11")
+		self.cost("12")
+		cycle = self.with_rent("_Test 2M moved")
+
+		nov = self.preview(cycle, NOV).submit()
+		self.assertEqual(self.figures(nov), (400, 600, 0, 300))
+		center = frappe.db.get_value("Workstation", WORK, "controlling_cost_center")
+		frappe.db.set_value("Workstation", WORK, "controlling_cost_center", "Processing - T2M")
+		self.produce("12", 40)
+		for period in (DEC, BOTH):
+			run = self.preview(cycle, period)
+			self.assertEqual((self.figures(run), run.problems or ""), ((0, 0, 0, 1000), ""))
+		run.submit()
+		self.assertEqual(self.overhead(BOTH), 1300)
+		# reversed: made again it reads the center of the day, which is November's once it is put back
+		run.reload().cancel()
+		nov.reload().cancel()
+		frappe.db.set_value("Workstation", WORK, "controlling_cost_center", center)
+		again = self.preview(cycle, NOV)
+		self.assertEqual((self.figures(again), again.fingerprint), ((400, 600, 0, 300), nov.fingerprint))
+
+	def test_manufacture_entry_cancelled_after_approval(self):
+		self.wages_of()
+		entry = self.produce("11", 40, sold=False)
+		self.cost("11")
+		cycle = self.with_rent("_Test 2M entry cancelled")
+		nov = self.preview(cycle, NOV).submit()
+		entry.reload().cancel()
+		again = self.preview(cycle, BOTH)
+		self.assertIn(entry.name, again.problems)
+		self.assertIn(nov.name, again.problems)
+		self.assertRaises(frappe.ValidationError, again.submit)
+		nov.reload().cancel()
+		again.reload().save()
+		self.assertEqual((self.figures(again), again.problems or ""), ((0, 0, 0, 1300), ""))
+		again.submit()
+
+	def test_three_entries_of_one_coin(self):
+		"""4 of labour and 6 of electricity an hour: one coin of labour, two of electricity, and nothing of them
+		left for a late cost."""
+		self.rates(labour=4, electricity=6)
+		self.wages_of()
+		frappe.db.set_value("Account", "Office Rent - T2M", "controlling_loading_component", "Electricity")
+		entries = [self.produce("11", 0.001, sold=False, day=day) for day in (2, 3, 4)]
+		self.cost("11")
+		self.cost("11", "Office Rent")
+		cycle = self.with_rent("_Test 2M coins")
+		nov = self.preview(cycle, NOV).submit()
+		record = frappe.parse_json(nov.reload().loading_met)
+		self.assertEqual(sorted(record["met"]), sorted(record["loading"]))
+		self.assertEqual({row[0] for row in record["met"]}, {entry.name for entry in entries})
+		self.assertEqual(
+			sorted(row[2:] for row in record["met"]), [["Electricity", 0.01]] * 2 + [["Labour", 0.01]]
+		)
+		self.cost("11", "Telephone Expenses", 1)
+		late = self.preview(cycle, NOV)
+		self.assertEqual(self.figures(late), (0, 0, 0, 1))
+		late.submit()
+		self.assertEqual(self.overhead(NOV), 301)

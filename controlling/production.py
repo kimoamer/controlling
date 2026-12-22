@@ -12,6 +12,9 @@ Departments are compared by capacity: the approved hourly price against the ledg
 """
 
 from collections import defaultdict
+from fractions import Fraction
+from heapq import heappop, heappush
+from math import floor
 
 import frappe
 from frappe import _
@@ -537,8 +540,11 @@ def loading_by_component(lines, company):
 	is the sum of its workstation's rates for labour, electricity, consumables and rent, so the amount is split
 	in their proportion. ERPNext keeps no history of those rates: when the order's rate no longer equals the
 	workstation's, or the workstation has no split, the component is unknown."""
+	return by_component(loading_rows(lines, company))
+
+
+def by_component(rows):
 	known, unknown, nowhere = defaultdict(float), defaultdict(float), 0.0
-	rows = loading_rows(lines, company)
 	if rows is None:
 		return known, unknown, None
 	for _voucher, center, component, amount in rows:
@@ -551,17 +557,21 @@ def loading_by_component(lines, company):
 	return known, unknown, nowhere
 
 
-def loading_rows(lines, company):
+def loading_rows(lines, company, saved=None):
 	"""[(stock entry, department or None, component or None, amount)] behind loading_by_component, or None when
-	this ERPNext does not mark operating cost."""
+	this ERPNext does not mark operating cost. Amounts are whole coins, see whole_coins.
+
+	saved: {stock entry: its rows as an applied run read them}. They stand while the entry's amount is the same,
+	since the workstation they were read from may have another rate or department by now."""
 	vouchers = {line.voucher_no for line in lines if line.voucher_type == "Stock Entry"}
 	if not vouchers:
 		return []
 	meta = frappe.get_meta("Landed Cost Taxes and Charges")
 	if not all(meta.has_field(f) for f in ("operation_id", "has_operating_cost", "has_corrective_cost")):
 		return None
-	out = []
+	cells = defaultdict(lambda: defaultdict(Fraction))
 	centers = set(workstation_centers(company).values())
+	unit = 10 ** coverage.currency_precision(frappe.get_cached_value("Company", company, "default_currency"))
 	rates = ", ".join(f"w.{field}" for field in COMPONENTS.values())
 	for row in in_batches(
 		f"""select c.parent voucher, c.base_amount amount, w.controlling_cost_center center, o.hour_rate, {rates}
@@ -573,18 +583,105 @@ def loading_rows(lines, company):
 		vouchers,
 		company=company,
 	):
-		amount = flt(row.amount)
+		amount = Fraction(str(flt(row.amount))) * unit
 		if row.center not in centers:
-			out.append((row.voucher, None, None, amount))
+			cells[row.voucher][None, None] += amount
 			continue
-		parts = {name: flt(row[field]) for name, field in COMPONENTS.items()}
+		parts = {name: Fraction(str(flt(row[field]))) for name, field in COMPONENTS.items()}
 		total = sum(parts.values())
-		if total <= 0 or abs(total - flt(row.hour_rate)) > 0.005:
-			out.append((row.voucher, row.center, None, amount))
+		if total <= 0 or abs(total - Fraction(str(flt(row.hour_rate)))) > Fraction("0.005"):
+			cells[row.voucher][row.center, None] += amount
 			continue
-		out.extend(
-			(row.voucher, row.center, name, amount * rate / total) for name, rate in parts.items() if rate
-		)
+		for name, rate in parts.items():
+			if rate:
+				cells[row.voucher][row.center, name] += amount * rate / total
+	kept = {}
+	for voucher, rows in (saved or {}).items():
+		units = {(center, component): round(flt(amount) * unit) for _v, center, component, amount in rows}
+		if voucher in cells and sum(units.values()) == round(sum(cells[voucher].values())):
+			kept[voucher] = units
+			del cells[voucher]  # its coins are settled: the other entries are rounded among themselves
+	return [
+		(voucher, center, component, units / unit)
+		for voucher, parts in sorted({**whole_coins(cells), **kept}.items())
+		for (center, component), units in sorted(parts.items(), key=str)
+		if units
+	]
+
+
+def whole_coins(cells):
+	"""{voucher: {key: units}} of {voucher: {key: exact units}}: each voucher adds up to its own amount, each key
+	to its exact total rounded down or up, the largest remainders up first, and only a part with a fraction is
+	rounded up. The order the vouchers come in changes nothing."""
+	out, short = {}, {}  # short: coins of the voucher not given to a key yet
+	exact, ready = defaultdict(Fraction), defaultdict(int)
+	fractions = {}  # voucher: {key: minus its fraction}
+	up = defaultdict(set)  # voucher: the keys rounded up
+	free = defaultdict(list)  # key: heap of the vouchers that may give it a coin of their own
+	swap = defaultdict(list)  # (key, other key): heap of those that may move the other key's coin to it
+	for voucher, parts in cells.items():
+		total = sum(parts.values())
+		if total:  # an amount with more decimals than the currency
+			parts = {key: part * round(total) / total for key, part in parts.items()}
+		out[voucher] = {key: floor(part) for key, part in parts.items()}
+		short[voucher] = round(total) - sum(out[voucher].values())
+		fractions[voucher] = {k: floor(part) - part for k, part in parts.items() if part != floor(part)}
+		for key, part in parts.items():
+			exact[key] += part
+			ready[key] += floor(part)
+		for key, fraction in fractions[voucher].items():
+			heappush(free[key], (fraction, voucher))
+	keys = sorted(exact, key=str)
+
+	def first(heap, usable):
+		"""The heap keeps vouchers that stopped being usable until they come first."""
+		while heap and not usable(heap[0][1]):
+			heappop(heap)
+		return heap[0][1] if heap else None
+
+	def give(voucher, key, instead=None):
+		"""Round the voucher's part of the key up, in place of another key or with a coin of its own."""
+		mine = fractions[voucher]
+		if instead is None:
+			short[voucher] -= 1
+		else:
+			up[voucher].remove(instead)
+			heappush(free[instead], (mine[instead], voucher))
+			for other in up[voucher]:
+				heappush(swap[instead, other], (mine[instead], voucher))
+		up[voucher].add(key)
+		for other in mine.keys() - up[voucher]:
+			heappush(swap[other, key], (mine[other], voucher))
+
+	def round_up(key):
+		"""One more coin for the key: a voucher's own, or by the shortest chain of keys that hand theirs over."""
+		came = {key: None}
+		queue = [key]
+		for here in queue:
+			voucher = first(free[here], lambda v: short[v] and here not in up[v])
+			if voucher is not None:
+				give(voucher, here)
+				while came[here]:
+					before, voucher = came[here]
+					give(voucher, before, instead=here)
+					here = before
+				return
+			for other in keys:
+				if other not in came:
+					voucher = first(swap[here, other], lambda v: here not in up[v] and other in up[v])
+					if voucher is not None:
+						came[other] = here, voucher
+						queue.append(other)
+
+	for key in keys:
+		for _coin in range(floor(exact[key]) - ready[key]):
+			round_up(key)
+	for key in sorted(keys, key=lambda k: floor(exact[k]) - exact[k]):
+		if exact[key] != floor(exact[key]):
+			round_up(key)
+	for voucher, rounded in up.items():
+		for key in rounded:
+			out[voucher][key] += 1
 	return out
 
 

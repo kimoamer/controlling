@@ -119,6 +119,12 @@ def read(filters):
 	)
 
 
+def currency_precision(currency):
+	"""Decimals of the ledger's amounts in the currency, zero included."""
+	precision = frappe.get_precision("GL Entry", "debit", currency=currency)
+	return 2 if precision is None else precision
+
+
 def check_filters(filters):
 	for field in ("company", "from_date", "to_date"):
 		if not filters.get(field):

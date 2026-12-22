@@ -92,10 +92,21 @@ what is available.
     loading to it. What a percentage left in a line is not a hold, and takes none of the new loading. Loading
     that met no cost stays open, and a late cost of a component in a month already applied waits for review.
     Reversing a run takes its record out of the count. To decide a held line again, reverse the run.
+    Lines a step counted and moved nothing from, a credit that offset held cost for one, are recorded too (0.7.1),
+    with no hold. No report counts lines of no amount.
 15. Runs approved before 0.7.0 have no such record and are never rewritten. For a line one run and one step
     took from, the hold is rebuilt as amount - moved / percentage, when the run is inside the period and the
     loading can explain it; the review notes say so. Otherwise they say it cannot be proven, and the new cost is
     held for all of the loading of the period: more than needed perhaps, never less.
+16. Loading is matched by stock entry (0.7.1). The run keeps how it read the entries of its period, in whole coins
+    of the currency; a later run reads them the same way, whatever the workstation's rate, split or center is by
+    then. An entry with another amount, or cancelled, cannot be matched: the approval stops until the run is
+    reversed. A run of 0.7.0 kept only what it met: an entry it met whole is matched whatever its component is
+    read as now; one met in part, and read otherwise now, stops the approval. Once no applied run has read an
+    entry, it is read from the workstation as it is that day.
+17. A credit on an account whose cost a run held, dated in the run's period and not recorded by it, lowers what
+    the run allocated of that account; the rest waits as a negative pending review. Credits of other accounts are
+    allocated as they are.
 
 A user who cannot read the whole ledger of the company cannot run an allocation.
 
