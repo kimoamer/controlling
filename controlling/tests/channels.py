@@ -55,13 +55,12 @@ def build(title, abbr, shared=False):
 			for center, percent in ((LOCAL, 60), (EXPORT, 40))
 		],
 	).insert().submit()
-	for code, quantity, rate in STOCK:
+	# all received before any sale: goods received later with an earlier date leave the sales already made without a
+	# cost until ERPNext's Repost Item Valuation runs, and a test site may have no scheduler
+	for code, quantity, rate in (*STOCK, *([(A, 100, 600)] if shared else [])):
 		sales.receive(company, "2027-01-02", sales.item(code), quantity, rate)
-	for buyer, code, quantity, center in SALES:
+	for buyer, code, quantity, center in (*SALES, *([(WAHA, A, 100, EXPORT)] if shared else [])):
 		sell(company, buyer, code, quantity, center)
-	if shared:
-		sales.receive(company, "2027-01-02", A, 100, 600)
-		sell(company, WAHA, A, 100, EXPORT)
 	sales.bill(company, "2027-01-28", "Channel Carrier", "Channel Transport", 100000, FREIGHT, SHIPPING)
 	return company
 

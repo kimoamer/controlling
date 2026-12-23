@@ -26,6 +26,8 @@ changes for a user without such a limit. No new fields; `bench migrate` is not n
 - One item in both channels is followed through approval and reversal, not the preview only, in both orders of its
   steps; so is a cost on a center that sells nothing. The preview's shares, the line items, the reports and the files
   agree.
+- The example of one item in two channels is built with all its goods received first. Built by hand on a site without a
+  scheduler, its export sale had no cost: ERPNext had put the revaluation in a queue. The tests never saw it.
 - "The books did not change" compares every column of every row of both ledgers. It compared counts and sums.
 
 ## 0.10.0 - 2026-12-23
