@@ -39,6 +39,7 @@ class AllocationRun(Document):
 			return
 		self.set("segments", result.segments)
 		self.set("shares", result.shares)
+		self.set("customer_shares", result.customer_shares)
 		self.moved = result.moved
 		self.loading_met = None
 		self.review_notes = "\n".join(result.review)

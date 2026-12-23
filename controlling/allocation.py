@@ -273,7 +273,10 @@ class Calculation:
 		# holder: {(account, center, origin, month of the ledger line): units}
 		self.received = defaultdict(lambda: defaultdict(int))
 		self.temporary = capabilities.temporary_allocation(cycle.company, from_date, to_date)
-		self.out = frappe._dict(segments=[], shares=[], lines=[], problems=[], review=[], holds=[])
+		self.sales = None  # sales invoice rows of the period, read when a step divides items among customers
+		self.out = frappe._dict(
+			segments=[], shares=[], customer_shares=[], lines=[], problems=[], review=[], holds=[]
+		)
 
 	def units(self, amount):
 		return round(flt(amount, self.precision) * self.unit)
@@ -349,6 +352,8 @@ class Calculation:
 					out.lines + out.holds,
 					out.review,
 					out.temporary_allocation,
+					# only when there are any: a preview made before they existed keeps its fingerprint
+					*([out.customer_shares] if out.customer_shares else []),
 				],
 				sort_keys=True,
 				default=str,
@@ -1314,22 +1319,108 @@ class Calculation:
 		cells = spread(groups, shares)
 		if segment.target_type == COST_CENTER and self.tags:
 			self.carry_holds(segment, pool, moved, shares, cells)
-		for ((account, center, origin, month), target), units in cells.items():
+		customers = self.divide_items(segment, shares, cells) if segment.get("customer_basis") else {}
+		for (group, target), units in cells.items():
 			if not units:
 				continue
+			account, center, origin, month = group
 			# a target that is not a cost center is a detail: the responsible center stays the source's
 			if segment.target_type == COST_CENTER:
 				center = target
 			self.received[segment.target_type, target][account, center, origin, month] += units
-			line = frappe._dict(
-				account=account,
-				cost_center=center,
-				origin_cost_center=origin,
-				holder_type=segment.target_type,
-				holder=target,
-			)
-			self.add_line(segment, line, units)
+			for customer, part in customers.get((group, target), {None: units}).items():
+				if not part:
+					continue
+				line = frappe._dict(
+					account=account,
+					cost_center=center,
+					origin_cost_center=origin,
+					holder_type=segment.target_type,
+					holder=target,
+				)
+				if customer:
+					line.customer = customer
+				self.add_line(segment, line, part)
 		return moved
+
+	def divide_items(self, segment, shares, cells):
+		"""{(group, item): {customer: units}}: each item's share over the customers who bought it. The item keeps
+		its share: this only says which part of it is whose. An item nobody bought is left as it is."""
+		weights = self.customers_of(segment, {item for item, units in shares.items() if units})
+		out, unsold, groups = {}, [], defaultdict(dict)
+		for (group, item), units in cells.items():
+			if units:
+				groups[item][group] = units
+		# shortcut: a row for each item and customer on the run; keep only the lines if a run has many thousands
+		for item, units in sorted(shares.items()):
+			if not units:
+				continue
+			bought = weights.get(item)
+			if bought:
+				parts = apportion(units, bought)
+				for (group, customer), part in spread(groups[item], parts).items():
+					out.setdefault((group, item), {})[customer] = part
+			else:
+				parts, bought = {None: units}, {}
+				unsold.append(item)
+			for customer, part in sorted(parts.items(), key=lambda p: str(p[0])):
+				self.out.customer_shares.append(
+					frappe._dict(
+						sequence=segment.sequence,
+						item=item,
+						customer=customer,
+						basis=float(bought.get(customer, 0)),
+						percent=part / units * 100,
+						amount=self.money(part),
+					)
+				)
+		if unsold:
+			self.review_some(
+				_(
+					"Segment {0}: no customer bought these items in the period, less what came back. Their share stays without a customer: {1}."
+				),
+				segment,
+				unsold,
+			)
+		return out
+
+	def customers_of(self, segment, items):
+		"""{item: {customer: weight}} of the submitted sales invoices of the period, less what came back."""
+		from controlling.profitability import INVOICE, sales_rows
+
+		if self.sales is None:
+			names = drivers.every_document(
+				INVOICE,
+				[
+					["docstatus", "=", 1],
+					["company", "=", self.cycle.company],
+					["is_opening", "!=", "Yes"],
+					["posting_date", ">=", self.from_date],
+					["posting_date", "<=", self.to_date],
+				],
+				_("the share of each customer"),
+			)
+			self.sales = sales_rows(INVOICE, "p.name", names)
+		field = "stock_qty" if segment.customer_basis == "Quantity" else "base_net_amount"
+		found = defaultdict(lambda: defaultdict(Fraction))
+		for row in self.sales:
+			if row.item_code in items:
+				found[row.item_code][row.customer] += drivers.exact(row[field])
+		returned = sorted(f"{i} / {c}" for i, bought in found.items() for c, net in bought.items() if net < 0)
+		if returned:
+			self.review_some(
+				_(
+					"Segment {0}: more came back than was sold in the period, so these customers take none of the item: {1}."
+				),
+				segment,
+				returned,
+			)
+		found = {i: {c: max(net, Fraction(0)) for c, net in bought.items()} for i, bought in found.items()}
+		return {item: bought for item, bought in found.items() if sum(bought.values())}
+
+	def review_some(self, note, segment, names):
+		more = [_("{0} more").format(len(names) - SHOWN)] if len(names) > SHOWN else []
+		self.out.review.append(note.format(segment.sequence, ", ".join([*names[:SHOWN], *more])))
 
 	def record_unmoved(self, segment, pool, moved):
 		"""A line of no amount for each ledger line the step counted and nothing moved from: a credit that offset

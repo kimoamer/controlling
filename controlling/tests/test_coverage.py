@@ -171,7 +171,8 @@ class TestCoverage(FrappeTestCase):
 		filters = {"company": self.service, "from_date": "2026-03-01", "to_date": "2026-03-31"}
 		for role in ("Accounts User", "Accounts Manager", "Auditor"):
 			email = self.reader(role)
-			for view, rows in (("Summary", 5), ("Accounts", 6), ("Lines", 9)):
+			# since 0.9.0 the summary also has the three measures of beneficiaries
+			for view, rows in (("Summary", 8), ("Accounts", 6), ("Lines", 9)):
 				frappe.set_user(email)
 				result = run(REPORT, filters={**filters, "view": view}, ignore_prepared_report=True)
 				self.assertEqual(len(result["result"]), rows, (role, view))

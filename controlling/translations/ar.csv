@@ -480,3 +480,27 @@ Approved before 0.7.0: it kept no record of the loading it held cost for.,اعت
 "{0} no longer exists, so the month of its loading cannot be said.",{0} لم يعد موجودًا، فلا يمكن تحديد شهر تحميله.
 "It held cost after moving it to another center, and did not record of which month.",احتجز تكلفة بعد نقلها إلى مركز آخر ولم يسجل شهرها.
 Cost of {0} was held for loading of another month.,احتُجزت تكلفة {0} مقابل تحميل شهر آخر.
+Divide Each Item Among Customers By,تقسيم نصيب كل صنف على العملاء حسب
+"What each customer bought of the item in the period of the run, less what came back. Blank: the customer stays Not Attributed.",ما اشتراه كل عميل من الصنف في فترة التشغيل بعد خصم المرتجع. إذا تُرك فارغًا يبقى العميل غير منسوب.
+Customer of the Item,عميل الصنف
+Customers of the Items,عملاء الأصناف
+"The same amounts as the shares of the items above, divided further. Do not add the two.",هي نفس مبالغ أنصبة الأصناف أعلاه بتفصيل أكبر. لا تجمع الجدولين.
+Allocation Run Customer Share,نصيب عميل في تشغيل التوزيع
+Quantity,الكمية
+Net Amount,صافي المبلغ
+the share of each customer,نصيب كل عميل
+"Segment {0}: no customer bought these items in the period, less what came back. Their share stays without a customer: {1}.",المرحلة {0}: لم يشترِ أي عميل هذه الأصناف في الفترة بعد خصم المرتجع. يبقى نصيبها بلا عميل: {1}.
+"Segment {0}: more came back than was sold in the period, so these customers take none of the item: {1}.",المرحلة {0}: المرتجع أكبر من المبيع في الفترة، فلا يأخذ هؤلاء العملاء شيئًا من نصيب الصنف: {1}.
+"{0}: segment {1} divides the cost of {2} among customers, so it cannot be taken on from the item",{0}: المرحلة {1} تقسم تكلفة {2} على العملاء، فلا يمكن نقلها بعد ذلك من الصنف
+Attributed to an item,منسوب إلى صنف
+Attributed to a customer,منسوب إلى عميل
+Attributed to an item and its customer,منسوب إلى صنف وعميله
+Covered Amount,المبلغ المغطى
+Cost center is disabled today; the date is not kept,مركز التكلفة معطل اليوم، وتاريخ التعطيل غير محفوظ
+"Split by Cost Center Allocation, proven",موزع بواسطة Cost Center Allocation ومثبت
+Left to the Temporary Allocation,متروك للتوزيع المؤقت
+Mapping Rule,قاعدة الربط
+Exchange Rate,سعر الصرف
+Account Currency Amount,المبلغ بعملة الحساب
+Account Currency,عملة الحساب
+Statement mapping version: {0}.,إصدار ربط القوائم: {0}.

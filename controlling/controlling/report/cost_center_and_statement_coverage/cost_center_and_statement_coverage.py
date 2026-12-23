@@ -7,7 +7,7 @@ import frappe
 from frappe import _
 from frappe.utils import fmt_money, now_datetime
 
-from controlling import capabilities, coverage
+from controlling import capabilities, coverage, profitability
 
 ROW_LIMIT = 5000  # shown rows; the measures always use every line
 
@@ -33,6 +33,8 @@ def reason_label(code):
 		"REF_AMOUNT": _("Document rows found, amounts differ"),
 		"SPLIT_UNCERTAIN": _("Cost center allocation could not be proven"),
 		"FX_MISMATCH": _("Document currency amount does not match"),
+		"CC_DISABLED": _("Cost center is disabled today; the date is not kept"),
+		"GL_SPLIT_CONFIRMED": _("Split by Cost Center Allocation, proven"),
 		"RUN_CONSUMED": _("Moved by an applied allocation run"),
 	}[code]
 
@@ -55,26 +57,27 @@ def money(fieldname, label):
 
 def summary_view(data, measures, filters):
 	columns = [
-		column("label", _("Test or Reason"), width=330),
+		column("label", _("Test or Reason"), width=290),
 		column("code", _("Code"), width=150),
 		column("lines", _("Ledger Lines"), "Int", 110),
 		column("vouchers", _("Vouchers"), "Int", 100),
 		money("value", _("Absolute Amount")),
-		money("main_value", _("Amount by Main Reason")),
+		money("covered_value", _("Covered Amount")),
 		column("value_percent", _("Covered % by Amount"), "Percent", 150),
 		column("line_percent", _("Covered % by Lines"), "Percent", 150),
+		money("main_value", _("Amount by Main Reason")),
 		column("currency", _("Currency"), width=90),
 	]
 	rows = [
 		# None keeps a cell blank; a missing key would show as zero
-		{**m, "code": "", "vouchers": None, "main_value": None, "currency": data.currency, "bold": 1}
-		for m in measures
+		{**m, "code": "", "main_value": None, "currency": data.currency, "bold": 1}
+		for m in [*measures, *profitability.beneficiary_measures(filters, data)]
 	]
 	for code in coverage.REASONS:
 		found = [line for line in data.lines if code in line.reasons]
 		if not found or filters.reason not in (None, "", code):
 			continue
-		moved = code in coverage.INFORMATION
+		moved = code == "RUN_CONSUMED"
 		rows.append(
 			{
 				"label": reason_label(code),
@@ -82,8 +85,9 @@ def summary_view(data, measures, filters):
 				"lines": len(found),
 				"vouchers": len({(line.voucher_type, line.voucher_no) for line in found}),
 				"value": sum(abs(line.consumed if moved else line.amount) for line in found),
+				"covered_value": None,
 				"main_value": None
-				if moved
+				if code in coverage.INFORMATION
 				else sum(abs(line.amount) for line in found if line.reasons[0] == code),
 				"value_percent": None,
 				"line_percent": None,
@@ -97,7 +101,10 @@ def shown(data, filters):
 	for line in data.lines:
 		if filters.reason and filters.reason not in line.reasons:
 			continue
-		if filters.only_exceptions and not set(line.reasons) - coverage.INFORMATION:
+		if filters.proof and filters.proof != line.proof:
+			continue
+		# a chosen reason is shown whether or not it is something to correct
+		if filters.only_exceptions and not filters.reason and not set(line.reasons) - coverage.INFORMATION:
 			continue
 		yield line
 
@@ -139,6 +146,8 @@ def accounts_view(data, measures, filters):
 
 
 def lines_view(data, measures, filters):
+	temporary = capabilities.temporary_allocation(filters.company, filters.from_date, filters.to_date)
+	data.temporary_problem = temporary.problem
 	columns = [
 		column("posting_date", _("Posting Date"), "Date", 110),
 		column("account", _("Account"), "Link", 230, "Account"),
@@ -149,9 +158,11 @@ def lines_view(data, measures, filters):
 		money("credit", _("Credit")),
 		money("consumed", _("Moved by Allocation Runs")),
 		money("open", _("Unconsumed Before Eligibility Checks")),
+		money("temporary", _("Left to the Temporary Allocation")),
 		column("runs", _("Allocation Runs"), width=150),
 		column("reasons", _("Reasons"), width=240),
 		column("statement_line", _("Statement Line"), width=130),
+		column("mapping_rule", _("Mapping Rule"), width=120),
 		column("proof", _("Proof"), width=150),
 		column("source_rows", _("Document Rows"), "Int", 120),
 		column("source_row", _("Document Row ID"), width=130),
@@ -160,6 +171,9 @@ def lines_view(data, measures, filters):
 		column("allocated_from", _("Allocated From"), width=180),
 		column("transaction_amount", _("Document Currency Amount"), "Currency", 150, "transaction_currency"),
 		column("transaction_currency", _("Document Currency"), width=110),
+		column("transaction_exchange_rate", _("Exchange Rate"), "Float", 110),
+		column("account_amount", _("Account Currency Amount"), "Currency", 150, "account_currency"),
+		column("account_currency", _("Account Currency"), width=110),
 		column("name", _("GL Entry"), "Link", 150, "GL Entry"),
 		column("currency", _("Currency"), width=90),
 	]
@@ -168,6 +182,7 @@ def lines_view(data, measures, filters):
 			**line,
 			"reasons": ", ".join(line.reasons),
 			"proof": _(line.proof) if line.proof else None,
+			"temporary": line.open if temporary.covers(line) else None,
 			"currency": data.currency,
 		}
 		for line in shown(data, filters)
@@ -210,6 +225,18 @@ def message(data, total):
 		notes.append(
 			_("Statement lines were not tested: {0}.").format(frappe.utils.escape_html(data.mapping_note))
 		)
+	if data.mapping_version:
+		notes.append(_("Statement mapping version: {0}.").format(data.mapping_version))
+	if data.temporary_problem:
+		notes.append(frappe.utils.escape_html(data.temporary_problem))
+	if data.cut_runs:
+		notes.append(
+			_("Not included, their period is only partly inside this one: {0}.").format(
+				", ".join(data.cut_runs)
+			)
+		)
+	if data.conflicts:
+		notes.append(profitability.conflict_note(data.conflicts))
 	if data.changed_runs:
 		notes.append(
 			_(

@@ -60,21 +60,13 @@ def read_readings(figure, company, from_date, to_date):
 
 def read_documents(figure, company, from_date, to_date):
 	doctype = figure.document_type
-	frappe.has_permission(doctype, "read", throw=True)
 	meta = frappe.get_meta(doctype)
 	filters = [[figure.date_field, ">=", from_date], [figure.date_field, "<", add_days(to_date, 1)]]
 	if meta.is_submittable:
 		filters.append(["docstatus", "=", 1])
 	if meta.has_field("company"):
 		filters.append(["company", "=", company])
-	names = frappe.get_all(doctype, filters=filters, pluck="name")
-	if len(names) != len(frappe.get_list(doctype, filters=filters, pluck="name", limit_page_length=0)):
-		frappe.throw(
-			_("Your permissions do not cover every {0} of the period, so {1} cannot be measured.").format(
-				_(doctype), figure.name
-			),
-			frappe.PermissionError,
-		)
+	names = every_document(doctype, filters, figure.name)
 	table = doctype if not figure.table_field else meta.get_field(figure.table_field).options
 	found = defaultdict(Fraction)
 	for start in range(0, len(names), 1000):
@@ -91,6 +83,20 @@ def read_documents(figure, company, from_date, to_date):
 				found[r.target] += 1 if figure.aggregation == COUNT else exact(r.quantity)
 	factor = exact(figure.factor or 1)
 	return {target: quantity * factor for target, quantity in found.items()}, None
+
+
+def every_document(doctype, filters, measured):
+	"""Their names, if the user may read them all: weights of part of them would be wrong, not just partial."""
+	frappe.has_permission(doctype, "read", throw=True)
+	names = frappe.get_all(doctype, filters=filters, pluck="name")
+	if len(names) != len(frappe.get_list(doctype, filters=filters, pluck="name", limit_page_length=0)):
+		frappe.throw(
+			_("Your permissions do not cover every {0} of the period, so {1} cannot be measured.").format(
+				_(doctype), measured
+			),
+			frappe.PermissionError,
+		)
+	return names
 
 
 def exact(number):
