@@ -150,7 +150,9 @@ def applied(company, from_date, to_date, by_entry=False):
 		fields=["name", "from_date", "to_date"],
 	)
 	inside = [r.name for r in runs if str(r.from_date) >= str(from_date) and str(r.to_date) <= str(to_date)]
-	group = "allocation_run, account, cost_center, origin_cost_center, holder_type, holder, sequence"
+	group = (
+		"allocation_run, account, cost_center, origin_cost_center, holder_type, holder, customer, sequence"
+	)
 	lines = frappe.get_list(
 		LINE,
 		filters={"allocation_run": ("in", inside or [""]), "amount": ("!=", 0)},
@@ -161,6 +163,7 @@ def applied(company, from_date, to_date, by_entry=False):
 			"origin_cost_center",
 			"holder_type",
 			"holder",
+			"customer",
 			"sequence",
 			"sum(amount) as amount",
 			*(["gl_entry", "max(posting_date) as posting_date"] if by_entry else []),
@@ -169,6 +172,16 @@ def applied(company, from_date, to_date, by_entry=False):
 		limit_page_length=0,
 	)
 	return lines, sorted({r.name for r in runs} - set(inside))
+
+
+def hides_customers(company, from_date, to_date):
+	"""Whether the user is limited to some customers and runs of the period gave cost to others. What applied()
+	gives such a user does not add up."""
+	filters = {"company": company, "posting_date": ("between", [from_date, to_date])}
+	if not frappe.permissions.get_user_permissions(frappe.session.user).get("Customer"):
+		return False
+	seen = frappe.get_list(LINE, filters=filters, pluck="name", limit_page_length=0)
+	return len(seen) != frappe.db.count(LINE, filters)
 
 
 def insert(run, lines):
@@ -187,6 +200,7 @@ def insert(run, lines):
 		"origin_cost_center",
 		"holder_type",
 		"holder",
+		"customer",
 		"amount",
 		"gl_entry",
 		"source_amount",
@@ -215,6 +229,7 @@ def insert(run, lines):
 						"origin_cost_center",
 						"holder_type",
 						"holder",
+						"customer",
 						"amount",
 						"gl_entry",
 					)

@@ -2,6 +2,37 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.9.0 - 2026-12-23
+
+The part of plan v3 that belongs to this app: its January example and the cases V3-C01 to V3-C06 with real documents,
+the item and customer of one amount, and what the coverage report lacked. New fields: run `bench migrate`. A cycle
+that does not use the new setting gives the figures and the fingerprint it gave in 0.8.1.
+
+### Added
+- *Divide Each Item Among Customers By* on a step to items: Quantity or Net Amount, from the sales invoices of the
+  run's period less what came back. The run shows the division under *Customers of the Items*, and each line item has
+  its item and its customer. Before, a cost given to an item had no customer in *Sales Profitability*, and one given
+  to a customer had no item.
+- *Cost Center and Statement Coverage*: how much of Profit and Loss has a known item, customer, or both; vouchers of
+  each measure and its covered amount; the reasons `CC_DISABLED` and `GL_SPLIT_CONFIRMED`; filters by project,
+  document currency and proof; and on the lines the mapping rule, the exchange rate, the amount in the account's
+  currency and what is left to the Temporary Allocation. The version of the statement mapping is in the message.
+
+### Changed
+- In that report a chosen reason is shown whether or not *Only Exceptions* is ticked. `RUN_CONSUMED` with the tick,
+  which is there by default, gave an empty list.
+- A user limited to some customers does not read the lines of the others. *Cost After Allocation* and the capacity view
+  then say that the result is not the whole company.
+
+### Tests
+- `test_epm_january`: work orders, job cards, manufacture entries, invoices, freight links and runs of the example,
+  rolled back. Operating profit is 7,000 by center, item and customer, and no run adds a ledger or stock entry.
+- `test_coverage.test_every_role_opens_every_view`: the summary has eight rows instead of five, with the three new
+  measures. No other expectation changed.
+
+### Not in 0.9.0
+- Reading the detailed plan beside the actual: it needs the contract of Financial Budget and Revenue Budget.
+
 ## 0.8.1 - 2026-12-22
 
 From trying the new field and report of 0.8.0 on screen. No figure of an allocation changed.

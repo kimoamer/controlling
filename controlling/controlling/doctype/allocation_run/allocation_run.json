@@ -24,6 +24,8 @@
   "segments",
   "sb2",
   "shares",
+  "sb4",
+  "customer_shares",
   "sb3",
   "fingerprint",
   "versions",
@@ -161,6 +163,20 @@
    "options": "Allocation Run Share"
   },
   {
+   "fieldname": "sb4",
+   "fieldtype": "Section Break",
+   "label": "Customers of the Items",
+   "depends_on": "eval:(doc.customer_shares || []).length",
+   "description": "The same amounts as the shares of the items above, divided further. Do not add the two."
+  },
+  {
+   "fieldname": "customer_shares",
+   "fieldtype": "Table",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Allocation Run Customer Share"
+  },
+  {
    "fieldname": "sb3",
    "fieldtype": "Section Break",
    "label": "Audit",
@@ -201,7 +217,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-22 21:00:00.000000",
+ "modified": "2026-12-23 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Allocation Run",

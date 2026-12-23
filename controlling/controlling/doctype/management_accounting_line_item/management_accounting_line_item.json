@@ -15,6 +15,7 @@
   "cb1",
   "holder_type",
   "holder",
+  "customer",
   "amount",
   "gl_entry",
   "source_amount",
@@ -101,6 +102,13 @@
    "options": "holder_type"
   },
   {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "label": "Customer of the Item",
+   "options": "Customer",
+   "read_only": 1
+  },
+  {
    "fieldname": "amount",
    "fieldtype": "Currency",
    "label": "Amount",
@@ -147,7 +155,7 @@
  ],
  "in_create": 1,
  "links": [],
- "modified": "2026-12-22 14:00:00.000000",
+ "modified": "2026-12-23 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Management Accounting Line Item",

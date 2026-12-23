@@ -32,9 +32,13 @@ REASONS = (
 	"CC_DEFAULT",
 	"REF_MISSING",
 	"REF_AMOUNT",
+	"CC_DISABLED",
+	"GL_SPLIT_CONFIRMED",
 	"RUN_CONSUMED",
 )
-INFORMATION = {"RUN_CONSUMED"}  # says where the amount went; not something to correct
+# Says what is known of the amount, not that something is wrong with it: no test fails for it and no run holds it.
+# A disabled center is one of them because ERPNext keeps no date of the disabling: the line may be older.
+INFORMATION = {"CC_DISABLED", "GL_SPLIT_CONFIRMED", "RUN_CONSUMED"}
 PL = "Profit and Loss"
 BATCH = 1000
 
@@ -85,11 +89,14 @@ def read(filters):
 				line.reasons.append("CC_INVALID")
 			elif line.required and center.unassigned:
 				line.reasons.append("CC_DEFAULT")
+			if center and center.disabled:
+				line.reasons.append("CC_DISABLED")
 		elif line.required:
 			line.reasons.append("CC_MISSING")
 		if mapping:
 			found = mapping.resolve(line.account, line.cost_center)
 			line.statement_line = found.code
+			line.mapping_rule = mapping.describe(found)["mapping_rule"]
 			if found.status != "Mapped":
 				line.reasons.append("MAP_CONFLICT" if found.status == "Conflict" else "MAP_MISSING")
 		if currency_differs(line, currency):
@@ -98,18 +105,24 @@ def read(filters):
 	for line in lines:
 		if line.proof in REASON_OF_PROOF:
 			line.reasons.append(REASON_OF_PROOF[line.proof])
+		elif line.proof == SPLIT:
+			line.reasons.append("GL_SPLIT_CONFIRMED")
 		line.reasons.sort(key=REASONS.index)
-	# only now: the shares of a split voucher are proven together, including those on other cost centers
-	chosen = frappe.parse_json(filters.get("cost_center") or "[]")
-	if chosen:
-		tops = [centers[c] for c in chosen if c in centers]
-		inside = {c.name for c in centers.values() if any(t.lft <= c.lft and c.rgt <= t.rgt for t in tops)}
+	# only now: the lines of a voucher are proven together, including those the filters below leave out
+	inside = selected_centers(filters, centers)
+	if inside is not None:
 		lines = [line for line in lines if line.cost_center in inside]
+	if filters.get("project"):
+		lines = [line for line in lines if line.project == filters.project]
+	if filters.get("transaction_currency"):
+		wanted = filters.transaction_currency
+		lines = [line for line in lines if (line.transaction_currency or currency) == wanted]
 	return frappe._dict(
 		lines=lines,
 		currency=currency,
 		mapped=bool(mapping),
 		mapping_note=mapping_note,
+		mapping_version=mapping and mapping.hash,
 		restricted=restricted,
 		changed_runs=management_lines.changed_runs(filters.company, filters.from_date, filters.to_date),
 		history=filters.get("cycle")
@@ -184,7 +197,7 @@ def get_cost_centers(company):
 		for c in frappe.get_all(
 			"Cost Center",
 			filters={"company": company},
-			fields=["name", "is_group", "lft", "rgt", "controlling_coverage_treatment"],
+			fields=["name", "is_group", "disabled", "lft", "rgt", "controlling_coverage_treatment"],
 		)
 	}
 	for c in centers.values():
@@ -217,6 +230,8 @@ def read_ledger(filters, accounts):
 			(gle.debit_in_transaction_currency - gle.credit_in_transaction_currency).as_(
 				"transaction_amount"
 			),
+			gle.account_currency,
+			(gle.debit_in_account_currency - gle.credit_in_account_currency).as_("account_amount"),
 		)
 		.where((gle.company == filters.company) & (gle.is_cancelled == 0))
 		.where(gle.posting_date <= getdate(filters.to_date))
@@ -262,6 +277,15 @@ def selected_accounts(filters, accounts):
 		if (not filters.get("statement") or a.report_type == filters.statement)
 		and (not top or (top.lft <= a.lft and a.rgt <= top.rgt))
 	]
+
+
+def selected_centers(filters, centers):
+	"""The chosen cost centers with all below them, each once; None when the filter is empty."""
+	chosen = frappe.parse_json(filters.get("cost_center") or "[]")
+	if not chosen:
+		return None
+	tops = [centers[c] for c in chosen if c in centers]
+	return {c.name for c in centers.values() if any(t.lft <= c.lft and c.rgt <= t.rgt for t in tops)}
 
 
 def currency_differs(line, company_currency):
@@ -432,6 +456,7 @@ def measures(data):
 				code=code,
 				label=label,
 				lines=len(eligible),
+				vouchers=len({(line.voucher_type, line.voucher_no) for line in eligible}),
 				value=value,
 				covered_lines=len(good),
 				covered_value=covered,

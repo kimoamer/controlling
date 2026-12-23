@@ -24,7 +24,7 @@ class AllocationCycle(Document):
 		targets = defaultdict(list)
 		for row in self.targets:
 			targets[row.sequence].append(row)
-		sources, seen = [], set()
+		sources, seen, divided = [], set(), []
 		for segment in sorted(self.segments, key=lambda s: s.sequence):
 			where = _("Segment {0}").format(segment.sequence)
 			if segment.sequence < 1 or segment.sequence in seen:
@@ -35,6 +35,18 @@ class AllocationCycle(Document):
 			rows = targets.pop(segment.sequence, [])
 			self.check_targets(segment, rows, where, sources)
 			self.check_method(segment, rows, where)
+			if segment.source_type == "Item":
+				for names, step in divided:
+					if not names or segment.source in names:
+						frappe.throw(
+							_(
+								"{0}: segment {1} divides the cost of {2} among customers, so it cannot be taken on from the item"
+							).format(where, step, segment.source)
+						)
+			if segment.target_type != "Item":
+				segment.customer_basis = None
+			elif segment.customer_basis:
+				divided.append(([row.target for row in rows], segment.sequence))
 		if targets:
 			frappe.throw(
 				_("Targets of segment {0}: there is no such segment").format(", ".join(map(str, targets)))

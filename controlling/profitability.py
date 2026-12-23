@@ -14,7 +14,7 @@ from fractions import Fraction
 
 import frappe
 from frappe import _
-from frappe.utils import flt, getdate, today
+from frappe.utils import cint, flt, getdate, today
 
 from controlling import coverage, management_lines
 from controlling.allocation import COST_CENTER, apportion
@@ -65,9 +65,12 @@ def read(filters):
 	return out
 
 
-def posted(filters):
+def posted(filters, data=None):
+	"""data: the lines coverage.read already gave for the account and cost centers of these filters. Without it,
+	the whole company: this report's own filters choose among the parts, not among the lines."""
 	period = (filters.company, filters.from_date, filters.to_date)
-	data = coverage.read(
+	scope = filters if data else frappe._dict(company=filters.company)
+	data = data or coverage.read(
 		{
 			"company": filters.company,
 			"from_date": filters.from_date,
@@ -77,13 +80,18 @@ def posted(filters):
 		}
 	)
 	engine = Attribution(filters.company, data.currency)
+	accounts = set(coverage.selected_accounts(scope, engine.accounts))
+	centers = coverage.selected_centers(scope, coverage.get_cost_centers(filters.company))
 	moves, cut = management_lines.applied(*period, by_entry=True)
 	# The ledger side is restricted to P&L. Apply the same scope to BOTH sides of the run.
 	invalid = set(data.changed_runs or ())
 	moves = [
 		m
 		for m in moves
-		if m.allocation_run not in invalid and engine.accounts[m.account].report_type == coverage.PL
+		if m.allocation_run not in invalid
+		and engine.accounts[m.account].report_type == coverage.PL
+		and m.account in accounts
+		and (centers is None or m.cost_center in centers)
 	]
 	engine.load(data.lines)
 	reserved = linked_amounts(data.lines, engine.units, engine.links, engine.references)
@@ -97,12 +105,60 @@ def posted(filters):
 	return frappe._dict(
 		parts=engine.parts,
 		currency=data.currency,
-		restricted=data.restricted,
+		restricted=data.restricted or management_lines.hides_customers(*period),
 		changed_runs=data.changed_runs,
 		conflicts=conflicts,
 		cut_runs=cut,
 		uninvoiced=0,
 	)
+
+
+def beneficiary_measures(filters, data):
+	"""How much of the Profit and Loss lines read has a known item, customer, or both, after the runs in effect: rows
+	of coverage.measures, by amount only, for a run's share is of no single ledger line."""
+	labels = {
+		("item_code",): _("Attributed to an item"),
+		("customer",): _("Attributed to a customer"),
+		("item_code", "customer"): _("Attributed to an item and its customer"),
+	}
+	partial = (
+		"voucher_type",
+		"voucher_no",
+		"finance_book",
+		"include_closing",
+		"project",
+		"transaction_currency",
+	)
+	totals = defaultdict(int)
+	# a run is of the period's whole ledger: beside part of the vouchers its shares would give a wrong percentage
+	if not any(filters.get(f) for f in partial) and cint(filters.get("include_default_book_entries", 1)):
+		lines = [line for line in data.lines if line.report_type == coverage.PL]
+		result = posted(filters, frappe._dict(data, lines=lines))
+		data.update(cut_runs=result.cut_runs, conflicts=result.conflicts)
+		for i, part in enumerate(result.parts):
+			# what a run gave to a center and took from it again counts once, where it ended
+			where = (part.run, part.account, part.cost_center) if part.run else i
+			totals[where, part.item_code, part.customer] += part.units
+	unit = 10 ** coverage.currency_precision(data.currency)
+	out = []
+	for fields, label in labels.items():
+		value = covered = 0
+		for (_where, item_code, customer), units in totals.items():
+			known = {"item_code": item_code, "customer": customer}
+			value += abs(units)
+			covered += abs(units) if all(known[f] for f in fields) else 0
+		out.append(
+			frappe._dict(
+				label=label,
+				lines=None,
+				vouchers=None,
+				value=value / unit if value else None,
+				covered_value=covered / unit if value else None,
+				value_percent=covered / value * 100 if value else None,
+				line_percent=None,
+			)
+		)
+	return out
 
 
 def reconcile_moves(lines, moves, reserved, units):
@@ -145,6 +201,7 @@ def reserved_costs(lines, units):
 def reviewed_moves(data, period):
 	"""Keep the same conflict policy in the cost center and capacity views."""
 	moves, cut = management_lines.applied(*period, by_entry=True)
+	data.restricted = data.restricted or management_lines.hides_customers(*period)
 	invalid = set(data.changed_runs or ())
 	moves = [m for m in moves if m.allocation_run not in invalid]
 	if not moves:
@@ -387,10 +444,13 @@ class Attribution:
 		self.parts.append(part)
 
 	def add_moves(self, moves):
-		"""What allocation runs gave: to a customer or an item when that was their beneficiary."""
+		"""What allocation runs gave: to a customer or an item when that was their beneficiary, or to an item and
+		the customer who bought it."""
 		names = defaultdict(set)
 		for move in moves:
 			names[move.holder_type].add(move.holder)
+			if move.get("customer"):
+				names["Customer"].add(move.customer)
 		masters = {}
 		for kind, fields in (
 			("Customer", ["customer_name", "customer_group", "territory"]),
@@ -405,6 +465,8 @@ class Attribution:
 			holder = masters.get((move.holder_type, move.holder), {})
 			if move.holder_type == "Item Group":
 				holder = {"item_group": move.holder}
+			if move.get("customer"):
+				holder = {**holder, **masters.get(("Customer", move.customer), {})}
 			detail = move.holder_type != COST_CENTER
 			line = frappe._dict(move, name=None, posting_date=move.posting_date, rows=[])
 			self.add(

@@ -27,6 +27,8 @@ what is available.
 | 0.5.0 | Report *Cost After Allocation* · Loaded on Goods | The operation on each cost row of a stock entry, its workstation's cost center, and `coverage.read` | Cost a department did not charge to goods |
 | 0.6.0 | Account · `controlling_loading_component` | Set by the accountant, inherited by children: Labour, Electricity, Consumable or Rent | The workstation rate that already puts this cost on goods |
 | 0.6.0 | Allocation Run · `temporary_allocation`, `review_notes`; segment · `temporary`, `loaded`, `retained` | Calculated | What Financial Budget splits, what goods already carry, what an earlier run took |
+| 0.9.0 | Allocation Segment · `customer_basis` | Set in the policy, for a step to items | By what each item's share is divided among its customers |
+| 0.9.0 | Allocation Run · Customers of the Items; line item · `customer` | Sales invoices of the run's period | The item and the customer of the same amount |
 | later, only if the report proves the need | Derivation Rule | Lines with `CC_DEFAULT` or `CC_MISSING` | Proposed cost center |
 | in Financial Budget | Plan Version | Run results by contract | Plan and its release |
 
@@ -125,8 +127,20 @@ what is available.
     rate, components, and the effect on the figures. *Read Loading Again With Today's Workstations* uses today's
     instead. An entry with another amount is read as it is today. A reversed run kept no reading before 0.7.1, or
     before 0.8.0 when it held nothing: the notes say that the old state cannot be proven.
+21. One beneficiary on a line does not say who bought the item. *Divide Each Item Among Customers By* does (0.9.0):
+    the item keeps its share, and the same amount is divided by what each customer bought of it in the run's period,
+    by quantity in the stock unit or by net amount, less what came back. The lines then have both. They take the
+    place of the line without a customer and are never added to it, so by item, by customer and by center the profit
+    is the same. An item nobody bought, net, keeps its share without a customer, and one who returned more than was
+    bought takes none; the review notes name both. A later step cannot take the cost on from such an item: it would
+    lose whose part it moves. The weights are part of what is approved: a sale posted after the preview stops the
+    approval, as a new reading does. One posted after the approval changes nothing: reverse and run again.
+22. To divide a month that was already allocated by item: reverse its run, cancel and amend the cycle with the new
+    setting, and run again. *New Revision* is for a policy that changes from a later date.
 
-A user who cannot read the whole ledger of the company cannot run an allocation.
+A user who cannot read the whole ledger of the company cannot run an allocation. Dividing among customers also needs
+every sales invoice of the period. A user limited to some customers sees only their lines, and the reports say that
+the result is not the whole company.
 
 Not in 0.2.0: filtering a source by item, rate times quantity, meter differences, reciprocal allocation,
 allocation of plans, and journal entries from a run.
@@ -208,3 +222,16 @@ for long processes, joint products, subcontracting, and filling prices from a pl
 
 ERPNext does not write the row number on ledger entries, so the match is by account and cost center. Rows
 without a posted amount (stock valuation) are matched without an amount check.
+
+`CC_DISABLED`, `GL_SPLIT_CONFIRMED` and `RUN_CONSUMED` say what is known of an amount. No measure fails for them and no
+run holds an amount because of them. ERPNext keeps no date of disabling a cost center, so a line on one may be older
+than the disabling: `CC_DISABLED` is there to be looked at, and does not claim the line was wrong when it was posted.
+
+## Which cost has a beneficiary
+
+The summary of *Cost Center and Statement Coverage* also says how much of Profit and Loss has a known item, a known
+customer, or both, by the rules of *Sales Profitability* and after the runs in effect. The percentage is of absolute
+amounts, and by amount only: a run's share is of no single ledger line. What a run gave a center and then took from it
+counts once, where it ended. An account and cost centers may be chosen. With a filter that leaves out part of a
+voucher or of what a run moved (voucher, finance book, closing entries, project, document currency) it is *Not
+available*. Cost without a beneficiary is not an error: unused capacity, say, belongs to no product.
