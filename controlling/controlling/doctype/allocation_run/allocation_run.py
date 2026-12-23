@@ -3,6 +3,7 @@ import json
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.translate import print_language
 from frappe.utils import getdate
 
 from controlling import allocation, capabilities, management_lines, rules
@@ -17,13 +18,15 @@ class AllocationRun(Document):
 		if submitting:
 			# one approval at a time per company: two cycles may want the same ledger lines
 			frappe.db.get_value("Company", self.company, "name", for_update=True)
-		result = allocation.compute(
-			cycle,
-			self.from_date,
-			self.to_date,
-			lock=submitting,
-			read_again=getattr(self, "read_loading_again", 0),
-		)
+		# the notes are part of the fingerprint: compare them in the language of the preview, not the approver's
+		with print_language(self.preview_language if submitting else None):
+			result = allocation.compute(
+				cycle,
+				self.from_date,
+				self.to_date,
+				lock=submitting,
+				read_again=getattr(self, "read_loading_again", 0),
+			)
 		if submitting:
 			self.check_approval(result)
 			self.status = "In Effect"
@@ -47,6 +50,7 @@ class AllocationRun(Document):
 		self.problems = "\n".join(result.problems)
 		self.status = "Blocked" if result.problems else "Preview"
 		self.fingerprint = result.fingerprint
+		self.preview_language = frappe.local.lang
 		self.versions = ", ".join(f"{app} {version}" for app, version in capabilities.versions().items())
 
 	def check_cycle(self):

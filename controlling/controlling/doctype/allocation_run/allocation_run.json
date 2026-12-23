@@ -29,6 +29,7 @@
   "sb3",
   "fingerprint",
   "versions",
+  "preview_language",
   "loading_met",
   "amended_from"
  ],
@@ -80,7 +81,7 @@
   },
   {
    "default": "0",
-   "description": "For stock entries a reversed run read before. Without it they are read as that run recorded them. What differs, and its effect on the figures, is in Production Loading Review.",
+   "description": "For stock entries a reversed run read before. Without it they are read as that run recorded them. What differs, and its effect on the figures, is in the Review Notes.",
    "fieldname": "read_loading_again",
    "fieldtype": "Check",
    "label": "Read Loading Again With Today's Workstations",
@@ -111,7 +112,7 @@
   },
   {
    "fieldname": "review_notes",
-   "label": "Production Loading Review",
+   "label": "Review Notes",
    "fieldtype": "Small Text",
    "read_only": 1,
    "no_copy": 1,
@@ -197,6 +198,14 @@
    "no_copy": 1
   },
   {
+   "fieldname": "preview_language",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Preview Language",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
    "fieldname": "loading_met",
    "fieldtype": "Long Text",
    "hidden": 1,
@@ -217,7 +226,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-23 14:00:00.000000",
+ "modified": "2026-12-23 18:50:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Allocation Run",

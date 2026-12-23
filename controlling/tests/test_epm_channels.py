@@ -367,6 +367,17 @@ class TestOneProductInTwoChannels(Channels):
 		run.submit()
 		self.assertEqual(self.customers(run), {NILE: 36000})
 
+	def test_prepared_in_one_language_and_approved_in_another(self):
+		"""The notes are part of what is approved, in the language they were read in: another one is not a change."""
+		self.addCleanup(setattr, frappe.local, "lang", frappe.local.lang)
+		frappe.local.lang = "en"
+		run = self.preview(self.restricted())
+		notes = run.review_notes
+		self.assertIn("of the sales on", notes)
+		frappe.local.lang = "ar"
+		run.reload().submit()
+		self.assertEqual((run.status, run.review_notes, frappe.local.lang), ("In Effect", notes, "ar"))
+
 	def test_the_setting_goes_with_what_it_needs(self):
 		steps = [
 			{"source": LOCAL, "account": FREIGHT, "method": "Equal Parts", "target_type": "Item"},

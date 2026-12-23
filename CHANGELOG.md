@@ -16,7 +16,13 @@ setting gives the figures and the fingerprint it gave in 0.9.0, and no applied r
 - The preview names the scope, what other centers sold and was not counted, returns booked on another center than
   their sale, and sales with no center of the company. An item with such a sale keeps its share without a customer.
 
+### Changed
+- *Production Loading Review* of an Allocation Run is labelled *Review Notes*: it also names customers, channels and
+  sales now. The field is the same.
+
 ### Fixed
+- A run prepared in one language could not be approved in another when it had review notes: the translated notes looked
+  like a change of the ledger. They are compared in the language of the preview now.
 - *Cost After Allocation* could not choose a finance book: it always showed the default one, so a company that keeps
   another book did not find its ledger there. It has the filters of ERPNext's own statements now. A run reads the
   default book. It is left out as a whole, and named, when it allocated entries the chosen book does not have.
