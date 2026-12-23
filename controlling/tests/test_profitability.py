@@ -181,6 +181,97 @@ class TestProfitability(FrappeTestCase):
 		)
 		self.assertLedger(self.service)
 
+	def test_commission_that_the_partner_gives_back(self):
+		"""Case S02: a fifth of the sale comes back. The partner's own credit note takes the commission to 4,000; until
+		it is posted, the 5,000 stay."""
+		s = sales.services(self.service, "_Test Sponsor", "_Test Pa")
+		fee = ("_Test Pa Agent", "_Test Pa Fee")
+		sales.link(
+			sales.bill(self.service, "2026-05-02", *fee, 5000, "Commission on Sales", "Program One"),
+			s.invoice,
+		)
+		sales.give_back(s.invoice, "2026-05-10", {1: 20})
+		sale = {**APRIL, **SALE, "as_of": "2026-05-31"}
+		row = self.report(self.service, **sale)[s.item]
+		self.assertEqual(self.figures(row, "net", "commission", "estimate"), (80000, 5000, 0))
+		back = sales.bill(self.service, "2026-05-12", *fee, -1000, "Commission on Sales", "Program One")
+		sales.link(back, s.invoice, covers=0)
+		row = self.report(self.service, **sale)[s.item]
+		self.assertEqual(self.figures(row, "net", "commission", "estimate"), (80000, 4000, 0))
+		self.assertLedger(self.service)
+
+	def test_freight_accrued_then_billed(self):
+		"""Case S05: 8,000 accrued in the month of the sale and taken back in the next, when the carrier bills 9,000.
+		That month then has the difference only, and the sale has 9,000 once."""
+		g = sales.goods(self.factory, "_Test Buyer", "_Test Pa")
+		freight = "Freight and Forwarding Charges"
+		for date, amount in (("2026-04-30", 8000), ("2026-05-01", -8000)):
+			sales.link(demo.journal(self.factory, date, freight, {"Selling": amount}), g.shipment)
+		self.assertEqual(self.figures(self.report(self.factory, **APRIL).Total, "freight"), (8000,))
+		self.assertEqual(self.figures(self.report(self.factory, **MAY).Total, "freight"), (1000,))
+		both = {"from_date": APRIL["from_date"], "to_date": MAY["to_date"], **SALE}
+		for as_of, freight in (("2026-04-30", 8000), ("2026-05-31", 9000)):
+			total = self.report(self.factory, **both, as_of=as_of).Total
+			self.assertEqual(self.figures(total, "freight", "estimate"), (freight, 0), as_of)
+		self.assertLedger(self.factory)
+
+	def test_discount_of_a_tier_and_of_early_payment(self):
+		"""Cases S03 and S04: 10% from 100 pieces is a trade discount, inside net sales. 2% for paying early is a cost
+		of its own account when it is granted, and never lowers net sales."""
+		buyer, code = sales.customer("_Test Buyer"), sales.item("_Test Pa Course", stock=0)
+		frappe.get_doc(
+			doctype="Pricing Rule",
+			title="_Test Pa Tier",
+			apply_on="Item Code",
+			items=[{"item_code": code}],
+			selling=1,
+			company=self.service,
+			currency="EGP",
+			min_qty=100,
+			valid_from="2026-01-01",
+			rate_or_discount="Discount Percentage",
+			discount_percentage=10,
+		).insert()
+		frappe.get_doc(
+			doctype="Item Price",
+			item_code=code,
+			price_list="Standard Selling",
+			price_list_rate=1000,
+			valid_from="2026-01-01",
+		).insert()
+		for quantity, net, discount in ((99, 99000, 0), (100, 90000, 10000)):
+			frappe.db.savepoint("tier")
+			doc = sales.document(
+				"Sales Invoice",
+				self.service,
+				"2026-04-10",
+				customer=buyer,
+				selling_price_list="Standard Selling",
+				items=[{"item_code": code, "qty": quantity, "cost_center": "Program One - TPSV"}],
+			)
+			self.assertEqual(doc.net_total, net)
+			row = self.report(self.service, **APRIL)[code]
+			self.assertEqual(self.figures(row, "discount", "net"), (discount, net))
+			if quantity == 99:
+				frappe.db.rollback(save_point="tier")
+		from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+		payment = get_payment_entry("Sales Invoice", doc.name, bank_account="Cash - TPSV")
+		payment.update({"posting_date": "2026-04-15", "reference_no": "1", "reference_date": "2026-04-15"})
+		payment.update({"paid_amount": 88200, "received_amount": 88200})
+		payment.references[0].allocated_amount = 90000
+		payment.append(
+			"deductions",
+			{"account": "Write Off - TPSV", "cost_center": "Program One - TPSV", "amount": 1800},
+		)
+		payment.insert().submit()
+		report = self.report(self.service, **APRIL)
+		self.assertEqual(self.figures(report[code], "discount", "net"), (10000, 90000))
+		self.assertEqual(
+			self.figures(report.Total, "discount", "net", "overhead", "profit"), (10000, 90000, 1800, 88200)
+		)
+		self.assertLedger(self.service)
+
 	def test_deferred_income_finds_its_row(self):
 		from erpnext.accounts.deferred_revenue import convert_deferred_revenue_to_income
 

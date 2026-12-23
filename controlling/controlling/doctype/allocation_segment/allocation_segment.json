@@ -18,6 +18,7 @@
   "missing_reading",
   "target_type",
   "customer_basis",
+  "customer_allocation_scope",
   "leave_out_projects",
   "include_ledger_allocated"
  ],
@@ -128,6 +129,14 @@
    "description": "What each customer bought of the item in the period of the run, less what came back. Blank: the customer stays Not Attributed."
   },
   {
+   "fieldname": "customer_allocation_scope",
+   "fieldtype": "Select",
+   "label": "Customer Allocation Scope",
+   "options": "All Company Sales\nSource Cost Center Sales",
+   "depends_on": "eval:doc.target_type=='Item' && doc.customer_basis",
+   "description": "Source Cost Center Sales: only what was sold on the segment's own cost center, or on one under it when it is a group, by the cost center of the sales invoice row. For a cost of one channel whose items other channels sell too."
+  },
+  {
    "fieldname": "leave_out_projects",
    "fieldtype": "Check",
    "label": "Leave Out Lines With a Project",
@@ -144,7 +153,7 @@
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-12-23 14:00:00.000000",
+ "modified": "2026-12-23 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Allocation Segment",

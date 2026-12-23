@@ -504,3 +504,13 @@ Exchange Rate,سعر الصرف
 Account Currency Amount,المبلغ بعملة الحساب
 Account Currency,عملة الحساب
 Statement mapping version: {0}.,إصدار ربط القوائم: {0}.
+Customer Allocation Scope,نطاق عملاء الصنف
+All Company Sales,كل مبيعات الشركة
+Source Cost Center Sales,مبيعات مركز المصدر
+"Source Cost Center Sales: only what was sold on the segment's own cost center, or on one under it when it is a group, by the cost center of the sales invoice row. For a cost of one channel whose items other channels sell too.",مبيعات مركز المصدر: ما بيع على مركز تكلفة المرحلة نفسه فقط، أو على مركز تحته إذا كان مجموعة، حسب مركز التكلفة في سطر فاتورة البيع. لتكلفة قناة واحدة تبيع قنوات أخرى نفس أصنافها.
+"Blank: the items are divided among all who bought them in the company, or not divided among customers.",فارغ: تُقسم الأصناف على كل من اشتراها في الشركة، أو لا تُقسم على العملاء.
+"Segment {0}: each item is divided among its customers by {1}, of the sales on {2} and the cost centers under it only.",المرحلة {0}: يُقسم نصيب كل صنف على عملائه حسب {1}، من مبيعات {2} والمراكز التي تحته فقط.
+"Segment {0}: sold on other cost centers, and not counted: {1}.",المرحلة {0}: مبيعات على مراكز تكلفة أخرى لم تُحتسب: {1}.
+"Segment {0}: these returns name another cost center than their sale, and count where it was sold: {1}.",المرحلة {0}: هذه المرتجعات عليها مركز تكلفة غير مركز بيعها، وتُحتسب على مركز البيع: {1}.
+"Segment {0}: these sales have no cost center of the company, so nobody can say whose the item is in this channel. Its share stays without a customer: {1}.",المرحلة {0}: هذه المبيعات بلا مركز تكلفة من الشركة، فلا يمكن تحديد عملاء الصنف في هذه القناة. يبقى نصيبه بلا عميل: {1}.
+"{0}: {1} is not a cost center, so it has no sales of its own. Take the cost from a cost center, or choose All Company Sales.",{0}: {1} ليس مركز تكلفة، فلا توجد مبيعات خاصة به. خذ التكلفة من مركز تكلفة، أو اختر كل مبيعات الشركة.

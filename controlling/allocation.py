@@ -27,6 +27,8 @@ PERCENTAGE, WEIGHT, EQUAL, DRIVER, FIXED = (
 	"Key Figure",
 	"Fixed Amount Only",
 )
+# whose customers an item's share is divided among: blank and "All Company Sales" are the same
+SOURCE_SALES = "Source Cost Center Sales"
 # not allocated until somebody looks: the amount or its owner is in doubt
 HELD = {"CC_INVALID", "SPLIT_UNCERTAIN", "FX_MISMATCH", "REF_AMOUNT"}
 # why a step to products leaves cost out, see plan_loading; in the order it is met
@@ -368,6 +370,8 @@ class Calculation:
 			source=segment.source,
 			cost_center=segment.source if segment.source_type == COST_CENTER else None,
 		)
+		if self.channel(segment):  # only then, so a preview made before the setting keeps its fingerprint
+			row.customer_allocation_scope = SOURCE_SALES
 		pool, totals = self.pool(segment)
 		row.pool_lines = len(pool)
 		available = round(Fraction(sum(pool.values())) * Fraction(str(segment.source_percent or 100)) / 100)
@@ -1347,7 +1351,7 @@ class Calculation:
 		"""{(group, item): {customer: units}}: each item's share over the customers who bought it. The item keeps
 		its share: this only says which part of it is whose. An item nobody bought is left as it is."""
 		weights = self.customers_of(segment, {item for item, units in shares.items() if units})
-		out, unsold, groups = {}, [], defaultdict(dict)
+		out, groups = {}, defaultdict(dict)
 		for (group, item), units in cells.items():
 			if units:
 				groups[item][group] = units
@@ -1362,7 +1366,6 @@ class Calculation:
 					out.setdefault((group, item), {})[customer] = part
 			else:
 				parts, bought = {None: units}, {}
-				unsold.append(item)
 			for customer, part in sorted(parts.items(), key=lambda p: str(p[0])):
 				self.out.customer_shares.append(
 					frappe._dict(
@@ -1374,18 +1377,16 @@ class Calculation:
 						amount=self.money(part),
 					)
 				)
-		if unsold:
-			self.review_some(
-				_(
-					"Segment {0}: no customer bought these items in the period, less what came back. Their share stays without a customer: {1}."
-				),
-				segment,
-				unsold,
-			)
 		return out
 
+	def channel(self, segment):
+		"""The cost center whose sales alone decide the customers of the segment's items, when it asks for that."""
+		scope = segment.get("customer_basis") and segment.get("customer_allocation_scope")
+		return segment.source if scope == SOURCE_SALES else None
+
 	def customers_of(self, segment, items):
-		"""{item: {customer: weight}} of the submitted sales invoices of the period, less what came back."""
+		"""{item: {customer: weight}} of the submitted sales invoices of the period, less what came back; of the
+		segment's channel only, when it has one."""
 		from controlling.profitability import INVOICE, sales_rows
 
 		if self.sales is None:
@@ -1402,10 +1403,12 @@ class Calculation:
 			)
 			self.sales = sales_rows(INVOICE, "p.name", names)
 		field = "stock_qty" if segment.customer_basis == "Quantity" else "base_net_amount"
+		rows, unproven = [row for row in self.sales if row.item_code in items], set()
+		if self.channel(segment):
+			rows, unproven = self.sold_on(segment, rows, field)
 		found = defaultdict(lambda: defaultdict(Fraction))
-		for row in self.sales:
-			if row.item_code in items:
-				found[row.item_code][row.customer] += drivers.exact(row[field])
+		for row in rows:
+			found[row.item_code][row.customer] += drivers.exact(row[field])
 		returned = sorted(f"{i} / {c}" for i, bought in found.items() for c, net in bought.items() if net < 0)
 		if returned:
 			self.review_some(
@@ -1416,7 +1419,64 @@ class Calculation:
 				returned,
 			)
 		found = {i: {c: max(net, Fraction(0)) for c, net in bought.items()} for i, bought in found.items()}
-		return {item: bought for item, bought in found.items() if sum(bought.values())}
+		found = {item: bought for item, bought in found.items() if sum(bought.values())}
+		if unsold := sorted(items - unproven - set(found)):
+			self.review_some(
+				_(
+					"Segment {0}: no customer bought these items in the period, less what came back. Their share stays without a customer: {1}."
+				),
+				segment,
+				unsold,
+			)
+		return found
+
+	def sold_on(self, segment, rows, field):
+		"""(the rows sold on the segment's cost center or one under it, items a row of which has no usable center).
+
+		The center is the one of the sale's own row, never of the invoice's head or of the expense. A return is of
+		the channel it was sold in, whatever center it names itself. An item with a row nobody can place is not
+		divided at all: its customers' parts would all be wrong."""
+		top, inside = self.channel(segment), []
+		left_out, unproven, moved = defaultdict(Fraction), defaultdict(set), set()
+		for row in rows:
+			center = row.original_cost_center or row.sales_cost_center
+			if center not in self.trees[COST_CENTER]:
+				if row[field]:
+					unproven[row.item_code].add(row.parent)
+				continue
+			sold_here = self.within(COST_CENTER, top, center)
+			if row.sales_cost_center and sold_here != self.within(COST_CENTER, top, row.sales_cost_center):
+				moved.add(row.parent)
+			if sold_here:
+				inside.append(row)
+			else:
+				left_out[row.item_code] += drivers.exact(row[field])
+		self.out.review.append(
+			_(
+				"Segment {0}: each item is divided among its customers by {1}, of the sales on {2} and the cost centers under it only."
+			).format(segment.sequence, _(segment.customer_basis), top)
+		)
+		for note, names in (
+			(
+				_("Segment {0}: sold on other cost centers, and not counted: {1}."),
+				[f"{item} {float(weight):,.2f}" for item, weight in left_out.items()],
+			),
+			(
+				_(
+					"Segment {0}: these returns name another cost center than their sale, and count where it was sold: {1}."
+				),
+				moved,
+			),
+			(
+				_(
+					"Segment {0}: these sales have no cost center of the company, so nobody can say whose the item is in this channel. Its share stays without a customer: {1}."
+				),
+				[f"{item} ({', '.join(sorted(found)[:SHOWN])})" for item, found in unproven.items()],
+			),
+		):
+			if names:
+				self.review_some(note, segment, sorted(names))
+		return [row for row in inside if row.item_code not in unproven], set(unproven)
 
 	def review_some(self, note, segment, names):
 		more = [_("{0} more").format(len(names) - SHOWN)] if len(names) > SHOWN else []

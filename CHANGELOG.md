@@ -2,6 +2,32 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.10.0 - 2026-12-23
+
+The part of plan v4 that belongs to this app: whose customers a channel's cost belongs to when several channels sell
+the same item, and the January 2027 example. New fields: run `bench migrate`. A cycle that does not use the new
+setting gives the figures and the fingerprint it gave in 0.9.0, and no applied run is changed.
+
+### Added
+- *Customer Allocation Scope* on a segment that divides its items among customers. *Source Cost Center Sales*: only
+  what was sold on the segment's own cost center, or on one under it, by the cost center of the invoice's row. Before,
+  local freight of 36,000 on an item gave 9,000 to an export customer who bought the same item. *All Company Sales*,
+  or blank, stays as it was.
+- The preview names the scope, what other centers sold and was not counted, returns booked on another center than
+  their sale, and sales with no center of the company. An item with such a sale keeps its share without a customer.
+
+### Tests
+- `test_epm_channels`: the January 2027 example with settings only, then one item in two channels. The restricted case
+  was written first and failed on 0.9.0 with 20,250 / 6,750 / 9,000 instead of 27,000 / 9,000 / 0.
+- `test_epm_v4`, and new cases in `test_allocation` and `test_profitability`: the pool of A06 with a merged line, a
+  standard allocation that starts inside the period, three months of changing weights, a zero basis, commission given
+  back, freight accrued then billed, trade and payment discounts. No earlier expectation changed.
+- `controlling.tests.channels.create` builds the example on a test site, to try by hand.
+
+### Not in 0.10.0
+- Choosing other cost centers than the source for the sales. No case needed it: an earlier segment brings the cost to
+  the channel's center, see rule 23.
+
 ## 0.9.0 - 2026-12-23
 
 The part of plan v3 that belongs to this app: its January example and the cases V3-C01 to V3-C06 with real documents,

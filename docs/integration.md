@@ -29,6 +29,7 @@ what is available.
 | 0.6.0 | Allocation Run · `temporary_allocation`, `review_notes`; segment · `temporary`, `loaded`, `retained` | Calculated | What Financial Budget splits, what goods already carry, what an earlier run took |
 | 0.9.0 | Allocation Segment · `customer_basis` | Set in the policy, for a step to items | By what each item's share is divided among its customers |
 | 0.9.0 | Allocation Run · Customers of the Items; line item · `customer` | Sales invoices of the run's period | The item and the customer of the same amount |
+| 0.10.0 | Allocation Segment · `customer_allocation_scope` | Set in the policy, with `customer_basis`; the center is `Sales Invoice Item.cost_center` | Whose sales divide an item's share: the company's, or the source cost center's |
 | later, only if the report proves the need | Derivation Rule | Lines with `CC_DEFAULT` or `CC_MISSING` | Proposed cost center |
 | in Financial Budget | Plan Version | Run results by contract | Plan and its release |
 
@@ -137,6 +138,21 @@ what is available.
     approval, as a new reading does. One posted after the approval changes nothing: reverse and run again.
 22. To divide a month that was already allocated by item: reverse its run, cancel and amend the cycle with the new
     setting, and run again. *New Revision* is for a policy that changes from a later date.
+23. Who bought an item is read from all sales of the company, whatever cost center the cost came from. So local
+    freight on an item reaches the export customers of the same item. When the cost belongs to one channel, set
+    *Customer Allocation Scope* to *Source Cost Center Sales* (0.10.0): only what was sold on the segment's source, or
+    on a center under it, counts. A source that is a group is one channel; for each center apart, use a segment each.
+    - The center is that of the sales invoice's row, never of its head or of the expense. A return counts where its
+      original row was sold, whatever center the credit note names; one without an original row, on its own center.
+    - An item with a sale whose row has no cost center of the company keeps its whole share without a customer: any
+      division would be a guess. Items whose rows are all known do not wait for it.
+    - A source with no sales gives no customer. It never falls back to the whole company. Bring its cost to the
+      channel's center in an earlier segment, then divide from there.
+    - The preview names the scope, the basis, what other centers sold and was not counted, and each invoice it could
+      not place. All of it is part of what is approved.
+    - Blank and *All Company Sales* are the same, and give the figures and the fingerprint of 0.9.0. An applied run is
+      never changed: use *New Revision* from a later date, or rule 22 for a month already applied.
+    The setting says who the cost is for only if the cost center of the sales row does mean the channel on this site.
 
 A user who cannot read the whole ledger of the company cannot run an allocation. Dividing among customers also needs
 every sales invoice of the period. A user limited to some customers sees only their lines, and the reports say that

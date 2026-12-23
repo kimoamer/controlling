@@ -47,6 +47,17 @@ class AllocationCycle(Document):
 				segment.customer_basis = None
 			elif segment.customer_basis:
 				divided.append(([row.target for row in rows], segment.sequence))
+			if not segment.customer_basis:
+				segment.customer_allocation_scope = None
+			elif (
+				segment.customer_allocation_scope == allocation.SOURCE_SALES
+				and segment.source_type != COST_CENTER
+			):
+				frappe.throw(
+					_(
+						"{0}: {1} is not a cost center, so it has no sales of its own. Take the cost from a cost center, or choose All Company Sales."
+					).format(where, segment.source)
+				)
 		if targets:
 			frappe.throw(
 				_("Targets of segment {0}: there is no such segment").format(", ".join(map(str, targets)))

@@ -765,10 +765,13 @@ def in_batches(names, reader):
 def sales_rows(kind, field, names):
 	"""Item rows of submitted invoices or deliveries, with what the analysis needs of their document."""
 	item = frappe.get_meta(f"{kind} Item")
+	original = ""
 	if kind == INVOICE:
 		# older ERPNext 15 does not keep the row's share of the document discount
 		shared = "i.distributed_discount_amount" if item.has_field("distributed_discount_amount") else "0"
-		extra = f"""i.sales_invoice_item original_row, i.sales_order, p.update_stock, p.total_commission, i.grant_commission,
+		original = f"left join `tab{kind} Item` o on o.name = i.sales_invoice_item"
+		extra = f"""i.sales_invoice_item original_row, i.cost_center sales_cost_center,
+			o.cost_center original_cost_center, i.sales_order, p.update_stock, p.total_commission, i.grant_commission,
 			i.discount_account, p.additional_discount_account, p.conversion_rate, i.base_amount,
 			i.discount_amount * i.qty row_discount, {shared} shared_discount"""
 	else:
@@ -780,7 +783,7 @@ def sales_rows(kind, field, names):
 				p.customer_name, p.customer_group, p.territory, i.item_code, i.item_name, i.item_group,
 				i.stock_qty, i.stock_uom, i.base_net_amount, i.total_weight, i.weight_uom, i.dn_detail,
 				i.so_detail, {extra}
-			from `tab{kind} Item` i join `tab{kind}` p on p.name = i.parent
+			from `tab{kind} Item` i join `tab{kind}` p on p.name = i.parent {original}
 			where p.docstatus = 1 and {field} in %s order by i.parent, i.idx""",
 			(batch,),
 			as_dict=True,

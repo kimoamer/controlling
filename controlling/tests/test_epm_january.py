@@ -25,6 +25,8 @@ CAMPAIGN, FREIGHT = "Marketing Expenses", "Freight and Forwarding Charges"
 
 
 class January(FrappeTestCase):
+	month = JAN
+
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -128,8 +130,8 @@ class January(FrappeTestCase):
 			[(1, A, {"value": 60}), (1, B, {"value": 40})],
 		)
 
-	def preview(self, cycle, period=JAN):
-		return frappe.get_doc(doctype="Allocation Run", cycle=cycle.name, **period).insert()
+	def preview(self, cycle, period=None):
+		return frappe.get_doc(doctype="Allocation Run", cycle=cycle.name, **(period or self.month)).insert()
 
 	def books(self):
 		return frappe.db.sql(
@@ -141,8 +143,9 @@ class January(FrappeTestCase):
 			{"c": self.company},
 		)
 
-	def ledger(self, period=JAN):
+	def ledger(self, period=None):
 		"""Operating profit of the ledger itself."""
+		period = period or self.month
 		return flt(
 			frappe.db.sql(
 				"""select sum(g.credit - g.debit) from `tabGL Entry` g join `tabAccount` a on a.name = g.account
@@ -155,7 +158,7 @@ class January(FrappeTestCase):
 
 	def report(self, name, **filters):
 		result = run_report(
-			name, filters={"company": self.company, **JAN, **filters}, ignore_prepared_report=True
+			name, filters={"company": self.company, **self.month, **filters}, ignore_prepared_report=True
 		)
 		return [frappe._dict(r) for r in result["result"] if isinstance(r, dict)], result["message"]
 
@@ -166,7 +169,7 @@ class January(FrappeTestCase):
 		total = found.pop("Total")
 		self.assertAlmostEqual(sum(found.values()), total, places=2)
 		if field == "profit":
-			period = {key: filters.get(key, JAN[key]) for key in JAN}
+			period = {key: filters.get(key, self.month[key]) for key in self.month}
 			self.assertEqual(total, self.ledger(period))
 		return found
 

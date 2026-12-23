@@ -167,9 +167,10 @@ def reading(company, figure, quantities, from_date, to_date, reference="Demo reg
 
 
 def cycle(company, title, segments, targets, submit=True, **fields):
-	kinds = {i: segment.get("target_type", "Cost Center") for i, segment in enumerate(segments, 1)}
+	kinds = {s.get("sequence", i): s.get("target_type", "Cost Center") for i, s in enumerate(segments, 1)}
 	rows = []
 	for i, segment in enumerate(segments, 1):
+		i = segment.get("sequence", i)
 		row = {"sequence": i, "title": f"Segment {i}", "source_type": "Cost Center", "target_type": kinds[i]}
 		row.update(segment)
 		row["source"] = full_name(company, row["source_type"], segment["source"])
