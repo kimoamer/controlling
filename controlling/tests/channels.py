@@ -27,6 +27,12 @@ def create():
 		if not frappe.db.exists("Company", title):
 			build(title, abbr, shared)
 			policy(title)
+			if shared:  # the same shares, by the channel's own customers: preview both and compare
+				policy(
+					title,
+					"Shipping to the customers of its channel",
+					customer_allocation_scope="Source Cost Center Sales",
+				)
 	frappe.db.commit()  # run by hand from bench
 
 
