@@ -8,7 +8,9 @@ from collections import defaultdict
 import frappe
 from frappe.utils import flt
 
-LINE = "Management Accounting Line Item"
+from controlling import permissions
+
+LINE = permissions.LINE
 HOLDS = ("loaded", "pending_review", "unclassified_held")
 
 
@@ -178,7 +180,7 @@ def hides_customers(company, from_date, to_date):
 	"""Whether the user is limited to some customers and runs of the period gave cost to others. What applied()
 	gives such a user does not add up."""
 	filters = {"company": company, "posting_date": ("between", [from_date, to_date])}
-	if not frappe.permissions.get_user_permissions(frappe.session.user).get("Customer"):
+	if not permissions.customers():
 		return False
 	seen = frappe.get_list(LINE, filters=filters, pluck="name", limit_page_length=0)
 	return len(seen) != frappe.db.count(LINE, filters)

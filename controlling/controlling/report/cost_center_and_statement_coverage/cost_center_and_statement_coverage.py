@@ -13,7 +13,7 @@ ROW_LIMIT = 5000  # shown rows; the measures always use every line
 
 
 def execute(filters=None):
-	filters = frappe._dict(filters or {})
+	filters = frappe._dict(filters or {}, own_customers=1)
 	data = coverage.read(filters)
 	measures = coverage.measures(data)
 	view = {"Accounts": accounts_view, "Lines": lines_view}.get(filters.view, summary_view)

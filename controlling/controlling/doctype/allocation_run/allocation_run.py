@@ -81,6 +81,10 @@ class AllocationRun(Document):
 				title=_("The preview is out of date"),
 			)
 
+	def on_update(self):
+		# the figures are known only now: a user limited to some customers may not be shown those of the others
+		self.check_permission("read")
+
 	def on_submit(self):
 		management_lines.insert(self, self.lines)
 

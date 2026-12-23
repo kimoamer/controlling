@@ -30,6 +30,7 @@ def execute(filters=None):
 			"to_date": filters.to_date,
 			"statement": filters.statement,
 			"mapping": 0,
+			"own_customers": 1,
 			"finance_book": filters.finance_book,
 			"include_default_book_entries": cint(filters.get("include_default_book_entries", 1)),
 		}

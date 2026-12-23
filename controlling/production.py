@@ -21,7 +21,7 @@ from frappe import _
 from frappe.utils import cint, date_diff, flt, getdate
 
 from controlling import coverage, profitability
-from controlling.profitability import permitted
+from controlling.permissions import permitted
 
 PRODUCED, OPEN = "Produced in the Period", "Open at Period End"
 MAKE, USE, UNMAKE = "Manufacture", "Material Consumption for Manufacture", "Disassemble"

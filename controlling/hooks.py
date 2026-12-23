@@ -11,6 +11,19 @@ after_install = "controlling.install.sync_custom_fields"
 after_migrate = "controlling.install.sync_custom_fields"
 before_uninstall = "controlling.install.remove_custom_fields"
 
+# Documents that name a customer where a User Permission is not looked for
+permission_query_conditions = {
+	doctype: "controlling.permissions.query_conditions"
+	for doctype in (
+		"Allocation Cycle",
+		"Allocation Run",
+		"Key Figure Reading",
+		"Management Accounting Line Item",
+		"Sales Cost Link",
+	)
+}
+has_permission = dict.fromkeys(permission_query_conditions, "controlling.permissions.has_permission")
+
 # Where a ledger line's document rows are. Any app adds its own vouchers with the same hook.
 # `doctype` is the child table, or the voucher itself when the account is on its header.
 # `cost_center` is left out when the row has none; `debit` is the row's debit minus credit in company

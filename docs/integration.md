@@ -158,8 +158,14 @@ what is available.
     then left out as a whole and named, for its shares do not say which entry they came from.
 
 A user who cannot read the whole ledger of the company cannot run an allocation. Dividing among customers also needs
-every sales invoice of the period. A user limited to some customers sees only their lines, and the reports say that
-the result is not the whole company.
+every sales invoice of the period.
+
+A user limited to some customers, by a User Permission on Customer, Customer Group or Territory, sees only their line
+items and their documents, and the reports say that the result is not the whole company. The rule is in
+`controlling/permissions.py`, and lists, exports and the API follow it (0.10.1). It covers this app only:
+- ERPNext's own GL Entry list and General Ledger show a role that reads them every party, whatever its customers are.
+- What was moved off a cost center is still shown there, without who received it. Its total can be guessed from that.
+- The Frappe role *Prepared Report User* opens reports prepared by others. Do not give it to such a user.
 
 Not in 0.2.0: filtering a source by item, rate times quantity, meter differences, reciprocal allocation,
 allocation of plans, and journal entries from a run.

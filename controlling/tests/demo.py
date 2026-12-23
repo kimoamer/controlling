@@ -83,6 +83,15 @@ def create():
 	frappe.db.commit()  # run by hand from bench
 
 
+def books(company=None):
+	"""Every row of both ledgers with all its columns. Totals alone would hide a row that was replaced by another."""
+	where = "where company = %(company)s" if company else ""
+	return {
+		ledger: frappe.db.sql(f"select * from `tab{ledger}` {where} order by name", {"company": company})
+		for ledger in ("GL Entry", "Stock Ledger Entry")
+	}
+
+
 def build(activity):
 	company = frappe.get_doc(
 		doctype="Company",

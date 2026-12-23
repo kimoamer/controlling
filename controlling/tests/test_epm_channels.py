@@ -3,10 +3,15 @@ freight belongs to. Real documents on a site, rolled back at the end.
 
 Sales of 650,000, goods of 400,000 and freight of 100,000 that ERPNext splits 60 / 40: an operating profit of 150,000."""
 
+import csv
+import io
+import json
 from unittest.mock import patch
 
 import frappe
-from frappe.utils import flt
+import openpyxl
+from frappe.api import handle
+from frappe.utils import flt, set_request
 
 from controlling.tests import channels, demo, sales
 from controlling.tests.channels import EXPORT, FREIGHT, LOCAL, NILE, SAFA, SHIPPING, WAHA, A, B, C
@@ -28,6 +33,60 @@ class Channels(January):
 
 	def policy(self, title="policy", **fields):
 		return channels.policy(self.company, f"_Test Ch {title}", **fields)
+
+	def of_ledger(self):
+		"""{(center, account): amount} of Profit and Loss, from the ledger itself."""
+		return dict(
+			((center, account), amount)
+			for center, account, amount in frappe.db.sql(
+				"""select g.cost_center, g.account, sum(g.debit - g.credit) from `tabGL Entry` g
+				join `tabAccount` a on a.name = g.account where g.company = %s and g.is_cancelled = 0
+				and a.report_type = 'Profit and Loss' and g.posting_date between %s and %s group by 1, 2""",
+				(self.company, self.month["from_date"], self.month["to_date"]),
+			)
+		)
+
+	def after(self):
+		"""{(center, account): (ledger, after allocation)} of Cost After Allocation. Its ledger is always the ledger."""
+		rows, _note = self.report(
+			"Cost After Allocation", view="Cost Centers and Accounts", statement="Profit and Loss"
+		)
+		found = {(row.cost_center, row.account): (row.ledger, row.result) for row in rows}
+		self.assertEqual({key: ledger for key, (ledger, _r) in found.items() if ledger}, self.of_ledger())
+		return found
+
+	def download(self, name, kind="CSV", **filters):
+		"""The rows of the file the Export button sends: the request of the browser, and the file read back."""
+		response = self.call(
+			"frappe.desk.query_report.export_query",
+			report_name=name,
+			file_format_type=kind,
+			filters=json.dumps({"company": self.company, **self.month, **filters}),
+			visible_idx="[]",
+			custom_columns="[]",
+		)
+		extension = "csv" if kind == "CSV" else "xlsx"
+		self.assertIn(f"{name}.{extension}", response.headers["Content-Disposition"])
+		return self.rows_of(response, kind)
+
+	def rows_of(self, response, kind="CSV"):
+		if kind == "CSV":
+			head, *rows = csv.reader(io.StringIO(response.data.decode()))
+		else:
+			sheet = openpyxl.load_workbook(io.BytesIO(response.data)).active
+			head, *rows = sheet.iter_rows(values_only=True)
+		return [frappe._dict(zip(head, row, strict=True)) for row in rows]
+
+	def call(self, method, **form):
+		"""A request as the site answers it, by the user of the moment; only the sign-in is left out."""
+		before = {key: getattr(frappe.local, key, None) for key in ("request", "form_dict", "response")}
+		try:
+			set_request(method="POST", path=f"/api/method/{method}")
+			frappe.local.form_dict, frappe.local.response = frappe._dict(form), frappe._dict(docs=[])
+			return handle(frappe.local.request)
+		finally:
+			for key, value in before.items():
+				setattr(frappe.local, key, value)
 
 	def customers(self, run, sequence=10, item=A):
 		"""{customer: amount} of one product in one step."""
@@ -120,7 +179,8 @@ class TestSample(Channels):
 					(C, WAHA): (240000, 140000, 40000, 60000),
 				},
 			)
-		self.assertEqual(self.after(), self.of_ledger())
+		# every center keeps the cost it explains
+		self.assertEqual(self.after(), {key: (cost, cost) for key, cost in self.of_ledger().items()})
 
 		run.reload().cancel()
 		self.assertEqual((run.status, self.books()), ("Reversed", books))
@@ -132,25 +192,6 @@ class TestSample(Channels):
 		apps = [app for app in frappe.get_installed_apps() if app != "financial_budget"]
 		with patch.object(frappe, "get_installed_apps", return_value=apps):
 			self.test_sample_with_settings_only()
-
-	def after(self):
-		"""{(center, account): ledger} of Cost After Allocation, where every center keeps the cost it explains."""
-		rows, _note = self.report(
-			"Cost After Allocation", view="Cost Centers and Accounts", statement="Profit and Loss"
-		)
-		self.assertEqual([row.ledger for row in rows], [row.result for row in rows])
-		return {(row.cost_center, row.account): row.ledger for row in rows}
-
-	def of_ledger(self):
-		return dict(
-			((center, account), amount)
-			for center, account, amount in frappe.db.sql(
-				"""select g.cost_center, g.account, sum(g.debit - g.credit) from `tabGL Entry` g
-				join `tabAccount` a on a.name = g.account where g.company = %s and g.is_cancelled = 0
-				and a.report_type = 'Profit and Loss' and g.posting_date between %s and %s group by 1, 2""",
-				(self.company, self.month["from_date"], self.month["to_date"]),
-			)
-		)
 
 
 class TestOneProductInTwoChannels(Channels):
@@ -211,7 +252,22 @@ class TestOneProductInTwoChannels(Channels):
 		self.assertEqual(self.books(), books)
 
 	def test_each_step_by_itself_in_any_order(self):
-		"""A in both steps: local freight for its local customers, export freight for the export one."""
+		"""A in both steps: local freight for its local customers, export freight for the export one. The customer's
+		total is 40,000 either way, so each share is followed: the preview, the lines, the report and the reversal."""
+		shares = {
+			(LOCAL, A, NILE): 27000,
+			(LOCAL, A, SAFA): 9000,
+			(LOCAL, B, NILE): 24000,
+			(EXPORT, A, WAHA): 10000,
+			(EXPORT, C, WAHA): 30000,
+		}
+		pairs = {(item, buyer): amount for (_center, item, buyer), amount in shares.items()}
+		by_center = {(self.full(center), item): 0 for center, item, _buyer in shares}
+		for (center, item, _buyer), amount in shares.items():
+			by_center[self.full(center), item] += amount
+		books = self.books()
+		unattributed = {(NONE, NONE): 100000}
+		self.assertEqual(self.freight("Item", "Customer"), unattributed)
 		for first, second in ((10, 20), (20, 10)):
 			targets = [
 				(first, A, {"value": 60}),
@@ -220,9 +276,47 @@ class TestOneProductInTwoChannels(Channels):
 				(second, C, {"value": 75}),
 			]
 			run = self.preview(self.restricted(f"order {first}", first=first, second=second, targets=targets))
-			self.assertEqual(self.customers(run, first), ONLY_LOCAL)
-			self.assertEqual(self.customers(run, second), {WAHA: 10000})
-			self.assertEqual(self.customers(run, second, C), {WAHA: 30000})
+			center = {first: LOCAL, second: EXPORT}
+			self.assertEqual(
+				{(center[r.sequence], r.item, r.customer): r.amount for r in run.customer_shares}, shares
+			)
+			self.assertEqual(self.freight("Item", "Customer"), unattributed)  # a preview gives nothing yet
+			run.submit()
+			self.assertEqual(
+				{
+					(
+						line.cost_center.removesuffix(f" - {self.abbr}"),
+						line.holder,
+						line.customer,
+					): line.amount
+					for line in self.lines(run)
+					if line.amount > 0
+				},
+				shares,
+			)
+			self.assertEqual(self.freight("Item", "Customer"), pairs)
+			self.assertEqual(self.freight("Cost Center", "Item"), by_center)
+			self.assertEqual(
+				self.profit("Customer"), {NILE: 69000, SAFA: 21000, WAHA: 100000}
+			)  # 190,000: sales of 750,000, goods of 460,000 and freight of 100,000
+			self.assertEqual(self.books(), books)
+			run.reload().cancel()
+			self.assertEqual(self.freight("Item", "Customer"), unattributed)
+			self.assertEqual(self.books(), books)
+
+	def freight(self, first, second):
+		rows, _note = self.report(
+			"Sales Profitability", basis="Posting Period", group_by=first, then_by=second
+		)
+		return {(row.key_1, row.key_2): row.freight for row in rows if row.freight and not row.is_total}
+
+	def lines(self, run):
+		return frappe.get_all(
+			"Management Accounting Line Item",
+			{"allocation_run": run.name},
+			["sequence", "account", "cost_center", "holder_type", "holder", "customer", "amount"],
+			order_by="sequence, amount",
+		)
 
 	def test_an_invoice_of_two_channels(self):
 		"""Each row counts on its own cost center, whatever the head of the invoice says."""
@@ -249,22 +343,86 @@ class TestOneProductInTwoChannels(Channels):
 
 	def test_cost_center_without_sales(self):
 		"""The cost sits on a center that sells nothing. Its customers are not guessed from the whole company; the
-		policy can bring the cost to the channel first."""
+		policy can bring the cost to the channel first. The ledger keeps it where it was posted at every stage."""
 		self.center("Trucks")
-		self.spend("Trucks", 1000)
+		quiet = self.books()
+		voucher = self.spend("Trucks", 1000)
+		books = self.books()
+		new = set(books["GL Entry"]) - set(quiet["GL Entry"])
+		self.assertEqual((len(new), books["Stock Ledger Entry"]), (2, quiet["Stock Ledger Entry"]))
+		self.assertEqual(
+			frappe.get_all(
+				"GL Entry",
+				{"voucher_no": voucher.name, "debit": (">", 0)},
+				["account", "cost_center", "finance_book", "account_currency", "debit"],
+				as_list=True,
+			),
+			((self.full("Marketing Expenses"), self.full("Trucks"), None, "EGP", 1000),),
+		)
 		step = {"account": "Marketing Expenses", "method": "Equal Parts", "target_type": "Item"}
 		step.update(customer_basis="Net Amount", customer_allocation_scope=OWN)
+		posted = {"Trucks": (1000, 1000), LOCAL: (0, 0)}  # {center: (ledger, after allocation)}
+		self.assertEqual(self.campaign(), (posted, {NONE: 1000}))
+
+		# the item alone: no customer in the preview, in what is applied, or in the report
 		run = self.preview(
 			demo.cycle(self.company, "_Test Ch trucks", [{"source": "Trucks", **step}], [(1, A, {})])
 		)
 		self.assertEqual(self.customers(run, 1), {None: 1000})
 		self.assertIn("no customer bought these items", run.review_notes)
+		run.submit()
+		self.assertEqual(self.campaign(), (posted, {NONE: 1000}))
+		self.assertEqual(self.profit("Item", "overhead")[A], 1000)
+		self.assertEqual(self.books(), books)
+		run.reload().cancel()
+
 		steps = [
 			{"source": "Trucks", "account": "Marketing Expenses", "method": "Equal Parts"},
 			{"source": LOCAL, "take_from": "Earlier Segments", **step},
 		]
 		cycle = demo.cycle(self.company, "_Test Ch trucks local", steps, [(1, LOCAL, {}), (2, A, {})])
-		self.assertEqual(self.customers(self.preview(cycle), 2), {NILE: 750, SAFA: 250})
+		run = self.preview(cycle)
+		self.assertEqual(self.customers(run, 2), {NILE: 750, SAFA: 250})
+		self.assertEqual(self.campaign(), (posted, {NONE: 1000}))  # expected by the preview, not in effect
+		run.submit()
+		trucks, local = self.full("Trucks"), self.full(LOCAL)
+		self.assertEqual(
+			[(r.sequence, r.cost_center, r.holder, r.customer, r.amount) for r in self.lines(run)],
+			[
+				(1, trucks, trucks, None, -1000),
+				(1, local, local, None, 1000),
+				(2, local, local, None, -1000),
+				(2, local, A, SAFA, 250),
+				(2, local, A, NILE, 750),
+			],
+		)
+		moved = {"Trucks": (1000, 0), LOCAL: (0, 1000)}
+		self.assertEqual(self.campaign(), (moved, {NILE: 750, SAFA: 250}))
+		self.assertEqual(self.books(), books)
+		run.reload().cancel()
+		self.assertEqual(self.campaign(), (posted, {NONE: 1000}))
+		self.assertEqual(self.books(), books)
+
+	def campaign(self):
+		"""({center: (ledger, after allocation)}, {customer: cost}) of the campaign, on the screen and in the file."""
+		account, centers = self.full("Marketing Expenses"), ("Trucks", LOCAL)
+		found = self.after()
+		screen = {center: found.get((self.full(center), account), (0, 0)) for center in centers}
+		file = {center: (0, 0) for center in centers}
+		for row in self.download("Cost After Allocation", view="Cost Centers and Accounts"):
+			if row.Account == account:
+				file[row["Cost Center"].removesuffix(f" - {self.abbr}")] = (
+					flt(row.Ledger),
+					flt(row["After Allocation"]),
+				)
+		self.assertEqual(file, screen)
+		shares = {buyer: cost for buyer, cost in self.profit("Customer", "overhead").items() if cost}
+		exported = self.download("Sales Profitability", basis="Posting Period", group_by="Customer")
+		self.assertEqual(
+			{r.Customer: flt(r["Overhead and Other"]) for r in exported if flt(r["Overhead and Other"])},
+			{**shares, "Total": 1000},
+		)
+		return screen, shares
 
 	def test_group_and_the_center_under_it(self):
 		"""A group is one channel: every sale under it once. One of its centers is only that center."""

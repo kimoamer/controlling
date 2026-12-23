@@ -18,6 +18,7 @@ from frappe.utils import cint, flt, getdate, today
 
 from controlling import coverage, management_lines
 from controlling.allocation import COST_CENTER, apportion
+from controlling.permissions import permitted
 
 SALES, COGS, FREIGHT, COMMISSION, SERVICE, OTHER = (
 	"Sales",
@@ -59,7 +60,7 @@ def read(filters):
 	out = SalesOfPeriod(filters).run() if filters.basis == SALE else posted(filters)
 	allowed = permitted()
 	if allowed:
-		seen = [p for p in out.parts if all(not p[f] or p[f] in names for f, names in allowed.items())]
+		seen = [part for part in out.parts if visible(part, allowed)]
 		out.restricted = out.restricted or len(seen) != len(out.parts)
 		out.parts = seen
 	return out
@@ -268,23 +269,8 @@ def cost_parts(line, units, links, references):
 	return out
 
 
-def permitted():
-	"""{dimension: names} the user is limited to. The ledger has no customer or item, so it cannot filter them."""
-	from frappe.permissions import get_user_permissions
-
-	found = get_user_permissions(frappe.session.user)
-	out = {}
-	for doctype, field in (
-		("Customer", "customer"),
-		("Customer Group", "customer_group"),
-		("Territory", "territory"),
-		("Item", "item_code"),
-		("Item Group", "item_group"),
-	):
-		names = {d.doc for d in found.get(doctype, []) if d.applicable_for in (None, "", INVOICE, DELIVERY)}
-		if names:
-			out[field] = names
-	return out
+def visible(row, allowed):
+	return all(not row[field] or row[field] in names for field, names in allowed.items())
 
 
 class Attribution:
@@ -486,6 +472,7 @@ class SalesOfPeriod:
 		self.filters = filters
 		self.company = filters.company
 		self.as_of = getdate(filters.as_of or today())
+		self.allowed = permitted()
 
 	def run(self):
 		self.read_invoices()
@@ -671,7 +658,7 @@ class SalesOfPeriod:
 		weights[""] = left
 		for name, units in apportion(part.units, weights).items():
 			if not name:
-				self.uninvoiced += units
+				self.uninvoiced += units if visible(row, self.allowed) else 0
 			elif name in self.sales:
 				self.keep(part, name, units)
 

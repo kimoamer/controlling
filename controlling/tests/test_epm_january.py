@@ -134,14 +134,7 @@ class January(FrappeTestCase):
 		return frappe.get_doc(doctype="Allocation Run", cycle=cycle.name, **(period or self.month)).insert()
 
 	def books(self):
-		return frappe.db.sql(
-			"""select (select count(*) from `tabGL Entry` where company = %(c)s),
-				(select sum(debit) from `tabGL Entry` where company = %(c)s and is_cancelled = 0),
-				(select count(*) from `tabStock Ledger Entry` where company = %(c)s),
-				(select sum(stock_value_difference) from `tabStock Ledger Entry` where company = %(c)s
-					and is_cancelled = 0)""",
-			{"c": self.company},
-		)
+		return demo.books(self.company)
 
 	def ledger(self, period=None):
 		"""Operating profit of the ledger itself."""

@@ -118,17 +118,8 @@ class TestAllocation(FrappeTestCase):
 		self.assertEqual(before, self.ledger())
 
 	def books(self):
-		"""Trial balance by company and account, and the stock ledger: what no run may change."""
-		return (
-			frappe.db.sql(
-				"""select company, account, sum(debit), sum(credit), count(*) from `tabGL Entry`
-				where is_cancelled = 0 group by company, account order by company, account"""
-			),
-			frappe.db.sql(
-				"""select count(*), sum(stock_value_difference), sum(actual_qty) from `tabStock Ledger Entry`
-				where is_cancelled = 0"""
-			),
-		)
+		"""Of every company: what no run may change."""
+		return demo.books()
 
 	def test_books_unchanged_and_companies_apart(self):
 		"""Kit section 5: ledger, stock ledger and trial balance before preview, after preview, after approval

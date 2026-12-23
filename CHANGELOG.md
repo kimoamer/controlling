@@ -2,6 +2,32 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.10.1 - 2026-12-23
+
+What a user limited to some customers can take out of the site. Found by exporting the files the browser asks for: a
+user of one customer could export the shares of all of them. No figure, fingerprint or applied run changes, and nothing
+changes for a user without such a limit. No new fields; `bench migrate` is not needed, restart the bench.
+
+### Fixed
+- An *Allocation Run* names customers in its tables, or gives cost straight to them, and Frappe filters a document only
+  by its own links. A user with a User Permission on Customer, Customer Group or Territory could read and export every
+  customer's share from it. Such a user no longer sees a run that divides cost among customers, or gives it to one of
+  the others; nor a cycle, a key figure reading, a line item or a sales cost link that names one of the others. Their
+  own line items are still there. Preparing such a run is refused too, for the preview would show the figures.
+- *Cost Center and Statement Coverage* and *Cost After Allocation* leave out the documents of customers the user may
+  not see, and say that the result is not the whole company. The ledger's lines showed them with their amounts.
+- *Sales Profitability* by sales of the period: the cost of goods delivered and not invoiced, in the note above the
+  report, counted every customer's.
+- A User Permission on a name with a `%` stopped every report that reads the ledger.
+
+### Tests
+- `test_epm_exports`: the files of the Export button and of the lists, as CSV and Excel, through the request the browser
+  sends and read back; prepared reports; an export without the right. Four of its cases failed on 0.10.0.
+- One item in both channels is followed through approval and reversal, not the preview only, in both orders of its
+  steps; so is a cost on a center that sells nothing. The preview's shares, the line items, the reports and the files
+  agree.
+- "The books did not change" compares every column of every row of both ledgers. It compared counts and sums.
+
 ## 0.10.0 - 2026-12-23
 
 The part of plan v4 that belongs to this app: whose customers a channel's cost belongs to when several channels sell
