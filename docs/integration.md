@@ -153,6 +153,9 @@ what is available.
     - Blank and *All Company Sales* are the same, and give the figures and the fingerprint of 0.9.0. An applied run is
       never changed: use *New Revision* from a later date, or rule 22 for a month already applied.
     The setting says who the cost is for only if the cost center of the sales row does mean the channel on this site.
+24. A run reads the ledger as ERPNext's statements do by default: entries of no finance book and of the company's
+    default one. *Cost After Allocation* can show another book; a run that allocated entries the choice leaves out is
+    then left out as a whole and named, for its shares do not say which entry they came from.
 
 A user who cannot read the whole ledger of the company cannot run an allocation. Dividing among customers also needs
 every sales invoice of the period. A user limited to some customers sees only their lines, and the reports say that

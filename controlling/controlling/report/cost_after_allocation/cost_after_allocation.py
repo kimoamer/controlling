@@ -10,7 +10,7 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import cint, flt
 
 from controlling import allocation, capabilities, coverage, production, profitability
 from controlling.controlling.report.cost_center_and_statement_coverage.cost_center_and_statement_coverage import (
@@ -30,12 +30,27 @@ def execute(filters=None):
 			"to_date": filters.to_date,
 			"statement": filters.statement,
 			"mapping": 0,
+			"finance_book": filters.finance_book,
+			"include_default_book_entries": cint(filters.get("include_default_book_entries", 1)),
 		}
 	)
 	accounts = coverage.get_accounts(filters.company)
 	lines, cut, data.conflicts = profitability.reviewed_moves(
 		data, (filters.company, filters.from_date, filters.to_date)
 	)
+	# a run reads the default book. Beside another choice of books it counts only if all it took is shown here, and as
+	# a whole: its shares do not say which entry they came from
+	data.other_book = set()
+	if filters.finance_book or not cint(filters.get("include_default_book_entries", 1)):
+		shown = {line.name for line in data.lines}
+		data.other_book = {
+			line.allocation_run
+			for line in lines
+			if line.gl_entry
+			and line.gl_entry not in shown
+			and filters.statement in (None, "", accounts[line.account].report_type)
+		}
+		lines = [line for line in lines if line.allocation_run not in data.other_book]
 
 	def key(line):
 		if filters.view == BY_ACCOUNT:
@@ -118,6 +133,12 @@ def message(data, cut, loaded, unknown):
 	if cut:
 		notes.append(
 			_("Not included, their period is only partly inside this one: {0}.").format(", ".join(cut))
+		)
+	if data.other_book:
+		notes.append(
+			_("Runs left out because they allocated entries of a finance book not shown here: {0}.").format(
+				", ".join(sorted(data.other_book))
+			)
 		)
 	if data.conflicts:
 		notes.append(profitability.conflict_note(data.conflicts))

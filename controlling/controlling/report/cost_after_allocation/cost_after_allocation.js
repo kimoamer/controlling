@@ -15,5 +15,7 @@ frappe.query_reports["Cost After Allocation"] = {
 		{ fieldname: "statement", label: __("Statement"), fieldtype: "Select", default: "Profit and Loss",
 			options: [{ value: "", label: "" }, { value: "Profit and Loss", label: __("Profit and Loss") },
 				{ value: "Balance Sheet", label: __("Balance Sheet") }] },
+		{ fieldname: "finance_book", label: __("Finance Book"), fieldtype: "Link", options: "Finance Book" },
+		{ fieldname: "include_default_book_entries", label: __("Include Default FB Entries"), fieldtype: "Check", default: 1 },
 	],
 };

@@ -514,3 +514,4 @@ Source Cost Center Sales,مبيعات مركز المصدر
 "Segment {0}: these returns name another cost center than their sale, and count where it was sold: {1}.",المرحلة {0}: هذه المرتجعات عليها مركز تكلفة غير مركز بيعها، وتُحتسب على مركز البيع: {1}.
 "Segment {0}: these sales have no cost center of the company, so nobody can say whose the item is in this channel. Its share stays without a customer: {1}.",المرحلة {0}: هذه المبيعات بلا مركز تكلفة من الشركة، فلا يمكن تحديد عملاء الصنف في هذه القناة. يبقى نصيبه بلا عميل: {1}.
 "{0}: {1} is not a cost center, so it has no sales of its own. Take the cost from a cost center, or choose All Company Sales.",{0}: {1} ليس مركز تكلفة، فلا توجد مبيعات خاصة به. خذ التكلفة من مركز تكلفة، أو اختر كل مبيعات الشركة.
+Runs left out because they allocated entries of a finance book not shown here: {0}.,تشغيلات لم تُحتسب لأنها وزعت قيودًا من دفتر مالية غير معروض هنا: {0}.

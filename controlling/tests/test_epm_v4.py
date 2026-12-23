@@ -158,3 +158,52 @@ class TestCasesOfV4(Channels):
 		again.refresh_preview()
 		self.assertEqual(shares(again), {A: 3333.35, B: 2666.68})
 		self.assertEqual(self.books(), books)
+
+	def test_cost_after_allocation_of_a_finance_book(self):
+		"""1,000 of every book, 200 of the default one and 500 of another. The report could show only the first two.
+		A run reads the default book, so beside another book's ledger it is left out as a whole, and named."""
+		account = self.full("Telephone Expenses")
+		books = [
+			frappe.get_doc(doctype="Finance Book", finance_book_name=f"_Test Ch {b}").insert().name
+			for b in "AB"
+		]
+		frappe.db.set_value("Company", self.company, "default_finance_book", books[0])
+		frappe.clear_document_cache("Company", self.company)
+		self.addCleanup(frappe.clear_document_cache, "Company", self.company)
+
+		def spend(amount, book=None):
+			rows = [
+				{"account": account, "debit_in_account_currency": amount, "cost_center": self.full(LOCAL)}
+			]
+			rows.append({"account": self.full("Cash"), "credit_in_account_currency": amount})
+			fields = {"company": self.company, "posting_date": "2027-02-10", "finance_book": book}
+			frappe.get_doc(doctype="Journal Entry", accounts=rows, **fields).insert().submit()
+
+		def read(**filters):
+			rows, note = self.report("Cost After Allocation", statement="Profit and Loss", **FEB, **filters)
+			return {r.cost_center.split(" - ")[0]: (r.ledger, r.result) for r in rows}, note
+
+		spend(1000)
+		other = {"finance_book": books[1], "include_default_book_entries": 0}
+		step = {"source": LOCAL, "account": "Telephone Expenses", "method": "Equal Parts"}
+		cycle = demo.cycle(self.company, "_Test Ch book", [step], [(1, EXPORT, {})])
+		shared = self.preview(cycle, FEB).submit()
+		self.assertEqual(
+			read(**other)[0], {LOCAL: (1000, 0), EXPORT: (0, 1000)}
+		)  # its entries are of every book
+		shared.cancel()
+
+		spend(200, books[0])
+		spend(500, books[1])
+		run = self.preview(cycle, FEB).submit()
+		self.assertEqual(run.moved, 1200)
+		for filters in ({}, {"finance_book": books[0], "include_default_book_entries": 1}):
+			found, note = read(**filters)
+			self.assertEqual(found, {LOCAL: (1200, 0), EXPORT: (0, 1200)})
+			self.assertNotIn(run.name, note)
+		found, note = read(**other)
+		self.assertEqual(found, {LOCAL: (1500, 1500)})
+		self.assertIn(run.name, note)
+		# the choice ERPNext refuses in its own statements
+		with self.assertRaisesRegex(frappe.ValidationError, "different finance book"):
+			read(finance_book=books[1], include_default_book_entries=1)
