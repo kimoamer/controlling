@@ -8,6 +8,7 @@ factory: 100,000 utilities, 4:3:2:1 -> 40,000 / 30,000 / 20,000 / 10,000; the 40
 
 import copy
 import unittest
+from collections import defaultdict
 
 import frappe
 from frappe.desk.query_report import run as run_report
@@ -117,17 +118,8 @@ class TestAllocation(FrappeTestCase):
 		self.assertEqual(before, self.ledger())
 
 	def books(self):
-		"""Trial balance by company and account, and the stock ledger: what no run may change."""
-		return (
-			frappe.db.sql(
-				"""select company, account, sum(debit), sum(credit), count(*) from `tabGL Entry`
-				where is_cancelled = 0 group by company, account order by company, account"""
-			),
-			frappe.db.sql(
-				"""select count(*), sum(stock_value_difference), sum(actual_qty) from `tabStock Ledger Entry`
-				where is_cancelled = 0"""
-			),
-		)
+		"""Of every company: what no run may change."""
+		return demo.books()
 
 	def test_books_unchanged_and_companies_apart(self):
 		"""Kit section 5: ledger, stock ledger and trial balance before preview, after preview, after approval
@@ -201,6 +193,50 @@ class TestAllocation(FrappeTestCase):
 			self.amounts(self.run_of(cycle)),
 			{"Program One": 66666.67, "Program Two": 33333.33, "Program Three": 0},
 		)
+
+	def test_full_cost_of_a_service(self):
+		"""Case G01: 20,000 of its own and its part of 100,000 by hours, for a company without stock."""
+		self.run_of(self.service_cycle).submit()
+		rows = run_report(
+			REPORT,
+			filters={
+				"company": self.service,
+				"statement": coverage.PL,
+				"view": "Cost Centers and Accounts",
+				**MARCH,
+			},
+			ignore_prepared_report=True,
+		)["result"]
+		cost = defaultdict(float)
+		for row in rows:
+			if isinstance(row, dict) and row["account"] in ("Salary - TASV", "Office Rent - TASV"):
+				cost[row["cost_center"].split(" - ")[0]] += row["result"]
+		self.assertEqual(
+			dict(cost),
+			{"Shared Services": 0, "Program One": 80000, "Program Two": 30000, "Program Three": 10000},
+		)
+
+	def test_a_basis_of_zero_or_of_another_measure(self):
+		"""Case G02: hours that are all zero divide nothing, and a figure measured for items is not one of programs.
+		A reading has no unit of its own: it is always in the unit of its figure."""
+		frappe.get_last_doc("Key Figure Reading", {"company": self.service}).cancel()
+		hours = {"Program One": 0, "Program Two": 0, "Program Three": 0}
+		demo.reading(self.service, "Demo Teaching Hours", hours, **MARCH)
+		run = self.run_of(self.service_cycle)
+		self.assertEqual((run.status, run.moved), ("Blocked", 0))
+		self.assertIn("basis of all targets together is zero", run.problems)
+		self.assertRaises(frappe.ValidationError, run.submit)
+
+		demo.key_figure("_Test Item Area", unit="Square Meter", target_type="Item")
+		step = {"source": "Shared Services", "method": "Key Figure", "key_figure": "_Test Item Area"}
+		with self.assertRaisesRegex(frappe.ValidationError, "is measured for"):
+			demo.cycle(self.service, "_Test wrong measure", [step], [(1, "Program One", {})])
+		demo.key_figure("_Test Rooms", unit="Square Meter")
+		reading = demo.reading(self.service, "_Test Rooms", {"Program One": 5}, **MARCH)
+		self.assertEqual((reading.unit, reading.reference), ("Square Meter", "Demo register"))
+		copy = frappe.copy_doc(reading)
+		copy.update({"docstatus": 0, "unit": "Hour", "from_date": "2026-04-01", "to_date": "2026-04-30"})
+		self.assertEqual(copy.insert().unit, "Square Meter")
 
 	def test_readings_must_cover_the_period_once(self):
 		figure = demo.key_figure("_Test Hours")

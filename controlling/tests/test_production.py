@@ -401,14 +401,7 @@ class TestProduction(FrappeTestCase):
 		)
 
 	def books(self):
-		return frappe.db.sql(
-			"""select (select count(*) from `tabGL Entry` where company = %(c)s and is_cancelled = 0),
-				(select sum(debit - credit) from `tabGL Entry` where company = %(c)s and is_cancelled = 0),
-				(select count(*) from `tabStock Ledger Entry` where company = %(c)s and is_cancelled = 0),
-				(select sum(stock_value_difference) from `tabStock Ledger Entry` where company = %(c)s
-					and is_cancelled = 0)""",
-			{"c": self.company},
-		)
+		return demo.books(self.company)
 
 	def preview(self):
 		return frappe.get_doc(doctype="Allocation Run", cycle=self.policy.name, **APRIL).insert()

@@ -41,25 +41,25 @@ def run(company="Demo University", from_date="2026-03-01", to_date="2026-03-31",
 	before = ledgers(company)
 	results = {}
 	try:
-		for case, cycles in (("two policies", (cycle, other.name)), ("same policy twice", (cycle, cycle))):
-			runs = [
-				frappe.get_doc(
-					doctype="Allocation Run", cycle=c, from_date=from_date, to_date=to_date
-				).insert()
-				for c in cycles
-			]
+		month = {"from_date": from_date, "to_date": to_date}
+		quarter = {**month, "from_date": str(frappe.utils.get_quarter_start(from_date))}
+		for case, jobs in (
+			("two policies", ({"cycle": cycle, **month}, {"cycle": other.name, **month})),
+			("same policy twice", ({"cycle": cycle, **month}, {"cycle": cycle, **month})),
+			("a month and its quarter", ({"cycle": other.name, **month}, {"cycle": other.name, **quarter})),
+		):
+			runs = [frappe.get_doc(doctype="Allocation Run", **job).insert() for job in jobs]
 			frappe.db.commit()
 			made += [r.name for r in runs]
 			results[case] = race(site, [r.name for r in runs])
-			results[case]["check"] = check(company, from_date, to_date, [r.name for r in runs])
+			results[case]["check"] = check(company, **quarter, names=[r.name for r in runs])
 			moved = [frappe.db.get_value("Allocation Run", n, "moved") for n in results[case]["applied"]]
 			for name in results[case]["applied"]:
 				frappe.get_doc("Allocation Run", name).cancel()
 			frappe.db.commit()
 			# reversed, the amount is open again: a new preview moves what the applied run moved
-			again = frappe.get_doc(
-				doctype="Allocation Run", cycle=cycles[0], from_date=from_date, to_date=to_date
-			).insert()
+			job = next(job for job, r in zip(jobs, runs, strict=True) if r.name in results[case]["applied"])
+			again = frappe.get_doc(doctype="Allocation Run", **job).insert()
 			made.append(again.name)
 			frappe.db.commit()
 			results[case]["after_reversal"] = (moved, again.moved)

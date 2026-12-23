@@ -18,6 +18,7 @@ from frappe.utils import cint, flt, getdate, today
 
 from controlling import coverage, management_lines
 from controlling.allocation import COST_CENTER, apportion
+from controlling.permissions import permitted
 
 SALES, COGS, FREIGHT, COMMISSION, SERVICE, OTHER = (
 	"Sales",
@@ -59,7 +60,7 @@ def read(filters):
 	out = SalesOfPeriod(filters).run() if filters.basis == SALE else posted(filters)
 	allowed = permitted()
 	if allowed:
-		seen = [p for p in out.parts if all(not p[f] or p[f] in names for f, names in allowed.items())]
+		seen = [part for part in out.parts if visible(part, allowed)]
 		out.restricted = out.restricted or len(seen) != len(out.parts)
 		out.parts = seen
 	return out
@@ -268,23 +269,8 @@ def cost_parts(line, units, links, references):
 	return out
 
 
-def permitted():
-	"""{dimension: names} the user is limited to. The ledger has no customer or item, so it cannot filter them."""
-	from frappe.permissions import get_user_permissions
-
-	found = get_user_permissions(frappe.session.user)
-	out = {}
-	for doctype, field in (
-		("Customer", "customer"),
-		("Customer Group", "customer_group"),
-		("Territory", "territory"),
-		("Item", "item_code"),
-		("Item Group", "item_group"),
-	):
-		names = {d.doc for d in found.get(doctype, []) if d.applicable_for in (None, "", INVOICE, DELIVERY)}
-		if names:
-			out[field] = names
-	return out
+def visible(row, allowed):
+	return all(not row[field] or row[field] in names for field, names in allowed.items())
 
 
 class Attribution:
@@ -486,6 +472,7 @@ class SalesOfPeriod:
 		self.filters = filters
 		self.company = filters.company
 		self.as_of = getdate(filters.as_of or today())
+		self.allowed = permitted()
 
 	def run(self):
 		self.read_invoices()
@@ -671,7 +658,7 @@ class SalesOfPeriod:
 		weights[""] = left
 		for name, units in apportion(part.units, weights).items():
 			if not name:
-				self.uninvoiced += units
+				self.uninvoiced += units if visible(row, self.allowed) else 0
 			elif name in self.sales:
 				self.keep(part, name, units)
 
@@ -765,10 +752,13 @@ def in_batches(names, reader):
 def sales_rows(kind, field, names):
 	"""Item rows of submitted invoices or deliveries, with what the analysis needs of their document."""
 	item = frappe.get_meta(f"{kind} Item")
+	original = ""
 	if kind == INVOICE:
 		# older ERPNext 15 does not keep the row's share of the document discount
 		shared = "i.distributed_discount_amount" if item.has_field("distributed_discount_amount") else "0"
-		extra = f"""i.sales_invoice_item original_row, i.sales_order, p.update_stock, p.total_commission, i.grant_commission,
+		original = f"left join `tab{kind} Item` o on o.name = i.sales_invoice_item"
+		extra = f"""i.sales_invoice_item original_row, i.cost_center sales_cost_center,
+			o.cost_center original_cost_center, i.sales_order, p.update_stock, p.total_commission, i.grant_commission,
 			i.discount_account, p.additional_discount_account, p.conversion_rate, i.base_amount,
 			i.discount_amount * i.qty row_discount, {shared} shared_discount"""
 	else:
@@ -780,7 +770,7 @@ def sales_rows(kind, field, names):
 				p.customer_name, p.customer_group, p.territory, i.item_code, i.item_name, i.item_group,
 				i.stock_qty, i.stock_uom, i.base_net_amount, i.total_weight, i.weight_uom, i.dn_detail,
 				i.so_detail, {extra}
-			from `tab{kind} Item` i join `tab{kind}` p on p.name = i.parent
+			from `tab{kind} Item` i join `tab{kind}` p on p.name = i.parent {original}
 			where p.docstatus = 1 and {field} in %s order by i.parent, i.idx""",
 			(batch,),
 			as_dict=True,

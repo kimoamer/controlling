@@ -19,7 +19,7 @@ from frappe.permissions import has_user_permission
 from frappe.utils import cint, flt, getdate
 from pypika.terms import Criterion
 
-from controlling import capabilities, management_lines
+from controlling import capabilities, management_lines, permissions
 
 # reason: rank. The first one of a line carries its amount, so amounts by main reason add up.
 REASONS = (
@@ -57,7 +57,8 @@ REASON_OF_PROOF = {AMOUNT: "REF_AMOUNT", UNCERTAIN: "SPLIT_UNCERTAIN", NONE: "RE
 def read(filters):
 	"""{lines, currency, mapping_note, restricted, changed_runs} for the filters of the coverage report.
 
-	`amount` of a line is what the ledger holds, `open` what no applied Allocation Run has moved yet."""
+	`amount` of a line is what the ledger holds, `open` what no applied Allocation Run has moved yet. With
+	own_customers, documents of customers the user may not see are left out, as those of a cost center are."""
 	filters = frappe._dict(filters)
 	check_filters(filters)
 	accounts = get_accounts(filters.company)
@@ -257,9 +258,13 @@ def read_ledger(filters, accounts):
 	)
 	sql, params = query.walk()
 	everything = sql
-	match = build_match_conditions("GL Entry")
+	match = [condition for condition in (build_match_conditions("GL Entry"),) if condition]
+	own = permissions.customers() if filters.get("own_customers") else None
+	if own:
+		# Frappe has doubled the percent signs of its own condition already
+		match.append(f"not {permissions.is_hidden_voucher(own)}".replace("%", "%%"))
 	if match:
-		sql += " and " + match
+		sql += " and " + " and ".join(match)
 	sql += " order by `tabGL Entry`.`posting_date`, `tabGL Entry`.`name`"
 	lines = frappe.db.sql(sql, params, as_dict=True)
 	# a permission for a whole company, say, has conditions but hides nothing of it

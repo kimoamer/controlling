@@ -107,14 +107,7 @@ class TestTwoMonths(FrappeTestCase):
 		return (*(sum(flt(s.get(f)) for s in run.segments) for f in HOLDS), flt(run.moved))
 
 	def books(self):
-		return frappe.db.sql(
-			"""select (select count(*) from `tabGL Entry` where company = %(c)s),
-				(select sum(debit) from `tabGL Entry` where company = %(c)s and is_cancelled = 0),
-				(select count(*) from `tabStock Ledger Entry` where company = %(c)s),
-				(select sum(stock_value_difference) from `tabStock Ledger Entry` where company = %(c)s
-					and is_cancelled = 0)""",
-			{"c": self.company},
-		)
+		return demo.books(self.company)
 
 	def overhead(self, period, item=PRODUCT):
 		rows = run_report(

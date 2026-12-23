@@ -2,6 +2,70 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.10.1 - 2026-12-23
+
+What a user limited to some customers can take out of the site. Found by exporting the files the browser asks for: a
+user of one customer could export the shares of all of them. No figure, fingerprint or applied run changes, and nothing
+changes for a user without such a limit. No new fields; `bench migrate` is not needed, restart the bench.
+
+### Fixed
+- An *Allocation Run* names customers in its tables, or gives cost straight to them, and Frappe filters a document only
+  by its own links. A user with a User Permission on Customer, Customer Group or Territory could read and export every
+  customer's share from it. Such a user no longer sees a run that divides cost among customers, or gives it to one of
+  the others; nor a cycle, a key figure reading, a line item or a sales cost link that names one of the others. Their
+  own line items are still there. Preparing such a run is refused too, for the preview would show the figures.
+- *Cost Center and Statement Coverage* and *Cost After Allocation* leave out the documents of customers the user may
+  not see, and say that the result is not the whole company. The ledger's lines showed them with their amounts.
+- *Sales Profitability* by sales of the period: the cost of goods delivered and not invoiced, in the note above the
+  report, counted every customer's.
+
+### Tests
+- `test_epm_exports`: the files of the Export button and of the lists, as CSV and Excel, through the request the browser
+  sends and read back; prepared reports; an export without the right. Six of its ten cases fail on 0.10.0.
+- One item in both channels is followed through approval and reversal, not the preview only, in both orders of its
+  steps; so is a cost on a center that sells nothing. The preview's shares, the line items, the reports and the files
+  agree.
+- The example of one item in two channels is built with all its goods received first. Built by hand on a site without a
+  scheduler, its export sale had no cost: ERPNext had put the revaluation in a queue. The tests never saw it.
+- "The books did not change" compares every column of every row of both ledgers. It compared counts and sums.
+
+## 0.10.0 - 2026-12-23
+
+The part of plan v4 that belongs to this app: whose customers a channel's cost belongs to when several channels sell
+the same item, and the January 2027 example. New fields: run `bench migrate`. A cycle that does not use the new
+setting gives the figures and the fingerprint it gave in 0.9.0, and no applied run is changed.
+
+### Added
+- *Customer Allocation Scope* on a segment that divides its items among customers. *Source Cost Center Sales*: only
+  what was sold on the segment's own cost center, or on one under it, by the cost center of the invoice's row. Before,
+  local freight of 36,000 on an item gave 9,000 to an export customer who bought the same item. *All Company Sales*,
+  or blank, stays as it was.
+- The preview names the scope, what other centers sold and was not counted, returns booked on another center than
+  their sale, and sales with no center of the company. An item with such a sale keeps its share without a customer.
+
+### Changed
+- *Production Loading Review* of an Allocation Run is labelled *Review Notes*: it also names customers, channels and
+  sales now. The field is the same.
+
+### Fixed
+- A run prepared in one language could not be approved in another when it had review notes: the translated notes looked
+  like a change of the ledger. They are compared in the language of the preview now.
+- *Cost After Allocation* could not choose a finance book: it always showed the default one, so a company that keeps
+  another book did not find its ledger there. It has the filters of ERPNext's own statements now. A run reads the
+  default book. It is left out as a whole, and named, when it allocated entries the chosen book does not have.
+
+### Tests
+- `test_epm_channels`: the January 2027 example with settings only, then one item in two channels. The restricted case
+  was written first and failed on 0.9.0 with 20,250 / 6,750 / 9,000 instead of 27,000 / 9,000 / 0.
+- `test_epm_v4`, and new cases in `test_allocation` and `test_profitability`: the pool of A06 with a merged line, a
+  standard allocation that starts inside the period, three months of changing weights, a zero basis, commission given
+  back, freight accrued then billed, trade and payment discounts. No earlier expectation changed.
+- `controlling.tests.channels.create` builds the example on a test site, to try by hand.
+
+### Not in 0.10.0
+- Choosing other cost centers than the source for the sales. No case needed it: an earlier segment brings the cost to
+  the channel's center, see rule 23.
+
 ## 0.9.0 - 2026-12-23
 
 The part of plan v3 that belongs to this app: its January example and the cases V3-C01 to V3-C06 with real documents,
