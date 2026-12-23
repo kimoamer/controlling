@@ -18,11 +18,10 @@ changes for a user without such a limit. No new fields; `bench migrate` is not n
   not see, and say that the result is not the whole company. The ledger's lines showed them with their amounts.
 - *Sales Profitability* by sales of the period: the cost of goods delivered and not invoiced, in the note above the
   report, counted every customer's.
-- A User Permission on a name with a `%` stopped every report that reads the ledger.
 
 ### Tests
 - `test_epm_exports`: the files of the Export button and of the lists, as CSV and Excel, through the request the browser
-  sends and read back; prepared reports; an export without the right. Four of its cases failed on 0.10.0.
+  sends and read back; prepared reports; an export without the right. Six of its ten cases fail on 0.10.0.
 - One item in both channels is followed through approval and reversal, not the preview only, in both orders of its
   steps; so is a cost on a center that sells nothing. The preview's shares, the line items, the reports and the files
   agree.

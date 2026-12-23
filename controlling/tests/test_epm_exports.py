@@ -177,14 +177,16 @@ class TestExports(Channels):
 		self.assertEqual([(line.holder, line.amount) for line in lines], [(WAHA, 18000)])
 
 	def test_a_preview_of_a_user_of_one_customer(self):
-		"""Who prepares is shown the figures at once, before any list or form asks for the right to read them."""
+		"""Who prepares is shown the figures at once, before any list or form asks for the right to read them. By what
+		customers bought it was refused already, for want of their invoices; cost given to them by name was not."""
 		self.run_.reload().cancel()
-		cycle = frappe.get_doc("Allocation Cycle", self.run_.cycle)
+		cycles = frappe.get_doc("Allocation Cycle", self.run_.cycle), self.direct_policy()
 		whole, limited = self.user("Accounts User"), self.user("Accounts User", Customer=WAHA)
-		frappe.set_user(limited)
-		self.assertRaises(frappe.PermissionError, self.preview, cycle)
-		frappe.set_user(whole)
-		self.assertEqual(self.preview(cycle).status, "Preview")
+		for cycle in cycles:
+			frappe.set_user(limited)
+			self.assertRaises(frappe.PermissionError, self.preview, cycle)
+			frappe.set_user(whole)
+			self.assertEqual(self.preview(cycle).status, "Preview")
 
 	def test_cost_links_of_a_user_of_one_customer(self):
 		bill = frappe.db.get_value("Purchase Invoice", {"company": self.company, "docstatus": 1})
@@ -242,6 +244,14 @@ class TestExports(Channels):
 		self.assertIn(WAHA, json.dumps(rows))
 		self.assertEqual(self.listing("Allocation Run", company=self.company), [])
 		self.assertFalse(frappe.has_permission("Allocation Run", doc=self.run_.name))
+
+	def test_a_limit_to_a_name_with_a_percent_sign(self):
+		"""Frappe's own condition is used as it comes; the one of customers is in the case above."""
+		center = self.center("Fair 5%").name
+		self.spend("Fair 5%", 700)
+		frappe.set_user(self.user("Accounts User", Cost_Center=center))
+		rows = self.download("Cost Center and Statement Coverage", view="Lines", statement="Profit and Loss")
+		self.assertEqual([(r["Cost Center"], flt(r.Debit)) for r in rows], [(center, 700)])
 
 	def test_goods_delivered_and_not_invoiced(self):
 		"""The note of Sales Profitability gives their cost: only of the user's own customers."""

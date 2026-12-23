@@ -261,9 +261,10 @@ def read_ledger(filters, accounts):
 	match = [condition for condition in (build_match_conditions("GL Entry"),) if condition]
 	own = permissions.customers() if filters.get("own_customers") else None
 	if own:
-		match.append(f"not {permissions.is_hidden_voucher(own)}")
+		# Frappe has doubled the percent signs of its own condition already
+		match.append(f"not {permissions.is_hidden_voucher(own)}".replace("%", "%%"))
 	if match:
-		sql += " and " + " and ".join(match).replace("%", "%%")
+		sql += " and " + " and ".join(match)
 	sql += " order by `tabGL Entry`.`posting_date`, `tabGL Entry`.`name`"
 	lines = frappe.db.sql(sql, params, as_dict=True)
 	# a permission for a whole company, say, has conditions but hides nothing of it

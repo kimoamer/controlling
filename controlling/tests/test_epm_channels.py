@@ -88,6 +88,19 @@ class Channels(January):
 			for key, value in before.items():
 				setattr(frappe.local, key, value)
 
+	def spend(self, center, amount, date="2027-01-29", account="Marketing Expenses", **fields):
+		return demo.journal(self.company, date, account, {center: amount}, **fields)
+
+	def center(self, title, parent=None, is_group=0):
+		top = self.full(parent or self.company)
+		return frappe.get_doc(
+			doctype="Cost Center",
+			cost_center_name=title,
+			company=self.company,
+			parent_cost_center=top,
+			is_group=is_group,
+		).insert()
+
 	def customers(self, run, sequence=10, item=A):
 		"""{customer: amount} of one product in one step."""
 		return {
@@ -207,19 +220,6 @@ class TestOneProductInTwoChannels(Channels):
 		rows = [(code, quantity, fields.pop("rate", 1000))]
 		date = fields.pop("date", "2027-01-20")
 		return sales.invoice(self.company, date, sales.customer(buyer), rows, center, **fields)
-
-	def spend(self, center, amount, date="2027-01-29", account="Marketing Expenses", **fields):
-		return demo.journal(self.company, date, account, {center: amount}, **fields)
-
-	def center(self, title, parent=None, is_group=0):
-		top = self.full(parent or self.company)
-		return frappe.get_doc(
-			doctype="Cost Center",
-			cost_center_name=title,
-			company=self.company,
-			parent_cost_center=top,
-			is_group=is_group,
-		).insert()
 
 	def test_all_company_sales(self):
 		"""What a cycle of 0.9.0 does, and still does unless the policy says otherwise."""
