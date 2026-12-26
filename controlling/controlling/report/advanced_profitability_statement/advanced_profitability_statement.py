@@ -65,7 +65,7 @@ def statement_columns(data, filters):
 			if kind == "percent":
 				one = {**column(f"{name}_{kind}", label, "Percent", 120), "precision": 1}
 			else:
-				one = {**money(f"{name}_{kind}", label), "width": 150}
+				one = {**money(f"{name}_{kind}", label), "width": 170}
 			columns.append(
 				{**one, "member": [cstr(value) if value is not None else None for value in member]}
 			)

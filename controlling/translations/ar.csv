@@ -589,7 +589,6 @@ Tariff,التعريفة
 With a quantity: the weight is quantity times tariff.,مع كمية: الوزن هو الكمية في التعريفة.
 "Weight, Percent or Amount",الوزن أو النسبة أو المبلغ
 Weight,وزن
-Percent,نسبة
 Monthly Allocation Document,مستند التوزيع الشهري
 Document Of,مستند
 New or Reused,جديد أم مستخدم من قبل
@@ -728,8 +727,6 @@ Discounts on Invoices,خصومات على الفواتير
 Commercial Discounts,خصومات تجارية
 Sales Without Invoice Rows,مبيعات بلا سطور فواتير
 Cost of Goods Sold,تكلفة البضاعة المباعة
-Gross Profit,مجمل الربح
-Commission,العمولات
 Profit Before Administration,الربح قبل المصروفات الإدارية
 Factory Cost Less Loaded on Goods,تكلفة المصنع بعد خصم المحمّل على الإنتاج
 Administration and Overhead,المصروفات الإدارية والعمومية
@@ -742,9 +739,7 @@ Left After Giving,المتبقي بعد الإعطاء
 Result After Allocation,النتيجة بعد التوزيع
 Unidentified COGS,تكلفة مبيعات غير محددة المكونات
 Purchased Goods,بضاعة مشتراة
-Raw Material,الخامات
 Packaging,التعبئة والتغليف
-Depreciation,الإهلاك
 Other Conversion,تكاليف تحويل أخرى
 Operation Mark,علامة عملية التشغيل
 Approved Evidence,سند معتمد
@@ -762,14 +757,12 @@ Whole Period,الفترة كلها
 The division of {0} changed while this was waiting. Reload and try again.,تغيّر تقسيم {0} أثناء الانتظار. أعد التحميل وحاول مرة أخرى.
 Still Open,مفتوح
 Open Amount,المفتوح
-Allocated,موزع
 Reused,مستخدم من قبل
 New,جديد
 Active,نشط
 Financial Statement Template,قالب القوائم المالية
 Entries Behind the Figures,القيود وراء الأرقام
 "The Profitability Component of these accounts is blank, so they are under Other Income or Other Expenses, below the operating profit: {0}",بند الربحية فارغ على هذه الحسابات، فتظهر تحت الإيرادات الأخرى أو المصروفات الأخرى بعد ربح التشغيل: {0}
-Complete,مكتمل
 Divided,موزع
 Unallocated,غير موزع
 No Item,بلا صنف
@@ -792,3 +785,7 @@ Production,الإنتاج
 Goods Sold,المباع
 Purchases and Other Movements,مشتريات وحركات أخرى
 Closing Stock,مخزون آخر المدة
+Preview Language,لغة المعاينة
+Hour,ساعة
+Gross Profit %,نسبة مجمل الربح
+Allocated,موزع,Monthly Allocation Source

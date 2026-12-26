@@ -15,7 +15,11 @@
 		filters: [
 			{ fieldname: "company", label: __("Company"), fieldtype: "Link", options: "Company", reqd: 1,
 				default: frappe.defaults.get_user_default("Company"),
-				on_change: () => frappe.query_report.set_filter_value({ release: "", center: "" }) },
+				on_change(report) {
+					const opening = report._no_refresh; // a link fills the filters one by one: no run before the last
+					report.set_filter_value({ release: "", center: "" });
+					report._no_refresh = opening;
+				} },
 			{ fieldname: "from_date", label: __("From Date"), fieldtype: "Date", reqd: 1,
 				default: frappe.datetime.month_start() },
 			{ fieldname: "to_date", label: __("To Date"), fieldtype: "Date", reqd: 1,
