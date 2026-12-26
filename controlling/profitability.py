@@ -71,7 +71,9 @@ def read(filters):
 
 def posted(filters, data=None):
 	"""data: the lines coverage.read already gave for the account and cost centers of these filters. Without it,
-	the whole company: this report's own filters choose among the parts, not among the lines."""
+	the whole company: this report's own filters choose among the parts, not among the lines.
+
+	runs: names of the applied runs to count, None for all of them. An empty list is none of them."""
 	period = (filters.company, filters.from_date, filters.to_date)
 	scope = filters if data else frappe._dict(company=filters.company)
 	data = data or coverage.read(
@@ -96,7 +98,10 @@ def posted(filters, data=None):
 		and engine.accounts[m.account].report_type == coverage.PL
 		and m.account in accounts
 		and (centers is None or m.cost_center in centers)
+		and (filters.get("runs") is None or m.allocation_run in filters.runs)
 	]
+	other_book = runs_of_another_book(filters, moves, data.lines)
+	moves = [m for m in moves if m.allocation_run not in other_book]
 	engine.load(data.lines)
 	reserved = linked_amounts(data.lines, engine.units, engine.links, engine.references)
 	moves, conflicts = reconcile_moves(data.lines, moves, reserved, engine.units)
@@ -113,8 +118,21 @@ def posted(filters, data=None):
 		changed_runs=data.changed_runs,
 		conflicts=conflicts,
 		cut_runs=cut,
+		other_book=sorted(other_book),
 		uninvoiced=0,
+		taken={entry: engine.money(-units) for entry, units in moved.items()},
+		moves=moves,
+		sales=[row for rows in engine.rows.values() for row in rows],
 	)
+
+
+def runs_of_another_book(filters, moves, lines):
+	"""A run reads the default book. Beside another choice of books it counts only if all it took is shown here,
+	and as a whole: its shares do not say which entry they came from."""
+	if not filters.get("finance_book") and cint(filters.get("include_default_book_entries", 1)):
+		return set()
+	shown = {line.name for line in lines}
+	return {move.allocation_run for move in moves if move.gl_entry and move.gl_entry not in shown}
 
 
 def beneficiary_measures(filters, data):
@@ -469,6 +487,9 @@ class Attribution:
 				self.units(move.amount),
 				RUN if detail else NONE,
 				run=move.allocation_run,
+				origin_cost_center=move.origin_cost_center,
+				holder_type=move.holder_type,
+				holder=move.holder,
 				**holder,
 			)
 
@@ -770,7 +791,7 @@ def sales_rows(kind, field, names):
 			i.discount_account, p.additional_discount_account, p.conversion_rate, i.base_amount,
 			i.discount_amount * i.qty row_discount, {shared} shared_discount"""
 	else:
-		extra = "i.si_detail"
+		extra = "i.si_detail, i.cost_center sales_cost_center, null original_cost_center"
 	channel, sold = channels.columns(kind)
 	rows = in_batches(
 		names,
