@@ -298,7 +298,7 @@ class TestActual(FrappeTestCase):
 		doc = frappe.get_doc(doctype="User", email=name, first_name="Actual", send_welcome_email=0).insert()
 		doc.add_roles(*roles)
 		for kind, value in limits:
-			frappe.get_doc(doctype="User Permission", user=name, allow=kind, for_value=value).insert()
+			demo.permit(name, kind, value)
 		frappe.clear_cache(user=name)
 		frappe.set_user(name)
 

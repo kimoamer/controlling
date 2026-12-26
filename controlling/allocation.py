@@ -121,7 +121,7 @@ def compute(cycle, from_date, to_date, lock=False, read_again=False):
 			frappe.PermissionError,
 		)
 	# Resolve sales commitments once per preview, after verifying the company's scope.
-	from controlling import management_lines, production, profitability
+	from controlling import loading, management_lines, production, profitability
 
 	calc = Calculation(cycle, from_date, to_date, data)
 	reserved = profitability.reserved_costs(data.lines, calc.units)
@@ -130,14 +130,16 @@ def compute(cycle, from_date, to_date, lock=False, read_again=False):
 	if data.history or any(line.runs for line in data.lines):
 		prior = management_lines.used_by_cycle(cycle.name, from_date, to_date, lock)
 	if products:
-		loaded = production.loading_credits(data.lines)
+		unread = loading.unread(data.lines, cycle.company, from_date, to_date)
+		# a cost nobody proved is on the goods all the same
+		loaded = production.loading_credits(data.lines).union(*(row.credits for row in unread))
 		accounts = coverage.get_accounts(cycle.company)
 		components = {name: account.loading_component for name, account in accounts.items()}
 
 	def calculate(calc, saved):
 		calc.reserved, calc.prior = reserved, prior
 		if products:
-			calc.credits, calc.components = loaded, components
+			calc.credits, calc.components, calc.unread = loaded, components, unread
 			calc.read_loading(production.loading_rows(data.lines, cycle.company, saved))
 		return calc.run()
 
@@ -195,12 +197,13 @@ def explain_changes(changes, out, other, read_again):
 			)
 			for workstation, charged, rate in change.rates
 		)
-		note = _("{0}: a reversed run read its loading as {1}; it reads now as {2}. {3}.")
-		if change.other_amount:
+		note = _("{0}: a reversed run read its loading as {1}; it reads now as {2}.")
+		if change.gone:
 			note = _(
-				"{0}: a reversed run read its loading as {1}. The entry's amount is another now, so that reading cannot be used again; it reads now as {2}. {3}."
+				"{0}: a reversed run read its loading as {1}. The entry's amount is another now, or its evidence, so that reading cannot be used again; it reads now as {2}."
 			)
-		notes.append(note.format(voucher, parts(change.then), parts(change.now), rates))
+		note = note.format(voucher, parts(change.then), parts(change.now))
+		notes.append(f"{note} {rates}." if rates else note)
 	if len(changes) > SHOWN:
 		notes.append(_("{0} more").format(len(changes) - SHOWN))
 
@@ -266,6 +269,7 @@ class Calculation:
 		self.loading, self.loading_unknown, self.loading_nowhere = {}, {}, 0
 		self.components = {}  # account: the workstation rate component it pays for
 		self.credits = set()  # GL Entry: the ledger's credit for operating cost loaded on goods
+		self.unread = []  # rows of loading.unread: cost on goods that nobody can say the origin of
 		self.by_name = {line.name: line for line in data.lines}
 		self.dates = {  # stock entry: its date
 			line.voucher_no: getdate(line.posting_date)
@@ -318,13 +322,7 @@ class Calculation:
 		if self.temporary.problem and any(s.temporary for s in out.segments):
 			out.review.append(self.temporary.problem)
 		products = any(s.target_type != COST_CENTER for s in self.cycle.segments)
-		if products and self.loading_nowhere is None:
-			out.review.append(
-				_(
-					"This ERPNext does not mark operating cost on stock entries: what goods already carry is unknown."
-				)
-			)
-		elif products and self.loading_nowhere:
+		if products and self.loading_nowhere:
 			out.review.append(
 				_("{0} loaded on goods cannot be traced to a department. Review before approval.").format(
 					self.money(self.loading_nowhere)
@@ -506,17 +504,14 @@ class Calculation:
 		for row in rows or ():
 			months[coverage.month(self.dates[row[0]])].append(row)
 		for month in sorted({coverage.month(line.posting_date) for line in self.data.lines}):
-			known, unknown, nowhere = production.loading_by_component(None if rows is None else months[month])
+			known, unknown, nowhere = production.loading_by_component(months[month])
 			for (center, component), amount in known.items():
 				if self.units(amount) > 0:
 					self.loading[center, component, month] = self.units(amount)
 			for center, amount in unknown.items():
 				if self.units(amount) > 0:
 					self.loading_unknown[center, month] = self.units(amount)
-			if nowhere is None:
-				self.loading_nowhere = None
-			elif self.loading_nowhere is not None:
-				self.loading_nowhere += self.units(nowhere)
+			self.loading_nowhere += self.units(nowhere)
 
 	def received_holds(self):
 		"""[(origin, account, month, amount)] held of cost after a step moved it to another center: its lines are
@@ -554,14 +549,14 @@ class Calculation:
 					)
 			gone, changed = self.gone(met.keys() - self.dates.keys(), dates), []
 			unsaved = run.loading_met is not None and run.loading is None
-			if unsaved and rows is not None:
+			if unsaved:
 				known = sum(sum(parts.values()) for parts in met.values())
 				held = [row for row in history.rows if row.allocation_run == run.name and row.met]
 				coins[run.name] = max(0, sum(self.units(row.met) for row in held) - known)
 				# where a move took a share of the cost, the lines hold that share of what the run met
 				sure[run.name] = self.inside(run) and all(row.gl_entry for row in held)
 			for voucher, parts in sorted(met.items()):
-				if voucher not in self.dates or rows is None:
+				if voucher not in self.dates:
 					continue
 				if unsaved:
 					over = self.match_unsaved(left.get(voucher, {}), parts)
@@ -589,8 +584,6 @@ class Calculation:
 		for run in history.runs:  # once every run took its own, what is open is open for all of them
 			if run.name in coins:
 				self.place_coins(run, coins[run.name], sure[run.name], left)
-		if rows is None:
-			return None
 		self.loading_open = {
 			(*key, voucher): u for voucher, parts in left.items() for key, u in parts.items()
 		}
@@ -905,7 +898,7 @@ class Calculation:
 		and loading whose component is unknown, may be an account without a component: as much of those is
 		held as a separate, precautionary balance that never uses up confirmed loading. Each amount is shared
 		over the accounts by their cost, so the result is the same whichever step meets an account first.
-		When ERPNext marks no loading at all, every account with a component is pending review.
+		In a month with cost on goods that nobody can say the origin of, the rest waits too, see hold_unread.
 
 		Loading meets cost of the month of its stock entry only, whatever the period of the run: one approval of
 		two months holds what an approval of each would. What a month does not meet stays in it, see
@@ -985,16 +978,6 @@ class Calculation:
 			for account in accounts:
 				by_component[self.components.get(account)].append(account)
 			unclassified = sorted(by_component.pop(None, []))
-			if self.loading_nowhere is None:
-				for component, names in sorted(by_component.items()):
-					total = sum(cost[center, a, month] for a in names)
-					share("pending_review", total, names)
-					review.append(
-						_(
-							"{0}, {1}: {2} pending review. Its accounts are loaded through operation rates, and this ERPNext does not show what goods already carry."
-						).format(where, _(component), self.money(total))
-					)
-				continue
 			spare = {}  # component: loading of the department no classified account absorbed
 			for component in sorted(
 				{*by_component, *(k for c, k, m in self.loading if (c, m) == (center, month))}
@@ -1078,12 +1061,59 @@ class Calculation:
 						"{0}: {1} held for review, since goods already carry operating cost of this department whose cost component is unknown."
 					).format(where, self.money(others))
 				)
+		self.hold_unread(cost)
 		for origin, holds in self.reservation.items():
 			rest = {key: units for key, units in lines[origin].items() if key not in late[origin]}
 			self.tags.update(place(holds, [late[origin], rest]))
 		self.explain_late_invoices(invoices)
 		self.met = {key: units for key, units in self.met.items() if units}
 		self.explain_unmet()
+
+	def hold_unread(self, cost):
+		"""Hold the cost that may be on goods already, where nobody can say what the goods carry: in the month of the
+		stock entry, all that is left of the accounts loaded on goods, whatever their department. The others are free,
+		but for what the ledger's whole cost of those accounts, less the loading that is known, is short of it."""
+		months = defaultdict(list)
+		for row in self.unread:
+			months[coverage.month(row.posting_date)].append(row)
+		room = defaultdict(int)
+		for line in self.data.lines if months else ():
+			if self.components.get(line.account):
+				room[coverage.month(line.posting_date)] += self.units(line.amount)
+		for row in self.loading_read or ():
+			room[coverage.month(self.dates[row[0]])] -= self.units(row[3])
+		for month, rows in sorted(months.items()):
+			classified, others = {}, {}
+			for (center, account, of), units in cost.items():
+				units -= sum(self.reservation[center, account, of].values())
+				if of == month and units > 0:
+					(classified if self.components.get(account) else others)[center, account, month] = units
+			whole = sum(self.units(row.left) for row in rows)
+			short = max(whole - max(room[month], 0), 0)
+			held = {**classified, **apportion(min(short, sum(others.values())), others)}
+			for origin, units in held.items():
+				self.reservation[origin]["pending_review"] += units
+			if not sum(held.values()):
+				continue
+			names = [
+				f"{row.stock_entry} {row.left:g}"
+				for row in sorted(rows, key=lambda r: (-r.left, r.stock_entry, r.idx))
+			]
+			if len(names) > SHOWN:
+				names[SHOWN:] = [_("{0} more").format(len(names) - SHOWN)]
+			self.out.review.append(
+				_(
+					"{0}: {1} put on goods has no proof of the account and the department it came from: {2}. {3} that may be on goods already is held for review."
+				).format(month, self.money(whole), ", ".join(names), self.money(sum(held.values())))
+			)
+			if any(not row.marked for row in rows):
+				self.out.review.append(_("Approve a Loading Evidence for it, then preview again."))
+			if any(row.marked for row in rows):
+				self.out.review.append(
+					_(
+						"This ERPNext marks a corrective cost without its operation, and no evidence can be given for a marked cost: {0}."
+					).format(", ".join(sorted({row.stock_entry for row in rows if row.marked})[:SHOWN]))
+				)
 
 	def explain_late_invoices(self, invoices):
 		"""Name the invoices whose supplier dated them in a month before the one they are posted in. They count

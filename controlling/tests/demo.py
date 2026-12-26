@@ -122,6 +122,21 @@ def open_year(company, year):
 			doc.save()
 
 
+def permit(user, allow, value):
+	"""Limit a user to a record. A limit to a cost center closes the whole company in ERPNext v15.62.0, unless the user
+	may also see the cost centers that Company names for rounding and depreciation; a later version overlooks them.
+	Returns the records the user may see."""
+	values = {value}
+	if allow == "Cost Center":
+		company = frappe.get_cached_doc("Company", frappe.db.get_value(allow, value, "company"))
+		for field in company.meta.get("fields", {"options": allow}):
+			if not field.ignore_user_permissions and company.get(field.fieldname):
+				values.add(company.get(field.fieldname))
+	for name in sorted(values):
+		frappe.get_doc(doctype="User Permission", user=user, allow=allow, for_value=name).insert()
+	return values
+
+
 def add_centers(activity):
 	for center in activity["centers"]:
 		if not frappe.db.exists("Cost Center", f"{center} - {activity['abbr']}"):

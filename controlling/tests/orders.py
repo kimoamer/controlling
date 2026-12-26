@@ -3,6 +3,7 @@
 import frappe
 from frappe.utils import add_to_date, flt
 
+from controlling import loading
 from controlling.tests.demo import full_name, journal
 from controlling.tests.sales import item, master, receive
 
@@ -121,6 +122,59 @@ def produce(doc, qty, date, used=None, purpose="Manufacture", submit=True):
 	entry.insert()
 	doc.reload()
 	return entry.submit() if submit else entry
+
+
+def marked():
+	"""Whether this ERPNext marks the cost of an operation on the stock entry (v15.62.0 does not)."""
+	return loading.has("has_operating_cost") and loading.has("operation_id")
+
+
+def needs_marks(test, why):
+	if not marked():
+		test.skipTest(f"This ERPNext does not mark the cost of an operation on the stock entry: {why}")
+
+
+def prove(entry):
+	"""Where ERPNext marks no operation, a person says what the mark would: the entry's one operation, by the rates of its
+	workstation, on the accounts that are declared to be loaded through them. Returns the evidence, if there is any."""
+	(operation,) = frappe.get_doc("Work Order", entry.work_order).operations
+	station = frappe.get_doc("Workstation", operation.workstation)
+	rates = {
+		"Labour": flt(station.hour_rate_labour),
+		"Electricity": flt(station.hour_rate_electricity),
+		"Consumable": flt(station.hour_rate_consumable),
+		"Rent": flt(station.hour_rate_rent),
+	}
+	rows = []
+	for cost in entry.additional_costs:
+		for component, rate in rates.items():
+			account = frappe.db.get_value(
+				"Account", {"company": entry.company, "controlling_loading_component": component}
+			)
+			if rate and account:
+				rows.append(
+					{
+						"stock_entry": entry.name,
+						"cost_row": cost.name,
+						"expense_account": account,
+						"cost_center": station.controlling_cost_center,
+						"amount": flt(cost.base_amount * rate / sum(rates.values()), 2),
+					}
+				)
+	if marked() or not rows:
+		return
+	return (
+		frappe.get_doc(
+			doctype="Loading Evidence",
+			company=entry.company,
+			from_date=entry.posting_date,
+			to_date=entry.posting_date,
+			reference="Work order",
+			rows=rows,
+		)
+		.insert()
+		.submit()
+	)
 
 
 def price(company, center, hours, fixed=0, variable=0, start="2026-04-01", end="2026-04-30", submit=True):

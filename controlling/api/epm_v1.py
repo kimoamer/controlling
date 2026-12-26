@@ -512,7 +512,7 @@ class Actual:
 			if others:
 				continue
 			parts = defaultdict(int)
-			for (_center, component), units in (cells or {}).get(voucher, {}).items():
+			for (_center, component), units in cells.get(voucher, {}).items():
 				parts[component] += round(units)
 			whole = -self.units(line.amount)
 			parts[None] += whole - sum(parts.values())
@@ -672,7 +672,9 @@ class Actual:
 					coverage=UNIDENTIFIED if name == cogs.UNIDENTIFIED else posting["coverage"],
 					stock_ledger_entry=", ".join(sorted(goods.entries)) or None,
 					manufacturing_document=next(iter(goods.made_by)) if len(goods.made_by) == 1 else None,
-					batch_no=next(iter(goods.batch)) if len(goods.batch) == 1 else None,
+					batch_no=next(iter(goods.batch))
+					if len(goods.batch) == 1 and not goods.unbatched
+					else None,
 				)
 			)
 

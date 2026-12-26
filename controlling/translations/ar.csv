@@ -404,7 +404,6 @@ Runs omitted because they overlap direct sales costs. Review and reverse if need
 Unclassified Additional Costs,تكاليف إضافية قيد المراجعة
 Operating Cost Less Identified Loading,تكلفة التشغيل بعد خصم التحميل المثبت
 Unclassified charges require review. Incurred costs and variances for these orders are pending.,تحتاج الرسوم غير المصنفة إلى مراجعة. التكلفة والفروق لهذه الأوامر معلقة.
-Operation references are unavailable. Loading remains at the posted center.,مراجع العمليات غير متاحة. يظل التحميل على مركز القيد.
 Unconsumed Before Eligibility Checks,المتبقي قبل فحص أهلية التوزيع
 Goods already carry {0} from {1}. Check component overlap before allocating to products.,سبق تحميل {0} من قسم {1} على الإنتاج. راجع مكونات التكلفة قبل توزيعها على الأصناف.
 Some loading could not be traced to a department. Review before approval.,تعذّر تحديد القسم لجزء من التحميل. راجعه قبل الاعتماد.
@@ -426,7 +425,9 @@ The share of the source is smaller than the smallest unit of the currency.,نص�
 The source lines add up to zero in this period.,مجموع سطور المصدر صفر في هذه الفترة.
 The workstation hour rate that charges this cost to goods. An allocation to products leaves out what the operations already loaded for it. Blank: taken from the parent account.,معدل ساعة محطة العمل الذي يحمّل هذه التكلفة على البضاعة. التوزيع على المنتجات يستبعد ما حمّلته العمليات منها بالفعل. فارغ: يؤخذ من الحساب الأب.
 "This ERPNext does not mark operating cost on stock entries, so the additional cost may be operating cost",هذا الإصدار من ERPNext لا يميّز تكلفة التشغيل في قيود المخزون، فقد تكون التكلفة الإضافية تكلفة تشغيل
-This ERPNext does not mark operating cost on stock entries: what goods already carry is unknown.,هذا الإصدار من ERPNext لا يميّز تكلفة التشغيل في قيود المخزون: ما تحمله البضاعة بالفعل غير معروف.
+"{0}: {1} put on goods has no proof of the account and the department it came from: {2}. {3} that may be on goods already is held for review.",{0}: {1} حُمِّلت على البضاعة بلا إثبات للحساب والقسم اللذين جاءت منهما: {2}. ولذلك حُجز {3} للمراجعة لأنه قد يكون محمّلًا على البضاعة بالفعل.
+"Approve a Loading Evidence for it, then preview again.",اعتمد لها سند تحميل تكلفة ثم أعد المعاينة.
+"This ERPNext marks a corrective cost without its operation, and no evidence can be given for a marked cost: {0}.",هذا الإصدار من ERPNext يميّز التكلفة التصحيحية دون ذكر عمليتها، ولا يُقبل سند لتكلفة مميّزة: {0}.
 an applied run,تشغيل معتمد
 {0} loaded on goods cannot be traced to a department. Review before approval.,{0} محمّلة على البضاعة لا يمكن ردها إلى قسم. راجعها قبل الاعتماد.
 "{0}, {1}: {2} in the ledger, {3} of it already in the value of goods through operation rates; {4} held for review.",{0}، {1}: {2} في الأستاذ، منها {3} محمّلة بالفعل على قيمة البضاعة عبر معدلات العمليات؛ و{4} محتجزة للمراجعة.
@@ -441,7 +442,6 @@ Eligible for Allocation,مؤهل للتوزيع
 "Every amount held, the two held for loading included.",كل مبلغ محتجز، ومنها المبلغان المحتجزان بسبب التحميل.
 "Cost of a loaded component that the operations did not put on goods. Shown, never allocated.",تكلفة بند محمّل لم تحمّلها العمليات على البضاعة. تُعرض ولا توزع.
 "Cost of accounts without Loaded Through Operation Rates As, held as far as the department's loading may be theirs.",تكلفة حسابات بلا «يُحمَّل عبر معدلات العمليات كبند»، محتجزة بقدر ما قد يكون تحميل القسم منها.
-"{0}, {1}: {2} pending review. Its accounts are loaded through operation rates, and this ERPNext does not show what goods already carry.",{0}، {1}: {2} قيد المراجعة. حساباته تُحمَّل عبر معدلات العمليات، وهذا الإصدار من ERPNext لا يبيّن ما تحمله البضاعة بالفعل.
 "{0}, {1}: {2} loaded on goods is more than the cost of its accounts that reaches them ({3}). The difference is not allocated; reconcile it with the Production Cost report.",{0}، {1}: {2} محمّلة على البضاعة تزيد على تكلفة حساباته التي تصل إليها ({3}). الفرق لا يوزع؛ طابقه مع تقرير تكلفة الإنتاج.
 "{0}, {1}: {2} pending review. An applied run already met the loading of its period.",{0}، {1}: {2} قيد المراجعة. تشغيل مطبَّق استوفى بالفعل تحميل فترته.
 "{0}, {1}: {2} goods already carry went with the cost to centers no later step takes on to products. It was not left out of any product.",{0}، {1}: {2} تحمله البضاعة بالفعل وانتقل مع التكلفة إلى مراكز لا توصلها أي مرحلة لاحقة إلى المنتجات. لم يُستبعد من أي منتج.
@@ -461,8 +461,8 @@ the same figures,نفس الأرقام
 {0} from {1} to {2},{0} من {1} إلى {2}
 {0} more,و{0} غيرها
 "{0}: {1} an hour on the order, {2} now ({3})",{0}: {1} للساعة في أمر الشغل، و{2} الآن ({3})
-{0}: a reversed run read its loading as {1}; it reads now as {2}. {3}.,{0}: قرأ تشغيل معكوس تحميله هكذا: {1}. ويُقرأ الآن: {2}. {3}.
-"{0}: a reversed run read its loading as {1}. The entry's amount is another now, so that reading cannot be used again; it reads now as {2}. {3}.",{0}: قرأ تشغيل معكوس تحميله هكذا: {1}. تغيّر مبلغ المستند، فلا يمكن استخدام تلك القراءة مرة أخرى؛ ويُقرأ الآن: {2}. {3}.
+{0}: a reversed run read its loading as {1}; it reads now as {2}.,{0}: قرأ تشغيل معكوس تحميله هكذا: {1}. ويُقرأ الآن: {2}.
+"{0}: a reversed run read its loading as {1}. The entry's amount is another now, or its evidence, so that reading cannot be used again; it reads now as {2}.",{0}: قرأ تشغيل معكوس تحميله هكذا: {1}. تغيّر مبلغ المستند أو سند إثباته، فلا يمكن استخدام تلك القراءة مرة أخرى؛ ويُقرأ الآن: {2}.
 "This preview uses the reading of today, as chosen. With the recorded reading: {0}.",هذه المعاينة تستخدم قراءة اليوم كما اخترت. بالقراءة المسجلة: {0}.
 "This preview uses the recorded reading. With the reading of today: {0}. To use that one, tick Read Loading Again With Today's Workstations; the run keeps the choice and this note.",هذه المعاينة تستخدم القراءة المسجلة. بقراءة اليوم: {0}. لاستخدام قراءة اليوم فعّل «إعادة قراءة التحميل بمحطات العمل الحالية»؛ ويحتفظ التشغيل بالاختيار وبهذه الملاحظة.
 {0} is reversed and kept no reading of the loading of {1}. Whether their workstations had another department or rate then cannot be proven; they are read with the workstations of today.,{0} معكوس ولم يحتفظ بقراءة لتحميل {1}. لا يمكن إثبات هل كان لمحطات عملها قسم أو معدل آخر وقتها؛ وتُقرأ بمحطات العمل الحالية.
@@ -745,6 +745,7 @@ Operation Mark,علامة عملية التشغيل
 Approved Evidence,سند معتمد
 Partly Proven,مثبت جزئيًا
 Not Proven,غير مثبت
+Component,مكون
 Material Component,بند الخامة
 "What a material of this group is called inside the cost of the goods made of it. Blank: taken from the parent group, else Raw Material.",اسم بند خامات هذه المجموعة داخل تكلفة المنتج المصنوع منها. فارغ: يؤخذ من المجموعة الأعلى، وإلا الخامات.
 How this sale reached the market. A cost of one channel is divided among the sales that name it here.,الطريق الذي وصل به هذا البيع إلى السوق. تكلفة قناة واحدة تُقسم على المبيعات التي تحددها هنا.

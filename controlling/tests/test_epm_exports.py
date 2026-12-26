@@ -45,12 +45,7 @@ class TestExports(Channels):
 			user.append("roles", {"role": role})
 		user.insert()
 		for allow, value in limits.items():
-			frappe.get_doc(
-				doctype="User Permission",
-				user=email,
-				allow=allow.replace("_", " "),
-				for_value=value,
-			).insert()
+			demo.permit(email, allow.replace("_", " "), value)
 		return email
 
 	def listing(self, doctype, *fields, **filters):

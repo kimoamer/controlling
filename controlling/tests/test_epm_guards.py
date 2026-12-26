@@ -13,6 +13,7 @@ from controlling import (
 	capabilities,
 	coverage,
 	drivers,
+	loading,
 	management_lines,
 	production,
 	profitability,
@@ -41,6 +42,11 @@ def entry(name="GL1", amount=100000, **fields):
 	)
 	row.update(fields)
 	return row
+
+
+def unproven(amount):
+	"""A cost on goods without a mark or evidence, as loading.unread gives it."""
+	return D(stock_entry="SE", idx=1, posting_date=START, left=amount, credits=set(), marked=0)
 
 
 def cycle(pct=100, kind="Cost Center", method=allocation.WEIGHT):
@@ -309,11 +315,13 @@ class TestEPMDecisions(TestCase):
 		self.loading.return_value = ({("Pool", "Electricity"): 80000}, {}, 0.0)
 		other = allocation.compute(cycle(kind="Item"), START, END)
 		self.assertEqual((other.moved, other.segments[0].held), (130000, 15000))
-		# An ERPNext that marks nothing: 0.6.0 let all 145,000 through with a note. Not knowing what goods
-		# carry is not knowing that they carry nothing (0.6.0 follow-up review), so the costs declared as
-		# loaded through operation rates (wages, rent) wait; the account without a component goes on.
-		self.loading.return_value = ({}, {}, None)
-		blind = allocation.compute(cycle(kind="Item"), START, END)
+		# A cost on goods that ERPNext does not mark and nobody proved: 0.6.0 let all 145,000 through with a
+		# note. Not knowing what goods carry is not knowing that they carry nothing (0.6.0 follow-up review), so
+		# the costs declared as loaded through operation rates (wages, rent) wait; the account without a
+		# component goes on.
+		self.loading.return_value = ({}, {}, 0.0)
+		with patch.object(loading, "unread", return_value=[unproven(80000)]):
+			blind = allocation.compute(cycle(kind="Item"), START, END)
 		self.assertEqual((blind.moved, blind.segments[0].held), (15000, 130000))
 		self.assertTrue(blind.review)
 
@@ -598,6 +606,7 @@ class TestLoadedCostAcrossSteps(TestCase):
 		self.assertIn(found.problem, result.review)
 
 	def test_no_marks_do_not_clear_the_suspect_cost(self):
-		self.fx.loading.return_value = ({}, {}, None)
-		result = self.preview(self.policy())
+		self.fx.loading.return_value = ({}, {}, 0.0)
+		with patch.object(loading, "unread", return_value=[unproven(100000)]):
+			result = self.preview(self.policy())
 		self.assertEqual((result.moved, result.segments[0].held), (0, 100000))
