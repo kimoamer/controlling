@@ -15,13 +15,14 @@ was divided is replaced by its shares and by what is left of it, once; one that 
 
 import hashlib
 from collections import defaultdict
+from fractions import Fraction
 
 import frappe
 from frappe import _
 from frappe.utils import cint, cstr, flt, formatdate, getdate
 
-from controlling import channels, coverage, production, profitability
-from controlling.allocation import COST_CENTER
+from controlling import channels, cogs, coverage, production, profitability
+from controlling.allocation import COST_CENTER, apportion
 from controlling.permissions import permitted
 
 SCHEMA = "epm.v1"
@@ -100,13 +101,14 @@ EVENTS = {
 	profitability.OTHER: "OTHER",
 }
 # coverage of a row
-COMPLETE, NOT_ATTRIBUTED, DIVIDED, UNALLOCATED, BY_VALUE, NO_ITEM = (
+COMPLETE, NOT_ATTRIBUTED, DIVIDED, UNALLOCATED, BY_VALUE, NO_ITEM, UNIDENTIFIED = (
 	"Complete",
 	"Not Attributed",
 	"Divided",
 	"Unallocated",
 	"By Net Amount",
 	"Customer Only",
+	"Not Identified",
 )
 COVERAGE = {
 	profitability.VALUE: BY_VALUE,
@@ -123,8 +125,12 @@ def read_actual(
 	finance_book=None,
 	include_default_book_entries=True,
 	run_ids=None,
+	components=False,
 ):
-	"""run_ids: None for every applied run the user may read; a list for those only, each of which must be an applied
+	"""components: also what the goods sold were made of, as COMPONENT rows of the view ORIGINAL. It follows the
+	stock ledger of the items sold from its beginning, so it is read only when asked for.
+
+	run_ids: None for every applied run the user may read; a list for those only, each of which must be an applied
 	run of the company inside the period. An empty list is no run at all.
 
 	status: Complete, or Incomplete when part of what was asked is hidden or cannot be proven, and `issues` says
@@ -133,7 +139,7 @@ def read_actual(
 		frappe.throw(_("Unknown view {0}").format(view))
 	period_start, period_end = getdate(period_start), getdate(period_end)
 	frappe.has_permission("Company", "read", company, throw=True)
-	reader = Actual(company, period_start, period_end, finance_book, include_default_book_entries)
+	reader = Actual(company, period_start, period_end, finance_book, include_default_book_entries, components)
 	reader.choose(run_ids)
 	reader.read()
 	rows = reader.rows if view == ORIGINAL else reader.after
@@ -171,7 +177,8 @@ def fingerprint(head, rows):
 
 
 class Actual:
-	def __init__(self, company, start, end, finance_book, include_default):
+	def __init__(self, company, start, end, finance_book, include_default, components=False):
+		self.components = components
 		self.filters = frappe._dict(
 			company=company,
 			from_date=start,
@@ -261,6 +268,7 @@ class Actual:
 		self.loading = production.loading_credits(data.lines)
 		self.statement = {(line.account, line.cost_center): line.statement_line for line in data.lines}
 		self.hidden = 0
+		self.trace_goods(found.parts)
 		direct, shared = defaultdict(list), []
 		for part in found.parts:
 			if part.run:
@@ -291,6 +299,7 @@ class Actual:
 				self.rows.append(row)
 				self.after.append(dict(row, receiving_cost_center=line.cost_center))
 				self.add_price(row, part)
+				self.add_components(row, part)
 		rest = [part for part in parts if part not in own]
 		if not rest and not taken:
 			return
@@ -412,6 +421,61 @@ class Actual:
 					signed_base_amount=self.money(amount),
 					source_amount=None,
 					qty=None,
+				)
+			)
+
+	def trace_goods(self, parts):
+		self.goods = None
+		if not self.components:
+			return
+		items = {part.item_code for part in parts if part.component == profitability.COGS and part.row}
+		try:
+			self.goods = cogs.trace(self.filters.company, self.filters.to_date, items).sold
+		except cogs.TooMany:
+			self.issue(
+				"NOT_TRACED",
+				"Warning",
+				_(
+					"The stock ledger of these items is too long to follow, so the cost of goods sold is not explained"
+				),
+			)
+
+	def add_components(self, posting, part):
+		"""What the goods of this entry were made of, adding up to the entry."""
+		if not self.components or part.component != profitability.COGS:
+			return
+		goods = (self.goods or {}).get(part.row.name) or frappe._dict(
+			parts={}, entries=[], made_by=(), batch=()
+		)
+		weights = {
+			name: Fraction(str(round(abs(amount), 6)))
+			for name, amount in goods.parts.items()
+			if amount * part.amount > 0
+		}
+		value = sum(goods.parts.values())
+		# an entry of another amount than the goods' is explained up to the goods' own
+		units = self.units(part.amount)
+		known = min(abs(units), abs(self.units(value))) * (1 if units > 0 else -1)
+		shares = apportion(known, weights) if sum(weights.values()) else {}
+		shares[cogs.UNIDENTIFIED] = shares.get(cogs.UNIDENTIFIED, 0) + units - sum(shares.values())
+		for name, share in sorted(shares.items()):
+			if not share:
+				continue
+			amount = self.money(-share / 10**self.digits)
+			self.rows.append(
+				dict(
+					posting,
+					source_key=f"{posting['source_key']}|{name}",
+					parent_key=posting["source_key"],
+					layer=COMPONENT,
+					component=name,
+					signed_base_amount=amount,
+					source_amount=amount,
+					qty=None,
+					coverage=UNIDENTIFIED if name == cogs.UNIDENTIFIED else posting["coverage"],
+					stock_ledger_entry=", ".join(sorted(goods.entries)) or None,
+					manufacturing_document=next(iter(goods.made_by)) if len(goods.made_by) == 1 else None,
+					batch_no=next(iter(goods.batch)) if len(goods.batch) == 1 else None,
 				)
 			)
 

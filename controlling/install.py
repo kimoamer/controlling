@@ -34,10 +34,10 @@ CUSTOM_FIELDS = {
 			"fieldname": "controlling_loading_component",
 			"label": "Loaded Through Operation Rates As",
 			"fieldtype": "Select",
-			"options": "\nLabour\nElectricity\nConsumable\nRent",
+			"options": "\nLabour\nElectricity\nConsumable\nRent\nDepreciation\nOther Conversion",
 			"insert_after": "controlling_cost_behavior",
 			"depends_on": "eval:doc.root_type == 'Expense'",
-			"description": "The workstation hour rate that charges this cost to goods. An allocation to products leaves out what the operations already loaded for it. Blank: taken from the parent account.",
+			"description": "The workstation hour rate that charges this cost to goods, or its component when it is put on goods by hand: Depreciation and Other Conversion have no hour rate. An allocation to products leaves out what goods already carry of it. Blank: taken from the parent account.",
 		},
 	],
 	**{
@@ -62,6 +62,16 @@ CUSTOM_FIELDS = {
 			"options": "Cost Center",
 			"insert_after": "hour_rate",
 			"description": "The department that runs it. Its hours are compared with the Activity Price and the cost of this center; stock entries keep their own cost center.",
+		}
+	],
+	"Item Group": [
+		{
+			"fieldname": "controlling_material_component",
+			"label": "Material Component",
+			"fieldtype": "Select",
+			"options": "\nRaw Material\nPackaging\nConsumable",
+			"insert_after": "is_group",
+			"description": "What a material of this group is called inside the cost of the goods made of it. Blank: taken from the parent group, else Raw Material.",
 		}
 	],
 	"Cost Center": [

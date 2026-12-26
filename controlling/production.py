@@ -20,7 +20,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, date_diff, flt, getdate
 
-from controlling import coverage, profitability
+from controlling import coverage, loading, profitability
 from controlling.permissions import permitted
 
 PRODUCED, OPEN = "Produced in the Period", "Open at Period End"
@@ -486,7 +486,15 @@ def loaded_by_department(lines, company, identified=None):
 		return [], None
 	centers = set(workstation_centers(company).values())
 	moves, unknown = [], 0.0
-	for row in in_batches(
+	vouchers = {voucher for voucher, _account in posted}
+	by_hand = [
+		frappe._dict(
+			voucher_no=row.voucher, account=row.loading_account, center=row.center, amount=row.amount
+		)
+		for row in loading.approved(vouchers)
+	]
+	centers |= {row.center for row in by_hand}
+	marked = in_batches(
 		"""select c.parent voucher_no, c.expense_account account, w.controlling_cost_center center,
 			sum(c.base_amount) amount
 		from `tabLanded Cost Taxes and Charges` c join `tabStock Entry` s on s.name = c.parent
@@ -495,8 +503,9 @@ def loaded_by_department(lines, company, identified=None):
 		where c.parenttype = 'Stock Entry' and (c.has_operating_cost = 1 or c.has_corrective_cost = 1)
 			and c.parent in %(names)s
 		group by c.parent, c.expense_account, w.controlling_cost_center""",
-		{voucher for voucher, _account in posted},
-	):
+		vouchers,
+	)
+	for row in [*marked, *by_hand]:
 		held = posted.get((row.voucher_no, row.account), {})
 		total = sum(held.values())
 		if not flt(total, 2):
@@ -515,7 +524,8 @@ def loaded_by_department(lines, company, identified=None):
 
 def loading_credits(lines):
 	"""Names of the lines that are the ledger's credit for operating cost loaded on goods: the account of the
-	operating cost rows of a manufacture entry, which ERPNext credits on the cost center of the goods."""
+	operating cost rows of a manufacture entry, marked by ERPNext or proven by an approved Loading Evidence, which
+	ERPNext credits on the cost center of the goods."""
 	vouchers = {line.voucher_no for line in lines if line.voucher_type == "Stock Entry"}
 	if not vouchers:
 		return set()
@@ -529,6 +539,7 @@ def loading_credits(lines):
 		vouchers,
 	)
 	pairs = {(row.parent, row.account) for row in rows}
+	pairs |= {(row.voucher, row.loading_account) for row in loading.approved(vouchers)}
 	return {
 		line.name
 		for line in lines
@@ -597,6 +608,8 @@ def loading_cells(vouchers, company):
 		for name, rate in parts.items():
 			if rate:
 				cells[row.voucher][row.center, name] += amount * rate / total
+	for row in loading.approved(vouchers):  # what a person put on the goods and proved
+		cells[row.voucher][row.center, row.component] += Fraction(str(flt(row.amount))) * unit
 	return cells, rates
 
 

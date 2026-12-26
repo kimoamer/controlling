@@ -1,0 +1,422 @@
+"""What the cost of goods sold is made of. Reads only: every amount is the stock ledger's own.
+
+Each item's stock is followed from its first entry, in the ledger's order, together with what its value is made of:
+the materials used by the entry that made it, the cost loaded on it, or its purchase. Goods that leave take the
+parts of what they left from: of the average, of the first or last layers, or of their own batch, as the item is
+valued. A month's production is never applied to goods made before it.
+
+What the documents do not prove, such as an opening balance, a count or a loading without evidence, stays under
+Unidentified with its value. The parts always add up to the ledger."""
+
+from collections import defaultdict, deque
+
+import frappe
+from frappe.utils import flt
+
+from controlling import coverage, loading, production
+
+RAW, PURCHASED, UNIDENTIFIED = "Raw Material", "Purchased Goods", "Unidentified COGS"
+MAKING = ("Manufacture", "Repack")
+USING = "Material Consumption for Manufacture"
+BATCH = 1000
+LIMIT = 300000  # ledger entries one reading follows; more would hold the site for minutes
+CENT = 0.0051
+
+
+class TooMany(Exception):
+	pass
+
+
+def trace(company, to_date, items):
+	"""{sold: {document row: Sold}, stock: {(item, warehouse): {part: amount}}} of the items until the date.
+
+	A Sold has `parts`, {part: amount}, positive for goods that left and negative for goods that came back, `entries`
+	of the stock ledger, `made_by` when all came from one stock entry, and `batch`. Raises TooMany."""
+	return Trace(company, to_date, items).run()
+
+
+class Trace:
+	def __init__(self, company, to_date, items):
+		self.company, self.to_date = company, to_date
+		self.followed = set(items)
+		self.pools = {}
+		self.sold = defaultdict(
+			lambda: frappe._dict(parts=defaultdict(float), entries=[], made_by=set(), batch=set())
+		)
+		self.moved = {}  # document row: what its goods were made of when they left, for a transfer
+		self.used = defaultdict(lambda: defaultdict(float))  # stock entry or work order: materials used
+
+	def run(self):
+		if self.followed:
+			self.find_makers()
+			for entry in self.read_ledger():
+				self.step(entry)
+		stock = defaultdict(lambda: defaultdict(float))
+		for (item, warehouse, _batch), pool in self.pools.items():
+			for part, amount in pool.total().items():
+				stock[item, warehouse][part] += amount
+		return frappe._dict(sold=self.sold, stock=stock)
+
+	# what made the goods
+
+	def find_makers(self):
+		"""The entries that made the items, and the same for the materials that were made themselves."""
+		self.entries = {}  # stock entry: purpose, work order
+		waiting = set(self.followed)
+		while waiting:
+			made = self.query(
+				"""select distinct s.name, s.purpose, s.work_order from `tabStock Entry Detail` d
+				join `tabStock Entry` s on s.name = d.parent
+				where s.docstatus = 1 and s.company = %(company)s and s.posting_date <= %(to_date)s
+					and s.purpose in %(making)s and ifnull(d.t_warehouse, '') != '' and d.item_code in %(names)s""",
+				waiting,
+				making=MAKING,
+			)
+			new = {row.name: row for row in made if row.name not in self.entries}
+			orders = {row.work_order for row in new.values() if row.work_order}
+			for row in self.query(
+				"""select name, purpose, work_order from `tabStock Entry` where docstatus = 1
+				and purpose = %(using)s and work_order in %(names)s and posting_date <= %(to_date)s""",
+				orders,
+				using=USING,
+			):
+				new.setdefault(row.name, row)
+			self.entries.update(new)
+			taken = self.query(
+				"""select distinct item_code from `tabStock Entry Detail`
+				where parent in %(names)s and ifnull(s_warehouse, '') != ''""",
+				new,
+			)
+			waiting = {row.item_code for row in taken} - self.followed
+			if waiting:  # only those that were made here; the others are what they were bought as
+				waiting = {
+					row.item_code
+					for row in self.query(
+						"""select distinct d.item_code from `tabStock Entry Detail` d
+						join `tabStock Entry` s on s.name = d.parent and s.docstatus = 1 and s.purpose in %(making)s
+						where d.item_code in %(names)s and ifnull(d.t_warehouse, '') != ''
+							and s.company = %(company)s and s.posting_date <= %(to_date)s""",
+						waiting,
+						making=MAKING,
+					)
+				}
+			self.followed |= waiting
+		self.rows = {
+			row.name: row
+			for row in self.query(
+				"""select name, parent, basic_amount, additional_cost from `tabStock Entry Detail`
+				where parent in %(names)s and ifnull(t_warehouse, '') != ''""",
+				self.entries,
+			)
+		}
+		self.read_loading()
+
+	def read_loading(self):
+		"""{stock entry: {part: amount}} of its additional costs."""
+		self.loaded = defaultdict(lambda: defaultdict(float))
+		if not self.entries:
+			return
+		totals = {
+			row.name: flt(row.amount)
+			for row in self.query(
+				"""select parent name, sum(base_amount) amount from `tabLanded Cost Taxes and Charges`
+				where parenttype = 'Stock Entry' and parent in %(names)s group by parent""",
+				self.entries,
+			)
+		}
+		cells, _rates = production.loading_cells(set(totals), self.company)
+		unit = 10 ** coverage.currency_precision(
+			frappe.get_cached_value("Company", self.company, "default_currency")
+		)
+		if cells is None:
+			cells, unit = {}, 1
+			for row in loading.approved(totals):
+				cells.setdefault(row.voucher, {})[row.center, row.component] = flt(row.amount)
+		for name, total in totals.items():
+			parts = self.loaded[name]
+			for (_center, component), amount in cells.get(name, {}).items():
+				parts[component or UNIDENTIFIED] += float(amount) / unit
+			left = total - sum(parts.values())
+			if abs(left) > CENT:
+				parts[UNIDENTIFIED] += left
+
+	# the ledger
+
+	def query(self, sql, names, **values):
+		names, out = sorted(names), []
+		values = {"company": self.company, "to_date": self.to_date, **values}
+		for start in range(0, len(names), BATCH):
+			out += frappe.db.sql(sql, {**values, "names": names[start : start + BATCH]}, as_dict=True)
+		return out
+
+	def read_ledger(self):
+		"""The entries of the items followed, and those of the materials their makers used, in the ledger's order."""
+		fields = """name, item_code, warehouse, voucher_type, voucher_no, voucher_detail_no, actual_qty, batch_no,
+			stock_value_difference, posting_datetime, creation, serial_and_batch_bundle bundle"""
+		where = "is_cancelled = 0 and company = %(company)s and posting_date <= %(to_date)s"
+		count = self.query(
+			f"select count(*) n from `tabStock Ledger Entry` where {where} and item_code in %(names)s",
+			self.followed,
+		)
+		if sum(row.n for row in count) > LIMIT:
+			raise TooMany
+		found = {
+			row.name: row
+			for sql, names in (
+				("item_code in %(names)s", self.followed),
+				("voucher_type = 'Stock Entry' and voucher_no in %(names)s", self.entries),
+			)
+			for row in self.query(
+				f"select {fields} from `tabStock Ledger Entry` where {where} and {sql}", names
+			)
+		}
+		self.read_items({row.item_code for row in found.values()})
+		self.read_returns(found.values())
+		self.read_batches(found.values())
+		return sorted(found.values(), key=lambda row: (row.posting_datetime, row.creation, row.name))
+
+	def read_items(self, items):
+		default = frappe.db.get_single_value("Stock Settings", "valuation_method") or "FIFO"
+		groups = {}
+		for group in frappe.get_all(
+			"Item Group",
+			fields=["name", "parent_item_group", "controlling_material_component"],
+			order_by="lft",  # a parent before its children
+			limit=0,
+		):
+			groups[group.name] = group.controlling_material_component or groups.get(group.parent_item_group)
+		self.method, self.material = {}, {}
+		for row in self.query(
+			"select name, valuation_method, item_group from `tabItem` where name in %(names)s", items
+		):
+			self.method[row.name] = row.valuation_method or default
+			self.material[row.name] = groups.get(row.item_group) or RAW
+
+	def read_returns(self, entries):
+		"""{row of a return: the row it returns}"""
+		self.returns = {}
+		for kind, field in (("Delivery Note", "dn_detail"), ("Sales Invoice", "sales_invoice_item")):
+			names = {e.voucher_detail_no for e in entries if e.voucher_type == kind and e.actual_qty > 0}
+			for row in self.query(
+				f"select name, {field} sold from `tab{kind} Item` where name in %(names)s", names
+			):
+				self.returns[row.name] = row.sold
+
+	def read_batches(self, entries):
+		self.bundles = defaultdict(list)
+		for row in self.query(
+			"""select parent, batch_no, serial_no, qty, stock_value_difference value
+			from `tabSerial and Batch Entry` where parent in %(names)s order by parent, idx""",
+			{e.bundle for e in entries if e.bundle},
+		):
+			self.bundles[row.parent].append(row)
+		names = {row.batch_no for rows in self.bundles.values() for row in rows} | {
+			e.batch_no for e in entries
+		}
+		self.own_value = {
+			row.name
+			for row in self.query(
+				"select name from `tabBatch` where use_batchwise_valuation = 1 and name in %(names)s",
+				names - {None, ""},
+			)
+		}
+
+	def split(self, entry):
+		"""[(batch or serial number that has a value of its own, quantity, value, batch)] of an entry."""
+		value, qty = flt(entry.stock_value_difference), flt(entry.actual_qty)
+		rows = self.bundles.get(entry.bundle) if entry.bundle else None
+		if not rows:
+			own = entry.batch_no if entry.batch_no in self.own_value else None
+			return [(own, qty, value, entry.batch_no)]
+		parts = defaultdict(lambda: [0.0, 0.0, None])
+		sign = 1 if qty >= 0 else -1
+		for row in rows:
+			own = row.serial_no or (row.batch_no if row.batch_no in self.own_value else None)
+			parts[own][0] += sign * abs(flt(row.qty))
+			parts[own][1] += flt(row.value)
+			parts[own][2] = row.batch_no
+		total = sum(part[1] for part in parts.values())
+		if abs(total - value) > CENT:  # the value is the entry's; the bundle only says of which batches
+			whole = sum(abs(part[0]) for part in parts.values())
+			for part in parts.values():
+				part[1] = value * (part[1] / total if total else abs(part[0]) / whole if whole else 0)
+		return [(own, qty, value, batch) for own, (qty, value, batch) in parts.items()]
+
+	def step(self, entry):
+		if entry.item_code not in self.followed:
+			if entry.actual_qty < 0:  # a material as it was bought
+				self.use(entry, {self.material.get(entry.item_code, RAW): -flt(entry.stock_value_difference)})
+			return
+		for own, qty, value, batch in self.split(entry):
+			key = (entry.item_code, entry.warehouse, own)
+			pool = self.pools.get(key)
+			if not pool:
+				layered = own is None and self.method.get(entry.item_code) != "Moving Average"
+				pool = self.pools[key] = Pool(self.method[entry.item_code] if layered else None)
+			if qty > 0:
+				parts, made_by = self.origin(entry, value)
+				pool.put(qty, parts, made_by)
+				if entry.voucher_detail_no in self.returns:
+					self.sell(entry, {part: -amount for part, amount in parts.items()}, made_by, batch)
+			elif qty < 0:
+				parts, made_by = pool.take(-qty, -value)
+				self.moved[entry.voucher_detail_no] = (parts, made_by)
+				self.use(entry, parts)
+				if entry.voucher_type in ("Sales Invoice", "Delivery Note"):
+					self.sell(entry, parts, made_by, batch)
+			elif value:
+				pool.revalue(value)
+
+	def use(self, entry, parts):
+		maker = entry.voucher_type == "Stock Entry" and self.entries.get(entry.voucher_no)
+		if maker:
+			whole = maker.work_order if maker.purpose == USING and maker.work_order else entry.voucher_no
+			for part, amount in parts.items():
+				self.used[whole][part] += amount
+
+	def sell(self, entry, parts, made_by, batch):
+		sale = self.sold[entry.voucher_detail_no]
+		for part, amount in parts.items():
+			sale.parts[part] += amount
+		sale.entries.append(entry.name)
+		sale.made_by |= made_by
+		if batch:
+			sale.batch.add(batch)
+
+	def origin(self, entry, value):
+		"""({part: amount}, the stock entries that made them) of goods that came in, adding up to the value."""
+		if entry.voucher_type == "Stock Entry":
+			maker, row = self.entries.get(entry.voucher_no), self.rows.get(entry.voucher_detail_no)
+			if maker and row and maker.purpose in MAKING:
+				materials = defaultdict(float, self.used.get(entry.voucher_no, {}))
+				for part, amount in self.used.get(maker.work_order, {}).items() if maker.work_order else ():
+					materials[part] += amount
+				share = value / (flt(row.basic_amount) + flt(row.additional_cost) or 1)
+				if abs(share - 1) * abs(value) <= CENT:
+					share = 1
+				parts = scaled(materials, flt(row.basic_amount) * min(share, 1))
+				for part, amount in scaled(
+					self.loaded[entry.voucher_no], flt(row.additional_cost) * min(share, 1)
+				).items():
+					parts[part] += amount
+				return complete(parts, value), {entry.voucher_no}
+			if entry.voucher_detail_no in self.moved:  # the other side of a transfer
+				parts, made_by = self.moved[entry.voucher_detail_no]
+				return complete(limited(parts, value), value), made_by
+		elif entry.voucher_type in ("Purchase Receipt", "Purchase Invoice"):
+			return {PURCHASED: value}, {entry.voucher_no}
+		elif self.returns.get(entry.voucher_detail_no) in self.sold:
+			sale = self.sold[self.returns[entry.voucher_detail_no]]
+			return scaled(sale.parts, value), set(sale.made_by)
+		return {UNIDENTIFIED: value}, {entry.voucher_no}
+
+
+class Pool:
+	"""The stock of an item in a warehouse, or of one batch of it. method: None for an average of all, else FIFO or
+	LIFO. A layer is [quantity, {part: value}, entries that made it]."""
+
+	def __init__(self, method=None):
+		self.method = method
+		self.layers = deque()
+
+	def total(self):
+		out = defaultdict(float)
+		for _qty, parts, _made in self.layers:
+			for part, amount in parts.items():
+				out[part] += amount
+		return out
+
+	def put(self, qty, parts, made_by):
+		if self.layers and not self.method:
+			layer = self.layers[0]
+			if layer[0] <= 1e-9 and not any(abs(amount) > CENT for amount in layer[1].values()):
+				layer[2] = set()  # empty: what comes now has nothing of what was before
+				layer[1].clear()
+			layer[0] += qty
+			layer[2] |= made_by
+			for part, amount in parts.items():
+				layer[1][part] += amount
+		else:
+			self.layers.append([qty, defaultdict(float, parts), set(made_by)])
+
+	def revalue(self, value):
+		if not self.layers:
+			self.put(0, {}, set())
+		self.layers[-1][1][UNIDENTIFIED] += value
+
+	def take(self, qty, value):
+		"""({part: amount} adding up to the value, the entries that made them). The stock keeps the rest."""
+		out, made_by = defaultdict(float), set()
+		left = qty
+		while left > 1e-9 and self.layers:
+			layer = self.layers[-1 if self.method == "LIFO" else 0]
+			if layer[0] <= 1e-9:
+				if len(self.layers) == 1:
+					break
+				self.carry(layer)
+				continue
+			share = min(left / layer[0], 1)
+			for part in list(layer[1]):
+				amount = layer[1][part] * share
+				out[part] += amount
+				layer[1][part] -= amount
+			made_by |= layer[2]
+			left -= layer[0] * share
+			layer[0] *= 1 - share
+			if share == 1 and len(self.layers) > 1:
+				self.carry(layer)
+		known = sum(out.values())
+		proven = left <= 1e-9 and all(amount >= -CENT for amount in out.values())
+		parts = limited(out, value) if proven else {}
+		parts = complete(parts, value)
+		# the ledger says what the stock is worth, so what it took above or below goes back to what is left
+		back = {part: out.get(part, 0) - parts.get(part, 0) for part in {*out, *parts}}
+		if any(abs(amount) > 1e-9 for amount in back.values()):
+			if not self.layers:
+				self.put(0, {}, set())
+			rest = self.layers[-1 if self.method == "LIFO" else 0]
+			if left > 1e-9:
+				rest[0] -= left  # sold before it came in
+			for part, amount in back.items():
+				rest[1][part] += amount
+		elif left > 1e-9:
+			if not self.layers:
+				self.put(0, {}, set())
+			self.layers[0][0] -= left
+		return parts, made_by if known and proven else set()
+
+	def carry(self, layer):
+		"""Drop an empty layer; cents left in it stay in the stock."""
+		self.layers.pop() if layer is self.layers[-1] else self.layers.popleft()
+		for part, amount in layer[1].items():
+			if abs(amount) > 1e-9:
+				self.layers[0][1][part] += amount
+
+
+def scaled(parts, value):
+	"""The same proportions adding up to the value; nothing when there are none."""
+	whole = sum(parts.values())
+	out = defaultdict(float)
+	if whole and all(amount * whole >= 0 for amount in parts.values() if abs(amount) > CENT):
+		for part, amount in parts.items():
+			if amount:
+				out[part] = amount / whole * value
+	return out
+
+
+def limited(parts, value):
+	"""The parts as they are when they fit in the value, or are off by the rounding of an entry; in proportion when
+	the ledger took less."""
+	whole = sum(parts.values())
+	if whole > value or abs(whole - value) <= max(CENT, abs(value) * 1e-6):
+		return scaled(parts, value)
+	return defaultdict(float, parts)
+
+
+def complete(parts, value):
+	"""With the part of the value that nothing explains."""
+	left = value - sum(parts.values())
+	if abs(left) > 1e-7:
+		parts = defaultdict(float, parts)
+		parts[UNIDENTIFIED] += left
+	return parts

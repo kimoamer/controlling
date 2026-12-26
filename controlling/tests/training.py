@@ -96,6 +96,15 @@ class Month:
 				parent_account=demo.full_name(self.company, "Account", group),
 				account_type="Cost of Goods Sold" if name == "sold" else None,
 			)
+		for name in ("Labour", "Electricity", "Depreciation"):
+			frappe.db.set_value("Account", self.account(name), "controlling_loading_component", name)
+		box = sales.master(
+			"Item Group",
+			"_Test Packaging",
+			item_group_name="_Test Packaging",
+			parent_item_group="All Item Groups",
+			controlling_material_component="Packaging",
+		)
 		for name in ("Freight", "Commission"):
 			frappe.db.set_value("Account", self.account(name), "controlling_margin_component", name)
 		sales.master("Sales Channel", "LOCAL", channel_code="LOCAL", channel_name="Local")
@@ -105,6 +114,7 @@ class Month:
 			frappe.db.set_value("Item", self.name(item), "valuation_method", "Moving Average")
 			for kind in ("Raw", "Box"):
 				self.materials[item, kind] = sales.item(f"{self.name(item)} {kind}")
+			frappe.db.set_value("Item", self.materials[item, "Box"], "item_group", box)
 		for customer in ("NILE", "SAFA"):
 			sales.customer(self.name(customer))
 
@@ -131,6 +141,28 @@ class Month:
 				)
 			entry.save()
 			self.entries[item] = entry.submit()
+
+	def prove(self, *entries, submit=True):
+		"""The paper that says which wages, power and depreciation were put on the goods by hand."""
+		doc = frappe.get_doc(
+			doctype="Loading Evidence",
+			company=self.company,
+			from_date=JAN["from_date"],
+			to_date=JAN["to_date"],
+			reference="Factory cost sheet",
+			rows=[
+				{
+					"stock_entry": entry.name,
+					"cost_row": row.name,
+					"expense_account": self.account(row.description),
+					"cost_center": self.center("1001"),
+					"amount": row.base_amount,
+				}
+				for entry in entries
+				for row in entry.additional_costs
+			],
+		).insert()
+		return doc.submit() if submit else doc
 
 	def journal(self, account, center, amount, date="2027-01-25"):
 		return demo.journal(self.company, date, ACCOUNTS[account], {CENTERS[center]: amount})
