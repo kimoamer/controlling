@@ -12,7 +12,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
-from controlling import allocation, capabilities, coverage, production, profitability
+from controlling import allocation, capabilities, coverage, loading, production, profitability
 from controlling.controlling.report.cost_center_and_statement_coverage.cost_center_and_statement_coverage import (
 	column,
 	money,
@@ -61,6 +61,12 @@ def execute(filters=None):
 	loads, unknown = (
 		([], 0.0) if data.restricted else production.loaded_by_department(data.lines, filters.company)
 	)
+	if not data.restricted:
+		unknown += sum(
+			row.left
+			for row in loading.unread(data.lines, filters.company, filters.from_date, filters.to_date)
+			if not row.marked  # those are counted above
+		)
 	for account, center, amount in loads:
 		totals[key(frappe._dict(account=account, cost_center=center))]["loaded"] += amount
 	# net by segment: a segment that only details a center neither gives nor receives for it
@@ -116,9 +122,7 @@ def message(data, cut, loaded, unknown):
 				"The cost loaded on goods is shown at the department of each operation. What is left in a department was not charged to goods; a negative amount was charged above its cost."
 			)
 		)
-	if unknown is None:
-		notes.append(_("Operation references are unavailable. Loading remains at the posted center."))
-	elif flt(unknown, 2):
+	if flt(unknown, 2):
 		notes.append(
 			_("Loaded on goods without a known department, and left where it was posted: {0}.").format(
 				frappe.format_value(unknown, {"fieldtype": "Currency", "options": "currency"}, data)

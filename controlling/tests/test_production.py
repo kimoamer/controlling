@@ -65,6 +65,7 @@ class TestProduction(FrappeTestCase):
 			self.assertAlmostEqual(d.price + d.usage + d.other, d.cost - d.standard, places=6)
 
 	def test_four_departments(self):
+		orders.needs_marks(self, "reads what each operation loaded")
 		doc = orders.four_departments(self.company, "_Test Pr4")
 		rows, result = self.report("Operations")
 		self.assertEqual([r.hours for r in rows[:4]], [200, 300, 400, 100])
@@ -112,6 +113,7 @@ class TestProduction(FrappeTestCase):
 		return doc, orders.produce(doc, 40, "2026-04-05")
 
 	def test_open_order(self):
+		orders.needs_marks(self, "reads what each operation loaded")
 		doc, _first = self.open_order()
 		orders.work(doc, WORK, 80, 60, "2026-04-06 08:00:00")
 		order = self.read(doc)
@@ -135,6 +137,7 @@ class TestProduction(FrappeTestCase):
 		self.assertEqual(self.read(doc).not_loaded, 800)
 
 	def test_open_order_from_older_version(self):
+		orders.needs_marks(self, "takes the marks off and puts them back")
 		doc, first = self.open_order()
 		# as an entry made before operations were marked
 		frappe.db.set_value(
@@ -172,6 +175,7 @@ class TestProduction(FrappeTestCase):
 		self.assertIn(frappe._("Finished, operating cost not fully loaded"), order.review)
 
 	def test_differences_after_normal_loss(self):
+		orders.needs_marks(self, "compares what each operation loaded with its price")
 		orders.price(
 			self.company, "Preparation", 100, fixed=600, variable=200
 		)  # 8 an hour; the order pays 10
@@ -259,6 +263,7 @@ class TestProduction(FrappeTestCase):
 		self.assertEqual((rows[-1].left, rows[0].variance), (600, None))
 
 	def test_rework_is_loaded_apart(self):
+		orders.needs_marks(self, "reads what each operation loaded")
 		frappe.db.set_single_value(
 			"Manufacturing Settings", "add_corrective_operation_cost_in_finished_good_valuation", 1
 		)
@@ -283,6 +288,7 @@ class TestProduction(FrappeTestCase):
 		self.assertAdds(order)
 
 	def test_no_time_recorded(self):
+		orders.needs_marks(self, "reads what each operation loaded")
 		recipe = orders.bom(self.company, PRODUCT, [(RAW, 100)], [(WORK, 100)])
 		doc = orders.order(self.company, recipe, 100)
 		card = orders.work(doc, WORK, 100, 100, "2026-04-02 08:00:00")
@@ -381,9 +387,10 @@ class TestProduction(FrappeTestCase):
 	# salaries (1,000, labour) and Packing's (500, labour, no operations) are merged in Processing, then split
 	# over two items. Office rent of Preparation (300) is a component the operations do not load.
 	def through_a_department(self):
-		self.open_order()
+		_doc, entry = self.open_order()
 		frappe.db.set_value("Account", "Salary - TPRD", "controlling_loading_component", "Labour")
 		frappe.db.set_value("Account", "Office Rent - TPRD", "controlling_loading_component", "Rent")
+		orders.prove(entry)
 		demo.journal(self.company, "2026-04-10", "Salary", {"Preparation": 1000, "Packing": 500})
 		demo.journal(self.company, "2026-04-10", "Office Rent", {"Preparation": 300})
 		other = sales.item("_Test Pr Other")
@@ -492,7 +499,7 @@ class TestProduction(FrappeTestCase):
 	def test_step_order_does_not_change_what_is_eligible(self):
 		"""The pre-allocation pass on a site: Preparation's salaries (1,000) and office rent (300) go to an
 		item in two steps, salaries first or rent first. Its operations loaded 400 of labour."""
-		self.open_order()
+		_doc, entry = self.open_order()
 		frappe.db.set_value("Account", "Office Rent - TPRD", "controlling_loading_component", None)
 		demo.journal(self.company, "2026-04-10", "Salary", {"Preparation": 1000})
 		demo.journal(self.company, "2026-04-10", "Office Rent", {"Preparation": 300})
@@ -523,6 +530,8 @@ class TestProduction(FrappeTestCase):
 			(None, (0, 0, 400, 900, 900)),
 		):
 			frappe.db.set_value("Account", "Salary - TPRD", "controlling_loading_component", salary)
+			if salary:
+				orders.prove(entry)
 			first, doc = run(("Salary", "Office Rent"), f"_Test salaries first {salary}")
 			second, _doc = run(("Office Rent", "Salary"), f"_Test rent first {salary}")
 			self.assertEqual(first, expected)
@@ -534,9 +543,10 @@ class TestProduction(FrappeTestCase):
 		manufacture entry (40 made, 400 of Preparation's labour loaded), half sold on an invoice that moves stock,
 		half kept. Preparation's salaries (1,000, labour) and rent (300, unclassified), Selling's telephone
 		(200). The cycle charges the item; profitability must show the loading once, in cost of goods sold."""
-		self.open_order()
+		_doc, entry = self.open_order()
 		abbr = frappe.get_cached_value("Company", self.company, "abbr")
 		frappe.db.set_value("Account", f"Salary - {abbr}", "controlling_loading_component", "Labour")
+		orders.prove(entry)
 		frappe.db.set_value("Account", f"Office Rent - {abbr}", "controlling_loading_component", None)
 		demo.journal(self.company, "2026-04-10", "Salary", {"Preparation": 1000})
 		demo.journal(self.company, "2026-04-10", "Office Rent", {"Preparation": 300})
@@ -617,8 +627,9 @@ class TestProduction(FrappeTestCase):
 	def test_credit_for_loading_never_reaches_products(self):
 		"""The ledger credits operating cost loaded on goods on the goods' center: that credit is the loading
 		itself. A step to products that takes it would take the loading off the products a second time."""
-		self.open_order()
+		_doc, entry = self.open_order()
 		frappe.db.set_value("Account", "Salary - TPRD", "controlling_loading_component", "Labour")
+		orders.prove(entry)
 		demo.journal(self.company, "2026-04-10", "Salary", {"Preparation": 1000})
 		policy = demo.cycle(
 			self.company,

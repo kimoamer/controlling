@@ -2,6 +2,26 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.11.1 - 2026-12-26
+
+Corrections for ERPNext v15.62.0. No new field or document, and nothing is posted.
+
+### Fixed
+- *Loading Evidence* was not read where the additional costs of a stock entry lack `has_operating_cost` or
+  `operation_id`, as in ERPNext v15.62.0: *Cost After Allocation*, allocation runs and `read_actual` took such a cost as
+  unproven. What ERPNext marked is now read by the columns the version has, and what a person proved is read in any.
+- The cost of goods sold kept only the last of several proofs for one entry, department and component. They add up.
+- Evidence was read for stock entries of another company, when its caller had asked for one company.
+- An account loaded on goods was held for review in every period of such a version, also when no goods of the month
+  carried an additional cost. It now waits only in a month with a cost that nothing proves, and the run names the
+  entries and the amounts.
+- A reversed run's reading of an entry was used again although its evidence is another now.
+
+### Changed
+- A cost on goods without a mark or evidence holds the accounts it may have come from in newer versions too, and its
+  credit on the goods goes to no product. Until now it was only noted in *Production Cost*.
+- *Cost After Allocation* counts it in the cost loaded without a known department.
+
 ## 0.11.0 - 2026-12-26
 
 Phase 1 of the plan with Revenue Budget and Financial Budget: the sales channel on the sale itself, one sheet for the

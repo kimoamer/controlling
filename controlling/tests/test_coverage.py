@@ -180,10 +180,10 @@ class TestCoverage(FrappeTestCase):
 
 	def test_user_permissions_limit_the_result(self):
 		email = self.reader("Accounts User")
-		for allow, value in (("Company", self.service), ("Cost Center", "Program One - TCSV")):
-			frappe.get_doc(doctype="User Permission", user=email, allow=allow, for_value=value).insert()
+		demo.permit(email, "Company", self.service)
+		seen = demo.permit(email, "Cost Center", "Program One - TCSV")
 		frappe.set_user(email)
 		data = self.read(self.service)
 		self.assertTrue(data.restricted)
-		self.assertEqual({line.cost_center for line in data.lines}, {"Program One - TCSV"})
+		self.assertEqual({line.cost_center for line in data.lines}, seen)
 		self.assertRaises(frappe.PermissionError, self.read, self.factory)

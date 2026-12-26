@@ -470,6 +470,31 @@ def review(order):
 	return "; ".join(text for failed, text in tests if failed)
 
 
+def marked_costs(vouchers, company):
+	"""The additional costs of stock entries that ERPNext marked, each with the workstation of its operation, the
+	rates there and the rate of its order: all empty where this version does not tell the operation."""
+	fields = {
+		"workstation": "w.name",
+		"center": "w.controlling_cost_center",
+		"hour_rate": "o.hour_rate",
+		**{field: f"w.{field}" for field in COMPONENTS.values()},
+	}
+	joins = """left join `tabWork Order Operation` o on o.name = c.operation_id and o.parent = s.work_order
+		left join `tabWorkstation` w on w.name = o.workstation"""
+	if not loading.has("operation_id"):
+		fields, joins = dict.fromkeys(fields, "null"), ""
+	return in_batches(
+		f"""select c.parent voucher, c.expense_account account, c.base_amount amount,
+			{", ".join(f"{column} {name}" for name, column in fields.items())}
+		from `tabLanded Cost Taxes and Charges` c join `tabStock Entry` s on s.name = c.parent
+		{joins}
+		where c.parenttype = 'Stock Entry' and s.docstatus = 1 and s.company = %(company)s
+			and ({loading.marks()}) and c.parent in %(names)s""",
+		vouchers,
+		company=company,
+	)
+
+
 def loaded_by_department(lines, company, identified=None):
 	"""([(account, cost center, amount)], cost with no known department) for the ledger lines of a period.
 
@@ -481,32 +506,16 @@ def loaded_by_department(lines, company, identified=None):
 			posted[line.voucher_no, line.account][line.cost_center] += line.amount
 	if not posted:
 		return [], 0.0
-	meta = frappe.get_meta("Landed Cost Taxes and Charges")
-	if not all(meta.has_field(f) for f in ("operation_id", "has_operating_cost", "has_corrective_cost")):
-		return [], None
 	centers = set(workstation_centers(company).values())
 	moves, unknown = [], 0.0
 	vouchers = {voucher for voucher, _account in posted}
 	by_hand = [
-		frappe._dict(
-			voucher_no=row.voucher, account=row.loading_account, center=row.center, amount=row.amount
-		)
-		for row in loading.approved(vouchers)
+		frappe._dict(voucher=row.voucher, account=row.loading_account, center=row.center, amount=row.amount)
+		for row in loading.approved(vouchers, company)
 	]
 	centers |= {row.center for row in by_hand}
-	marked = in_batches(
-		"""select c.parent voucher_no, c.expense_account account, w.controlling_cost_center center,
-			sum(c.base_amount) amount
-		from `tabLanded Cost Taxes and Charges` c join `tabStock Entry` s on s.name = c.parent
-		left join `tabWork Order Operation` o on o.name = c.operation_id and o.parent = s.work_order
-		left join `tabWorkstation` w on w.name = o.workstation
-		where c.parenttype = 'Stock Entry' and (c.has_operating_cost = 1 or c.has_corrective_cost = 1)
-			and c.parent in %(names)s
-		group by c.parent, c.expense_account, w.controlling_cost_center""",
-		vouchers,
-	)
-	for row in [*marked, *by_hand]:
-		held = posted.get((row.voucher_no, row.account), {})
+	for row in [*marked_costs(vouchers, company), *by_hand]:
+		held = posted.get((row.voucher, row.account), {})
 		total = sum(held.values())
 		if not flt(total, 2):
 			continue
@@ -529,13 +538,9 @@ def loading_credits(lines):
 	vouchers = {line.voucher_no for line in lines if line.voucher_type == "Stock Entry"}
 	if not vouchers:
 		return set()
-	meta = frappe.get_meta("Landed Cost Taxes and Charges")
-	if not all(meta.has_field(f) for f in ("has_operating_cost", "has_corrective_cost")):
-		return set()
 	rows = in_batches(
-		"""select distinct c.parent, c.expense_account account from `tabLanded Cost Taxes and Charges` c
-		where c.parenttype = 'Stock Entry' and (c.has_operating_cost = 1 or c.has_corrective_cost = 1)
-			and c.parent in %(names)s""",
+		f"""select distinct c.parent, c.expense_account account from `tabLanded Cost Taxes and Charges` c
+		where c.parenttype = 'Stock Entry' and ({loading.marks()}) and c.parent in %(names)s""",
 		vouchers,
 	)
 	pairs = {(row.parent, row.account) for row in rows}
@@ -557,11 +562,8 @@ COMPONENTS = {
 
 def loading_by_component(rows):
 	"""(known {(department, component): amount}, {department: amount whose component is unknown},
-	amount whose department is unknown, or None when this ERPNext does not mark operating cost) of rows of
-	loading_rows."""
+	amount whose department is unknown) of rows of loading_rows."""
 	known, unknown, nowhere = defaultdict(float), defaultdict(float), 0.0
-	if rows is None:
-		return known, unknown, None
 	for _voucher, center, component, amount in rows:
 		if not center:
 			nowhere += amount
@@ -574,25 +576,13 @@ def loading_by_component(rows):
 
 def loading_cells(vouchers, company):
 	"""({stock entry: {(department, component): exact units}}, {stock entry: {(workstation, hour rate of its order):
-	{component: rate today}}}), or (None, None) when this ERPNext does not mark operating cost."""
-	meta = frappe.get_meta("Landed Cost Taxes and Charges")
-	if not all(meta.has_field(f) for f in ("operation_id", "has_operating_cost", "has_corrective_cost")):
-		return None, None
-	cells = defaultdict(lambda: defaultdict(Fraction))
+	{component: rate today}}}) of what ERPNext marked and of what evidence proves. A cost of neither is in no cell, see
+	loading.unread."""
+	cells = proven_cells(vouchers, company)  # what a person put on the goods and proved
 	rates = defaultdict(dict)
 	centers = set(workstation_centers(company).values())
 	unit = 10 ** coverage.currency_precision(frappe.get_cached_value("Company", company, "default_currency"))
-	fields = ", ".join(f"w.{field}" for field in COMPONENTS.values())
-	for row in in_batches(
-		f"""select c.parent voucher, c.base_amount amount, w.name workstation, w.controlling_cost_center center, o.hour_rate, {fields}
-		from `tabLanded Cost Taxes and Charges` c join `tabStock Entry` s on s.name = c.parent
-		left join `tabWork Order Operation` o on o.name = c.operation_id and o.parent = s.work_order
-		left join `tabWorkstation` w on w.name = o.workstation
-		where c.parenttype = 'Stock Entry' and s.docstatus = 1 and s.company = %(company)s
-			and (c.has_operating_cost = 1 or c.has_corrective_cost = 1) and c.parent in %(names)s""",
-		vouchers,
-		company=company,
-	):
+	for row in marked_costs(vouchers, company):
 		amount = Fraction(str(flt(row.amount))) * unit
 		parts = {name: Fraction(str(flt(row[field]))) for name, field in COMPONENTS.items()}
 		rates[row.voucher][row.workstation or "", flt(row.hour_rate)] = {
@@ -608,20 +598,35 @@ def loading_cells(vouchers, company):
 		for name, rate in parts.items():
 			if rate:
 				cells[row.voucher][row.center, name] += amount * rate / total
-	for row in loading.approved(vouchers):  # what a person put on the goods and proved
-		cells[row.voucher][row.center, row.component] += Fraction(str(flt(row.amount))) * unit
 	return cells, rates
 
 
+def proven_cells(vouchers, company):
+	"""{stock entry: {(department, component): exact units}} of the approved evidence, every paper of it added up."""
+	unit = 10 ** coverage.currency_precision(frappe.get_cached_value("Company", company, "default_currency"))
+	cells = defaultdict(lambda: defaultdict(Fraction))
+	for row in loading.approved(vouchers, company):
+		cells[row.voucher][row.center, row.component] += Fraction(str(flt(row.amount))) * unit
+	return cells
+
+
+def still_stands(units, now, proven):
+	"""Whether what an applied run read of an entry can be read again: of the same amount, and with all that evidence
+	proves today, but for the coin whole_coins may take."""
+	return sum(units.values()) == round(sum(now.values())) and all(
+		units.get(key, 0) > part - 1 for key, part in proven.items()
+	)
+
+
 def reading_changes(lines, company, recorded):
-	"""{stock entry: then, now, rates, other_amount} of recorded {stock entry: rows of loading_rows}, for those the
-	workstations of today read otherwise by a coin or more: less is the rounding of the entries together."""
+	"""{stock entry: then, now, rates, gone} of recorded {stock entry: rows of loading_rows}, for those the workstations
+	and the evidence of today read otherwise by a coin or more: less is the rounding of the entries together. gone: the
+	recorded reading cannot be used again."""
 	vouchers = recorded.keys() & {line.voucher_no for line in lines if line.voucher_type == "Stock Entry"}
 	if not vouchers:
 		return {}
 	cells, rates = loading_cells(vouchers, company)
-	if cells is None:
-		return {}
+	proven = proven_cells(vouchers, company)
 	unit = 10 ** coverage.currency_precision(frappe.get_cached_value("Company", company, "default_currency"))
 	out = {}
 	for voucher in sorted(vouchers & cells.keys()):
@@ -635,33 +640,32 @@ def reading_changes(lines, company, recorded):
 					for key, units in sorted(whole_coins({voucher: now})[voucher].items(), key=str)
 				],
 				rates=[(*key, rate) for key, rate in sorted(rates[voucher].items())],
-				other_amount=sum(then.values()) != round(sum(now.values())),
+				gone=not still_stands(then, now, proven[voucher]),
 			)
 	return out
 
 
 def loading_rows(lines, company, saved=None):
-	"""[(stock entry, department or None, component or None, amount)], or None when this ERPNext does not mark
-	operating cost. Amounts are whole coins, see whole_coins; no coin goes from one month to another.
+	"""[(stock entry, department or None, component or None, amount)] of what ERPNext marked and evidence proves.
+	Amounts are whole coins, see whole_coins; no coin goes from one month to another.
 
 	What the manufacture entries of the period put on goods for each operation. The hour rate of an operation
 	is the sum of its workstation's rates for labour, electricity, consumables and rent, so the amount is split
 	in their proportion. ERPNext keeps no history of those rates: when the order's rate no longer equals the
 	workstation's, or the workstation has no split, the component is unknown.
 
-	saved: {stock entry: its rows as an applied run read them}. They stand while the entry's amount is the same,
-	since the workstation they were read from may have another rate or department by now."""
+	saved: {stock entry: its rows as an applied run read them}. They stand while the entry's amount and its evidence
+	are the same, since the workstation they were read from may have another rate or department by now."""
 	vouchers = {line.voucher_no for line in lines if line.voucher_type == "Stock Entry"}
 	if not vouchers:
 		return []
 	cells, _rates = loading_cells(vouchers, company)
-	if cells is None:
-		return None
+	proven = proven_cells(saved, company) if saved else {}
 	unit = 10 ** coverage.currency_precision(frappe.get_cached_value("Company", company, "default_currency"))
 	kept = {}
 	for voucher, rows in (saved or {}).items():
 		units = {(center, component): round(flt(amount) * unit) for _v, center, component, amount in rows}
-		if voucher in cells and sum(units.values()) == round(sum(cells[voucher].values())):
+		if voucher in cells and still_stands(units, cells[voucher], proven[voucher]):
 			kept[voucher] = units
 			del cells[voucher]  # its coins are settled: the other entries are rounded among themselves
 	month = {line.voucher_no: coverage.month(line.posting_date) for line in lines}

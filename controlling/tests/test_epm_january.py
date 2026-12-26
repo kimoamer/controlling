@@ -100,7 +100,9 @@ class January(FrappeTestCase):
 		for row in entry.items:
 			row.cost_center = cls.full("Preparation")
 		entry.save()
-		return entry.submit()
+		entry.submit()
+		orders.prove(entry)
+		return entry
 
 	@classmethod
 	def sell(cls, date, buyer, rows, **fields):
@@ -517,6 +519,7 @@ class TestAfterApproval(January):
 	def test_c05_manufacture_entry_cancelled(self):
 		"""Ten hours more: the goods carry 11,000, more than the 5,000 of wages and 2,000 of energy. The 700 over may
 		be the telephone's, so that much of its 1,000 waits, and 300 goes to the products."""
+		orders.needs_marks(self, "an entry with approved evidence cannot be cancelled")
 		entry = self.make(A, 40, hours=10, start="2026-01-10 08:00:00")
 		demo.journal(self.company, "2026-01-26", "Telephone Expenses", {"Preparation": 1000})
 		cycle = demo.cycle(

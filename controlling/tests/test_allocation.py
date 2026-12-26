@@ -609,18 +609,15 @@ class TestAllocation(FrappeTestCase):
 		email = self.user("Accounts Manager")
 		applied = self.run_of(self.service_cycle).submit()
 
-		def permit(allow, value):
-			frappe.get_doc(doctype="User Permission", user=email, allow=allow, for_value=value).insert()
-
-		permit("Company", self.service)
+		demo.permit(email, "Company", self.service)
 		frappe.set_user(email)
 		# a permission for the whole company hides nothing of it
 		self.assertEqual(self.after(self.service)["Program Three"], 10000)
 		self.assertFalse(coverage.read({"company": self.service, **MARCH}).restricted)
 		frappe.set_user("Administrator")
-		permit("Cost Center", "Program One - TASV")
+		seen = demo.permit(email, "Cost Center", "Program One - TASV")
 		frappe.set_user(email)
 		self.assertRaises(frappe.PermissionError, self.run_of, self.service_cycle)
 		self.assertFalse(frappe.has_permission("Allocation Run", "read", doc=applied.name))
-		self.assertEqual(set(self.after(self.service)), {"Program One"})
+		self.assertEqual({f"{name} - TASV" for name in self.after(self.service)}, seen)
 		self.assertRaises(frappe.PermissionError, coverage.read, {"company": self.factory, **MARCH})

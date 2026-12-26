@@ -512,7 +512,7 @@ class Actual:
 			if others:
 				continue
 			parts = defaultdict(int)
-			for (_center, component), units in (cells or {}).get(voucher, {}).items():
+			for (_center, component), units in cells.get(voucher, {}).items():
 				parts[component] += round(units)
 			whole = -self.units(line.amount)
 			parts[None] += whole - sum(parts.values())

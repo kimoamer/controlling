@@ -13,7 +13,7 @@ from collections import defaultdict, deque
 import frappe
 from frappe.utils import flt
 
-from controlling import coverage, loading, production
+from controlling import coverage, production
 
 RAW, PURCHASED, UNIDENTIFIED = "Raw Material", "Purchased Goods", "Unidentified COGS"
 MAKING = ("Manufacture", "Repack")
@@ -128,10 +128,6 @@ class Trace:
 		unit = 10 ** coverage.currency_precision(
 			frappe.get_cached_value("Company", self.company, "default_currency")
 		)
-		if cells is None:
-			cells, unit = {}, 1
-			for row in loading.approved(totals):
-				cells.setdefault(row.voucher, {})[row.center, row.component] = flt(row.amount)
 		for name, total in totals.items():
 			parts = self.loaded[name]
 			for (_center, component), amount in cells.get(name, {}).items():

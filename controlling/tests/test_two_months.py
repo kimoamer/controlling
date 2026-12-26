@@ -49,6 +49,7 @@ class TestTwoMonths(FrappeTestCase):
 		orders.work(doc, WORK, hours, 10, f"2026-{month}-{day:02} 08:00:00")
 		entry = orders.produce(doc, 10, f"2026-{month}-15")
 		self.assertEqual(flt(entry.total_additional_costs, 9), flt(hours * rate, 9))
+		orders.prove(entry)
 		if not sold:
 			return entry
 		sales.invoice(
@@ -179,6 +180,7 @@ class TestTwoMonths(FrappeTestCase):
 		return again, last
 
 	def test_another_account_in_december(self):
+		orders.needs_marks(self, "no evidence names an account without a component")
 		self.produce("11", 90)
 		self.cost("11")
 		self.produce("12", 10)
@@ -201,6 +203,7 @@ class TestTwoMonths(FrappeTestCase):
 		self.assertNotEqual(met[0][0][0], met[1][0][0])
 
 	def test_half_of_the_source(self):
+		orders.needs_marks(self, "no evidence names an account without a component")
 		self.cost("11")
 		self.produce("12", 40)
 		self.cost("12")
@@ -414,6 +417,7 @@ class TestTwoMonths(FrappeTestCase):
 		self.assertEqual((self.figures(again), again.fingerprint), ((400, 600, 0, 300), nov.fingerprint))
 
 	def test_manufacture_entry_cancelled_after_approval(self):
+		orders.needs_marks(self, "an entry with approved evidence cannot be cancelled")
 		self.wages_of()
 		entry = self.produce("11", 40, sold=False)
 		self.cost("11")
@@ -432,6 +436,7 @@ class TestTwoMonths(FrappeTestCase):
 	def test_three_entries_of_one_coin(self):
 		"""4 of labour and 6 of electricity an hour: one coin of labour, two of electricity, and nothing of them
 		left for a late cost."""
+		orders.needs_marks(self, "evidence cannot prove parts of a coin")
 		self.rates(labour=4, electricity=6)
 		self.wages_of()
 		frappe.db.set_value("Account", "Office Rent - T2M", "controlling_loading_component", "Electricity")
@@ -514,6 +519,7 @@ class TestTwoMonths(FrappeTestCase):
 	def test_credit_of_a_project_uses_no_room(self):
 		"""600 of 1,000 went to the item. The credit of a project goes to it directly, in the step that leaves
 		projects out: the other credit is still 200 off the item, whichever is read first."""
+		orders.needs_marks(self, "no evidence names an account without a component")
 		self.wages_of(None)
 		self.produce("11", 40)
 		self.cost("11")
@@ -562,6 +568,7 @@ class TestTwoMonths(FrappeTestCase):
 	def test_entry_cancelled_and_one_month_read_again(self):
 		"""Both months under one run. November's entry is cancelled: November alone is stopped too, and
 		December, whose entry is sound, is not."""
+		orders.needs_marks(self, "no evidence names an account without a component")
 		self.wages_of(None)
 		entry = self.produce("11", 40, sold=False)
 		sound = self.produce("12", 10, sold=False, day=3)
@@ -597,6 +604,7 @@ class TestTwoMonths(FrappeTestCase):
 	def test_coins_recorded_by_0_7_0(self):
 		"""Its record of three entries of one coin: one entry with two, one with none. December's power is not
 		held for them; a record that proves less names the run and the entry."""
+		orders.needs_marks(self, "evidence cannot prove parts of a coin")
 		self.rates(labour=4, electricity=6)
 		self.wages_of()
 		frappe.db.set_value("Account", "Office Rent - T2M", "controlling_loading_component", "Electricity")
@@ -692,6 +700,7 @@ class TestTwoMonths(FrappeTestCase):
 		self.assertEqual((self.overhead(BOTH), self.overhead(NOV)), (1000, 0))
 
 	def test_month_09_unclassified_account(self):
+		orders.needs_marks(self, "no evidence names an account without a component")
 		self.wages_of(None)
 		self.produce("11", 40)
 		self.cost("12", amount=700)
@@ -754,6 +763,7 @@ class TestTwoMonths(FrappeTestCase):
 	def test_reversed_run_after_the_workstation_moved(self):
 		"""Made again it is read as recorded, and says what today's workstation would give; the other only by
 		choice, kept on the run."""
+		orders.needs_marks(self, "evidence does not follow the workstation")
 		self.wages_of()
 		entry = self.produce("11", 40)
 		self.cost("11")

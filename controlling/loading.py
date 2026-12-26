@@ -5,6 +5,7 @@ approved Loading Evidence, which names the account and the cost center where it 
 proven. Nothing is guessed from the name of the account or the text of the row."""
 
 import json
+from collections import defaultdict
 
 import frappe
 from frappe.utils import flt
@@ -13,25 +14,33 @@ MARKED, APPROVED, PART, UNPROVEN = "Operation Mark", "Approved Evidence", "Partl
 MARKS = ("has_operating_cost", "has_corrective_cost")
 
 
+def has(field):
+	"""Whether the additional costs of this ERPNext have the column. v15.62.0 has neither has_operating_cost nor
+	operation_id; what a person proved is read all the same."""
+	return frappe.db.has_column("Landed Cost Taxes and Charges", field)
+
+
 def marks():
 	"""The condition of a row `c` that ERPNext marked, for the columns this version has."""
-	meta = frappe.get_meta("Landed Cost Taxes and Charges")
-	return " or ".join(f"ifnull(c.{field}, 0) = 1" for field in MARKS if meta.has_field(field)) or "0"
+	return " or ".join(f"ifnull(c.{field}, 0) = 1" for field in MARKS if has(field)) or "0"
 
 
 def approved(vouchers, company=None):
-	"""Rows of the approved evidence for stock entries that still stand: voucher, cost_row, loading_account, account,
-	center, component, amount."""
+	"""Rows of the approved evidence for stock entries that still stand, of the company alone when one is given:
+	voucher, cost_row, loading_account, account, center, component, amount. A cost ERPNext marked proves itself, so no
+	evidence is read for it."""
 	names = sorted(vouchers)
 	out = []
 	for start in range(0, len(names), 1000):
 		out += frappe.db.sql(
-			"""select r.stock_entry voucher, r.cost_row, c.expense_account loading_account, r.expense_account account,
+			f"""select r.stock_entry voucher, r.cost_row, c.expense_account loading_account, r.expense_account account,
 				r.cost_center center, r.component, r.amount, r.parent evidence
 			from `tabLoading Evidence Row` r join `tabStock Entry` s on s.name = r.stock_entry and s.docstatus = 1
 			join `tabLanded Cost Taxes and Charges` c on c.name = r.cost_row and c.parent = s.name
-			where r.docstatus = 1 and r.stock_entry in %s order by r.stock_entry, r.cost_row, r.idx""",
-			(names[start : start + 1000],),
+			where r.docstatus = 1 and r.stock_entry in %(names)s and not ({marks()})
+				and (%(company)s is null or s.company = %(company)s)
+			order by r.stock_entry, r.cost_row, r.idx""",
+			{"names": names[start : start + 1000], "company": company},
 			as_dict=True,
 		)
 	return out
@@ -72,6 +81,23 @@ def cost_rows(company, from_date, to_date):
 			MARKED if row.marked else UNPROVEN if not row.proven else PART if left > 0.004 else APPROVED
 		)
 	return rows
+
+
+def unread(lines, company, from_date, to_date):
+	"""The rows of cost_rows, credited on one of the ledger lines, that nobody can say the origin of: a cost a person
+	entered that no evidence proves in full, or one ERPNext marked in a version that does not tell its operation.
+	`left` is how much of the row that is, `credits` the names of the lines."""
+	posted = defaultdict(set)
+	for line in lines:
+		if line.voucher_type == "Stock Entry":
+			posted[line.voucher_no, line.account].add(line.name)
+	out = []
+	for row in cost_rows(company, from_date, to_date) if posted else ():
+		row.left = row.amount - row.proven
+		row.credits = posted.get((row.stock_entry, row.loading_account))
+		if row.credits and row.left > 0.004 and not (row.marked and has("operation_id")):
+			out.append(row)
+	return out
 
 
 def entries_of(record):

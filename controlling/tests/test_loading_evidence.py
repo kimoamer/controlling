@@ -296,7 +296,7 @@ class TestEvidence(EvidenceCase):
 		copy.append("rows", copy.rows[0].as_dict(no_default_fields=True))
 		self.assertRaisesRegex(frappe.ValidationError, "repeats an earlier row", copy.insert)
 		frappe.db.set_value(
-			"Landed Cost Taxes and Charges", entry.additional_costs[0].name, "has_operating_cost", 1
+			"Landed Cost Taxes and Charges", entry.additional_costs[0].name, loading.MARKS[-1], 1
 		)
 		refused("which proves it already", amount=1)
 

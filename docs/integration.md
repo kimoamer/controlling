@@ -81,10 +81,15 @@ what is available.
     is summed by the department it was posted in, account and component, and what is reserved goes with the
     cost, wherever earlier steps move it (13).
     What one step leaves out stays out for the rest of the cycle. An account with no
-    component, in a department whose operations loaded goods, is held up to that loading until it is set. When
-    ERPNext marks no loading at all, accounts with a component are held. Loading whose component cannot be proven (no split of the hour rate, or
-    the order's rate differs from the workstation's today) holds as much of the department's cost. The data
-    contract with ERPNext is the operation, workstation and amount on each operating cost row of a stock entry.
+    component, in a department whose operations loaded goods, is held up to that loading until it is set. Loading
+    whose component cannot be proven (no split of the hour rate, or the order's rate differs from the
+    workstation's today) holds as much of the department's cost. The data
+    contract with ERPNext is the operation, workstation and amount on each operating cost row of a stock entry, and
+    *Loading Evidence* for a cost ERPNext does not mark. ERPNext v15.62.0 has neither `has_operating_cost` nor
+    `operation_id`: evidence is read there all the same (0.11.1). In a month with a cost on goods that nothing
+    proves, or a corrective cost without its operation, accounts with a component wait in full, whatever their
+    department. The others wait only for what the month's cost of those accounts is short of it. An entry
+    without any additional cost holds nothing.
     Since 0.6.3 only cost a step can bring to a product counts in that pass: cost that only goes to centers no
     later step takes to products, split lines a step leaves to the ledger and project lines it leaves out do
     not take part of a reservation. Loading above the cost of its accounts is named in the review notes, for
@@ -226,8 +231,8 @@ and the cost components of manufactured goods.
 1. Materials and goods come from the stock ledger as it is now, after any repost. Hours come from submitted job
    cards at the rate the order charged. Operating cost on the goods comes from the marks ERPNext left on each
    stock entry: the operation, or only the order.
-2. An entry from an older version has no marks. Its additional cost is shown apart and sent for review; nothing is
-   concluded from its description, and no old document is rewritten.
+2. An entry from an older version has no marks, nor has any of ERPNext v15.62.0. Its additional cost is shown apart
+   and sent for review; nothing is concluded from its description, and no old document is rewritten.
 3. Every order is followed from its start until *To Date*. While it is open, materials not used up and operations
    not loaded are cost in process. Differences appear only when it is finished, closed or stopped.
 4. The standard is the order's own copy of its bill of materials for the good quantity, with the normal loss
@@ -243,7 +248,8 @@ The report needs an accounting role, not a right on work orders. A company witho
 nothing to set up.
 
 8. *Cost After Allocation* moves the credit of the loaded cost from the center of the goods to the department of each
-   operation, by the same marks. Allocation runs still take a department's whole cost: the credit is not in their pool.
+   operation, by the same marks, or to the department an approved *Loading Evidence* names. Allocation runs still take a
+   department's whole cost: the credit is not in their pool.
 
 Not in 0.6.0: the hour-rate split as it was on the day of the order (ERPNext keeps only today's), and loading
 by account rather than by component.
