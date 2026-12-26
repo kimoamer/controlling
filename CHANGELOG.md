@@ -28,6 +28,12 @@ is changed.
 ### Fixed
 - *Production Cost*: ERPNext 15 now keeps the price of the stock unit on a single level order. It was divided by the unit's
   factor once more, so the standard price of a material bought by the box was wrong.
+- Two readings of one key figure approved at the same moment were both accepted, and their quantities added together.
+
+### Tests
+- The two examples of the plan are built in full, each also with goods valued by materials and packaging only. The
+  second has exports in two currencies, a return, an opening stock, a discount agreed on the total and an exchange gain.
+- `uat_monthly_race`: two people at the same moment on two connections. `uat_monthly_load`: 300 items over 2 months.
 
 ## 0.10.1 - 2026-12-23
 

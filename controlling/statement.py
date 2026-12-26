@@ -283,7 +283,7 @@ class Statement:
 			if row.side not in self.known:
 				continue
 			line = self.line_of_event(row)
-			if row.event == "COMMERCIAL_DISCOUNT":
+			if row.event == COMMERCIAL and row.side == PLAN:
 				self.commercial.add(row.account)
 			if line:
 				cells, accounts = self.known[row.side]
@@ -307,7 +307,7 @@ class Statement:
 		line = self.class_of(row.account, row.original_cost_center)
 		if line != SALES:
 			return line
-		if row.event in (GROSS, DISCOUNT, COMMERCIAL) and row.side == PLAN:
+		if row.event == COMMERCIAL or (row.event in (GROSS, DISCOUNT) and row.side == PLAN):
 			return row.event
 		if row.sales_row_id and row.event != COGS:
 			if flt(row.qty) < 0 or (row.event == "SALES" and row.amount < 0):
@@ -336,6 +336,8 @@ class Statement:
 				if details.root_type == "Income"
 				else OTHER_EXPENSE
 			)
+			if line in (OTHER_INCOME, OTHER_EXPENSE):
+				self.unsaid.add(account)
 		self.classes[account, center] = line
 		return line
 
@@ -343,7 +345,7 @@ class Statement:
 
 	def place(self):
 		"""The line and the member of each amount. Amounts of other members than the ones asked for are left out."""
-		self.classes = {}
+		self.classes, self.unsaid = {}, set()
 		kept = []
 		center = "original_cost_center" if self.filters.view == BEFORE else "receiving_cost_center"
 		self.owned = {name for name in ("period", *CENTERS)}
@@ -361,6 +363,14 @@ class Statement:
 			):
 				kept.append(row)
 		self.entries = kept
+		if self.unsaid:
+			names = sorted(self.unsaid)
+			self.note(
+				"Information",
+				_(
+					"The Profitability Component of these accounts is blank, so they are under Other Income or Other Expenses, below the operating profit: {0}"
+				).format(", ".join(names[:10]) + (" …" if len(names) > 10 else "")),
+			)
 		if self.plan:
 			for name in [*(name for name, _value in self.fixed), *self.by]:
 				if name not in self.owned:

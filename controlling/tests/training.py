@@ -52,16 +52,23 @@ PROFIT = {  # after all shares, by the specification
 
 
 class Month:
-	"""company, abbr: of the ledger. prefix: before the items' and the customers' names, for a company of its own."""
+	"""company, abbr: of the ledger. prefix: before the items' and the customers' names, for a company of its own.
+	loads: whether the cost of the factory is put on the goods, or stays an expense of the month."""
+
+	centers, accounts, production = CENTERS, ACCOUNTS, PRODUCTION
+	conversion = ("Labour", "Electricity", "Depreciation")
+	customers, channels, valuation = ("NILE", "SAFA"), ("LOCAL",), "Moving Average"
+	income = ("sales",)
+	loads = True
 
 	def __init__(self, company, abbr, prefix=""):
 		self.company, self.abbr, self.prefix = company, abbr, prefix
 
 	def center(self, code):
-		return f"{CENTERS[code]} - {self.abbr}"
+		return f"{self.centers[code]} - {self.abbr}"
 
 	def account(self, name):
-		return f"{ACCOUNTS[name]} - {self.abbr}"
+		return f"{self.accounts[name]} - {self.abbr}"
 
 	def name(self, code):
 		return f"{self.prefix}{code}"
@@ -77,7 +84,12 @@ class Month:
 	def masters(self):
 		if not frappe.db.exists("Company", self.company):
 			demo.build(
-				{"company": self.company, "abbr": self.abbr, "centers": list(CENTERS.values()), "entries": []}
+				{
+					"company": self.company,
+					"abbr": self.abbr,
+					"centers": list(self.centers.values()),
+					"entries": [],
+				}
 			)
 		demo.open_year(self.company, 2027)
 		frappe.db.set_value(
@@ -85,9 +97,9 @@ class Month:
 			self.company,
 			{"controlling_separate_approver": 0, "controlling_service_basis": "Quantity"},
 		)
-		demo.add_centers({"company": self.company, "abbr": self.abbr, "centers": list(CENTERS.values())})
-		for name, title in ACCOUNTS.items():
-			group = "Direct Income" if name == "sales" else "Indirect Expenses"
+		demo.add_centers({"company": self.company, "abbr": self.abbr, "centers": list(self.centers.values())})
+		for name, title in self.accounts.items():
+			group = "Direct Income" if name in self.income else "Indirect Expenses"
 			sales.master(
 				"Account",
 				self.account(name),
@@ -96,7 +108,7 @@ class Month:
 				parent_account=demo.full_name(self.company, "Account", group),
 				account_type="Cost of Goods Sold" if name == "sold" else None,
 			)
-		for name in ("Labour", "Electricity", "Depreciation"):
+		for name in self.conversion:
 			frappe.db.set_value("Account", self.account(name), "controlling_loading_component", name)
 		box = sales.master(
 			"Item Group",
@@ -107,21 +119,22 @@ class Month:
 		)
 		for name in ("Freight", "Commission"):
 			frappe.db.set_value("Account", self.account(name), "controlling_margin_component", name)
-		sales.master("Sales Channel", "LOCAL", channel_code="LOCAL", channel_name="Local")
+		for channel in self.channels:
+			sales.master("Sales Channel", channel, channel_code=channel, channel_name=channel.title())
 		self.materials = {}
-		for item in PRODUCTION:
+		for item in self.production:
 			sales.item(self.name(item))
-			frappe.db.set_value("Item", self.name(item), "valuation_method", "Moving Average")
+			frappe.db.set_value("Item", self.name(item), "valuation_method", self.valuation)
 			for kind in ("Raw", "Box"):
 				self.materials[item, kind] = sales.item(f"{self.name(item)} {kind}")
 			frappe.db.set_value("Item", self.materials[item, "Box"], "item_group", box)
-		for customer in ("NILE", "SAFA"):
+		for customer in self.customers:
 			sales.customer(self.name(customer))
 
 	def make(self):
 		"""Each item in one batch, the cost of the factory put on it by hand on the stock entry."""
 		self.entries = {}
-		for item, (made, raw, box, *costs) in PRODUCTION.items():
+		for item, (made, raw, box, *costs) in self.production.items():
 			for kind, amount in (("Raw", raw), ("Box", box)):
 				sales.receive(self.company, "2027-01-02", self.materials[item, kind], made, amount / made)
 			recipe = orders.bom(
@@ -134,7 +147,7 @@ class Month:
 			entry = orders.produce(order, made, "2027-01-10", submit=False)
 			for row in entry.items:
 				row.cost_center = self.center("1001")
-			for name, amount in zip(("Labour", "Electricity", "Depreciation"), costs, strict=True):
+			for name, amount in zip(self.conversion, costs if self.loads else (), strict=self.loads):
 				entry.append(
 					"additional_costs",
 					{"expense_account": self.account("loading"), "description": name, "amount": amount},
@@ -165,11 +178,11 @@ class Month:
 		return doc.submit() if submit else doc
 
 	def journal(self, account, center, amount, date="2027-01-25"):
-		return demo.journal(self.company, date, ACCOUNTS[account], {CENTERS[center]: amount})
+		return demo.journal(self.company, date, self.accounts[account], {self.centers[center]: amount})
 
 	def spend(self):
-		totals = [sum(row[i] for row in PRODUCTION.values()) for i in (3, 4, 5)]
-		for name, amount in zip(("Labour", "Electricity", "Depreciation"), totals, strict=True):
+		totals = [sum(row[i] for row in self.production.values()) for i in (3, 4, 5)]
+		for name, amount in zip(self.conversion, totals, strict=True):
 			self.journal(name, "1001", amount)
 		self.administration = self.journal("administration", "2001", 6000)
 

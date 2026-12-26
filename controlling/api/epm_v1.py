@@ -290,6 +290,13 @@ class Actual:
 		self.accounts = coverage.get_accounts(self.filters.company)
 		self.loading = production.loading_credits(data.lines)
 		self.statement = {(line.account, line.cost_center): line.statement_line for line in data.lines}
+		# taken off sales already made, by a document of its own that a Sales Cost Link ties to them
+		self.agreed = {
+			part.gl_entry
+			for part in found.parts
+			if part.component == profitability.SALES
+			and part.method in (profitability.LINKED, profitability.CUSTOMER_ONLY)
+		}
 		self.hidden = 0
 		self.trace_goods(found.parts)
 		direct, shared = defaultdict(list), []
@@ -421,6 +428,8 @@ class Actual:
 		if account.loading_component and not (part and part.row):
 			return "CONVERSION"
 		component = part.component if part else account.component
+		if component == profitability.SALES and line.name in self.agreed:
+			return "COMMERCIAL_DISCOUNT"
 		if component:
 			return EVENTS[component]
 		return "SALES" if account.root_type == "Income" and line.voucher_type == "Sales Invoice" else "OTHER"
