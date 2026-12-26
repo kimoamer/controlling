@@ -15,6 +15,7 @@ from controlling import capabilities, statement
 from controlling.api import epm_v1
 from controlling.controlling.doctype.allocation_run.allocation_run import start
 from controlling.controlling.report.advanced_profitability_statement.advanced_profitability_statement import (
+	DETAILS,
 	execute,
 )
 from controlling.statement import ACTUAL, AFTER, BEFORE, DETAILED, PLAN
@@ -493,6 +494,11 @@ class TestStatement(FrappeTestCase):
 		self.assertEqual((whole["fieldname"], rows[-1]["m0_plan"]), ("m0_plan", 52000))
 		few, *_rest = execute(self.filters(show_variance=0, show_variance_percent=0, show_plan=0))
 		self.assertEqual([c["fieldname"] for c in few], ["label", "m0_actual", "currency"])
+
+	def test_the_entries_have_arabic_headings(self):
+		"""The headings are kept in a list, where a search for texts to translate does not find them."""
+		english = [label for _name, label, *_rest in DETAILS if frappe._(label, lang="ar") == label]
+		self.assertEqual(english, [])
 
 	def test_who_may_see_one_customer_only(self):
 		"""Their own rows, no whole company beside them, and the plan's own refusal instead of a part of it."""

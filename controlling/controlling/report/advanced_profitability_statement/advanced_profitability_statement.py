@@ -112,12 +112,12 @@ def statement_row(line, fields, data):
 
 DETAILS = (
 	("line", "Statement Line", "Data", 200),
-	("side", "Plan or Actual", "Data", 100),
+	("side", "Plan or Actual", "Data", 120),
 	("amount", "Effect on Profit", "Currency", 150),
-	("period_start", "Month", "Date", 100),
-	("posting_date", "Posting Date", "Date", 110),
+	("period_start", "Month", "Date", 120),
+	("posting_date", "Posting Date", "Date", 120),
 	("account", "Account", "Link", 220),
-	("original_cost_center", "Cost Center in the Ledger", "Link", 180),
+	("original_cost_center", "Cost Center in the Ledger", "Link", 200),
 	("receiving_cost_center", "Receiving Cost Center", "Link", 180),
 	("product_cost_center", "Product Line", "Link", 170),
 	("item_code", "Item", "Data", 140),
