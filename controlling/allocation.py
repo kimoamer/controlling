@@ -1393,6 +1393,11 @@ class Calculation:
 		segment's channel only, when it has one."""
 		from controlling.profitability import INVOICE, sales_rows
 
+		if segment.customer_basis == DRIVER:  # the evidence itself names them
+			named = drivers.read_customers(
+				segment.key_figure, self.cycle.company, self.from_date, self.to_date
+			)
+			return {item: bought for item, bought in named.items() if item in items and sum(bought.values())}
 		if self.sales is None:
 			names = drivers.every_document(
 				INVOICE,

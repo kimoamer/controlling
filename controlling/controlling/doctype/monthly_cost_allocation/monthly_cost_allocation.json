@@ -1,0 +1,334 @@
+{
+ "actions": [],
+ "autoname": "MCA-.YYYY.-.#####",
+ "creation": "2026-12-26 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "company",
+  "from_date",
+  "to_date",
+  "status",
+  "cb1",
+  "reference",
+  "revision",
+  "currency",
+  "finance_book",
+  "cb2",
+  "approved_by",
+  "fingerprint",
+  "amended_from",
+  "sb_problems",
+  "problems",
+  "sb_notes",
+  "notes",
+  "tab_sources",
+  "account",
+  "cb3",
+  "cost_center",
+  "cb4",
+  "leave_out_projects",
+  "include_ledger_allocated",
+  "sb1",
+  "sources",
+  "tab_details",
+  "customer_basis",
+  "sb2",
+  "details",
+  "tab_documents",
+  "documents",
+  "tab_checks",
+  "checks"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "from_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "From Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "to_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "To Date",
+   "reqd": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "default": "Draft",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "no_copy": 1,
+   "options": "Draft\nReady\nPrepared\nApproved\nPreviewed\nApplied\nReversed\nCancelled",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reference",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Allocation File or Paper",
+   "reqd": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "revision",
+   "fieldtype": "Int",
+   "label": "Revision",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fetch_from": "company.default_currency",
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "description": "An allocation takes the entries of no finance book and those of the company's default one.",
+   "fieldname": "finance_book",
+   "fieldtype": "Link",
+   "label": "Finance Book",
+   "options": "Finance Book",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Link",
+   "label": "Approved By",
+   "no_copy": 1,
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "fingerprint",
+   "fieldtype": "Data",
+   "label": "Fingerprint",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "Monthly Cost Allocation",
+   "print_hide": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "depends_on": "problems",
+   "fieldname": "sb_problems",
+   "fieldtype": "Section Break",
+   "label": "To Solve Before Approval"
+  },
+  {
+   "fieldname": "problems",
+   "fieldtype": "Small Text",
+   "label": "Problems",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "depends_on": "notes",
+   "fieldname": "sb_notes",
+   "fieldtype": "Section Break",
+   "label": "To Review"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "tab_sources",
+   "fieldtype": "Tab Break",
+   "label": "Expense Sources"
+  },
+  {
+   "description": "Blank: every expense of the period. A group takes the accounts under it.",
+   "fieldname": "account",
+   "fieldtype": "Link",
+   "label": "Expense Account",
+   "options": "Account"
+  },
+  {
+   "fieldname": "cb3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "options": "Cost Center"
+  },
+  {
+   "fieldname": "cb4",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "description": "A cost of a project is not shared.",
+   "fieldname": "leave_out_projects",
+   "fieldtype": "Check",
+   "label": "Leave Out Projects"
+  },
+  {
+   "description": "To detail on items a share that a Cost Center Allocation gave a center.",
+   "fieldname": "include_ledger_allocated",
+   "fieldtype": "Check",
+   "label": "Include Shares Already Allocated in the Ledger"
+  },
+  {
+   "fieldname": "sb1",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "sources",
+   "fieldtype": "Table",
+   "label": "Entries of the Ledger",
+   "no_copy": 1,
+   "options": "Monthly Allocation Source",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tab_details",
+   "fieldtype": "Tab Break",
+   "label": "Allocation Details"
+  },
+  {
+   "description": "Divide the share of an item among those who bought it in the period, in the same sales channel. Blank: it stays without a customer.",
+   "fieldname": "customer_basis",
+   "fieldtype": "Select",
+   "label": "Customers of Items Without a Customer",
+   "options": "\nQuantity\nNet Amount"
+  },
+  {
+   "fieldname": "sb2",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "details",
+   "fieldtype": "Table",
+   "label": "Shares of the File",
+   "options": "Monthly Allocation Detail"
+  },
+  {
+   "fieldname": "tab_documents",
+   "fieldtype": "Tab Break",
+   "label": "Generated Documents"
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "documents",
+   "fieldtype": "Table",
+   "label": "Documents",
+   "no_copy": 1,
+   "options": "Monthly Allocation Document",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tab_checks",
+   "fieldtype": "Tab Break",
+   "label": "Reconciliation"
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "checks",
+   "fieldtype": "Table",
+   "label": "Each Source",
+   "no_copy": 1,
+   "options": "Monthly Allocation Check",
+   "read_only": 1
+  }
+ ],
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-12-26 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Monthly Cost Allocation",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "amend": 1,
+   "cancel": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "amend": 1,
+   "cancel": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Auditor"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "reference",
+ "track_changes": 1
+}

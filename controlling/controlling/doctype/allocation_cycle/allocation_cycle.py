@@ -48,7 +48,11 @@ class AllocationCycle(Document):
 			elif segment.customer_basis:
 				divided.append(([row.target for row in rows], segment.sequence))
 			self.check_channel(segment, where)
-			if not segment.customer_basis:
+			if segment.customer_basis == allocation.DRIVER and segment.method != allocation.DRIVER:
+				frappe.throw(
+					_("{0}: only a key figure says the customers of an item by itself").format(where)
+				)
+			if segment.customer_basis in (None, "", allocation.DRIVER):
 				segment.customer_allocation_scope = None
 			elif (
 				segment.customer_allocation_scope == allocation.SOURCE_SALES

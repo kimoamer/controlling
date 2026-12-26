@@ -8,19 +8,23 @@ import frappe
 from frappe.permissions import get_user_permissions
 
 LINE = "Management Accounting Line Item"
-# (table, field of the kind, field of the name). No name: any row counts, for the notes of a run that divides cost
+# (table, field of the kind, field of the name). No kind: a customer. No name: any row counts, for the notes of a run that divides cost
 # among customers also tell what the others bought.
 TABLES = {
 	"Allocation Cycle": (
 		("Allocation Segment", "source_type", "source"),
 		("Allocation Segment Target", "target_type", "target"),
 	),
+	"Key Figure Reading": (
+		("Key Figure Reading Value", "target_type", "target"),
+		("Key Figure Reading Value", None, "customer"),
+	),
+	"Monthly Cost Allocation": (("Monthly Allocation Detail", None, "customer"),),
 	"Allocation Run": (
 		("Allocation Run Segment", "source_type", "source"),
 		("Allocation Run Share", "target_type", "target"),
 		("Allocation Run Customer Share", None, None),
 	),
-	"Key Figure Reading": (("Key Figure Reading Value", "target_type", "target"),),
 }
 DOCUMENTS = {"Sales Invoice": "customer", "Delivery Note": "customer", "Shipment": "delivery_customer"}
 
@@ -98,7 +102,13 @@ def query_conditions(user=None, doctype=None):
 	else:
 		hidden = " or ".join(
 			f"exists (select 1 from `tab{child}` t where t.parent = {table}.name"
-			+ (f" and {is_hidden_target(own, f't.{kind}', f't.{name}')})" if name else ")")
+			+ (
+				f" and {is_hidden_target(own, f't.{kind}', f't.{name}')})"
+				if kind
+				else f" and {is_hidden(own, f't.{name}')})"
+				if name
+				else ")"
+			)
 			for child, kind, name in TABLES[doctype]
 		)
 	return f"not ({hidden})"

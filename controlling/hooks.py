@@ -18,6 +18,7 @@ permission_query_conditions = {
 		"Allocation Cycle",
 		"Allocation Run",
 		"Key Figure Reading",
+		"Monthly Cost Allocation",
 		"Management Accounting Line Item",
 		"Sales Cost Link",
 	)

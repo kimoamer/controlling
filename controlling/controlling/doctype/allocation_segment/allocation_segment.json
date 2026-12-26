@@ -125,7 +125,7 @@
    "fieldname": "customer_basis",
    "fieldtype": "Select",
    "label": "Divide Each Item Among Customers By",
-   "options": "\nQuantity\nNet Amount",
+   "options": "\nQuantity\nNet Amount\nKey Figure",
    "depends_on": "eval:doc.target_type=='Item'",
    "description": "What each customer bought of the item in the period of the run, less what came back. Blank: the customer stays Not Attributed."
   },

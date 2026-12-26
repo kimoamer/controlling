@@ -20,12 +20,16 @@ class KeyFigureReading(Document):
 				frappe.throw(
 					_("{0}: the key figure is measured for {1}").format(where, _(figure.target_type))
 				)
-			if row.target in seen:
+			if row.customer and row.target_type != "Item":
+				frappe.throw(_("{0}: only an item is measured for a customer").format(where))
+			if (row.target, row.customer or None) in seen:
 				frappe.throw(_("{0}: {1} is listed twice").format(where, row.target))
 			if row.quantity < 0:
 				frappe.throw(_("{0}: the quantity is negative").format(where))
-			seen.add(row.target)
+			seen.add((row.target, row.customer or None))
 			rules.check_target(row.target_type, row.target, self.company, where)
+			if row.customer:
+				rules.check_target("Customer", row.customer, self.company, where)
 		self.total = sum(row.quantity for row in self.readings)
 		self.check_repeated()
 
