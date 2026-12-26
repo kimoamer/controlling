@@ -16,7 +16,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, today
 
-from controlling import coverage, management_lines
+from controlling import channels, coverage, management_lines
 from controlling.allocation import COST_CENTER, apportion
 from controlling.permissions import permitted
 
@@ -49,7 +49,10 @@ DIMENSIONS = (
 	"item_code",
 	"item_name",
 	"item_group",
+	"brand",
+	"sales_channel",
 )
+OF_ROW = DIMENSIONS[4:]  # of the sale's row; the others are of its customer
 EVER = "1900-01-01"
 
 
@@ -68,7 +71,9 @@ def read(filters):
 
 def posted(filters, data=None):
 	"""data: the lines coverage.read already gave for the account and cost centers of these filters. Without it,
-	the whole company: this report's own filters choose among the parts, not among the lines."""
+	the whole company: this report's own filters choose among the parts, not among the lines.
+
+	runs: names of the applied runs to count, None for all of them. An empty list is none of them."""
 	period = (filters.company, filters.from_date, filters.to_date)
 	scope = filters if data else frappe._dict(company=filters.company)
 	data = data or coverage.read(
@@ -93,7 +98,10 @@ def posted(filters, data=None):
 		and engine.accounts[m.account].report_type == coverage.PL
 		and m.account in accounts
 		and (centers is None or m.cost_center in centers)
+		and (filters.get("runs") is None or m.allocation_run in filters.runs)
 	]
+	other_book = runs_of_another_book(filters, moves, data.lines)
+	moves = [m for m in moves if m.allocation_run not in other_book]
 	engine.load(data.lines)
 	reserved = linked_amounts(data.lines, engine.units, engine.links, engine.references)
 	moves, conflicts = reconcile_moves(data.lines, moves, reserved, engine.units)
@@ -110,8 +118,21 @@ def posted(filters, data=None):
 		changed_runs=data.changed_runs,
 		conflicts=conflicts,
 		cut_runs=cut,
+		other_book=sorted(other_book),
 		uninvoiced=0,
+		taken={entry: engine.money(-units) for entry, units in moved.items()},
+		moves=moves,
+		sales=[row for rows in engine.rows.values() for row in rows],
 	)
+
+
+def runs_of_another_book(filters, moves, lines):
+	"""A run reads the default book. Beside another choice of books it counts only if all it took is shown here,
+	and as a whole: its shares do not say which entry they came from."""
+	if not filters.get("finance_book") and cint(filters.get("include_default_book_entries", 1)):
+		return set()
+	shown = {line.name for line in lines}
+	return {move.allocation_run for move in moves if move.gl_entry and move.gl_entry not in shown}
 
 
 def beneficiary_measures(filters, data):
@@ -377,6 +398,8 @@ class Attribution:
 		if rows and all(weights.values()) and (not unit or len({row[unit] for row in rows}) == 1):
 			return [(rows[i], part, LINKED) for i, part in apportion(units, weights).items()]
 		if len({row.customer for row in rows}) == 1:
+			if len({row.sales_channel for row in rows}) > 1:
+				rows = [frappe._dict(row, sales_channel=None) for row in rows]
 			return [(row, part, CUSTOMER_ONLY) for row, part in by_amount(rows, units)]
 		return [(None, units, NONE)]
 
@@ -422,7 +445,7 @@ class Attribution:
 		if row:
 			part.update(document_type=row.doctype, document=row.parent, is_return=row.is_return)
 			if method == CUSTOMER_ONLY:
-				part.update(item_code=None, item_name=None, item_group=None)
+				part.update(item_code=None, item_name=None, item_group=None, brand=None)
 			if component == SALES and method == ROW and row.name not in self.counted:
 				self.counted.add(row.name)
 				part.update(qty=flt(row.stock_qty), stock_uom=row.stock_uom, discount=row.discount)
@@ -440,7 +463,7 @@ class Attribution:
 		masters = {}
 		for kind, fields in (
 			("Customer", ["customer_name", "customer_group", "territory"]),
-			("Item", ["item_name", "item_group"]),
+			("Item", ["item_name", "item_group", "brand"]),
 		):
 			for d in frappe.get_all(
 				kind, filters={"name": ("in", list(names[kind]) or [""])}, fields=["name", *fields]
@@ -453,6 +476,9 @@ class Attribution:
 				holder = {"item_group": move.holder}
 			if move.get("customer"):
 				holder = {**holder, **masters.get(("Customer", move.customer), {})}
+			# as they were at the approval; a run approved before 0.11.0 kept none, and takes them of today
+			kept = {f: move.get(f) for f in management_lines.CLASSES if move.get(f)}
+			holder = {**holder, **kept, "sales_channel": move.get("sales_channel")}
 			detail = move.holder_type != COST_CENTER
 			line = frappe._dict(move, name=None, posting_date=move.posting_date, rows=[])
 			self.add(
@@ -461,6 +487,9 @@ class Attribution:
 				self.units(move.amount),
 				RUN if detail else NONE,
 				run=move.allocation_run,
+				origin_cost_center=move.origin_cost_center,
+				holder_type=move.holder_type,
+				holder=move.holder,
 				**holder,
 			)
 
@@ -667,7 +696,7 @@ class SalesOfPeriod:
 		if units:
 			copy = frappe._dict(part, units=units, amount=self.engine.money(units))
 			copy.update(posting_date=sale.posting_date, document_type=INVOICE, document=sale.parent, row=sale)
-			copy.update({f: sale[f] for f in DIMENSIONS if part[f] or not f.startswith("item")})
+			copy.update({f: sale[f] for f in DIMENSIONS if part[f] or f not in OF_ROW})
 			self.engine.parts.append(copy)
 
 	def add_estimates(self):
@@ -762,15 +791,16 @@ def sales_rows(kind, field, names):
 			i.discount_account, p.additional_discount_account, p.conversion_rate, i.base_amount,
 			i.discount_amount * i.qty row_discount, {shared} shared_discount"""
 	else:
-		extra = "i.si_detail"
+		extra = "i.si_detail, i.cost_center sales_cost_center, null original_cost_center"
+	channel, sold = channels.columns(kind)
 	rows = in_batches(
 		names,
 		lambda batch: frappe.db.sql(
 			f"""select i.name, i.parent, p.company, p.posting_date, p.is_return, p.return_against, p.customer,
 				p.customer_name, p.customer_group, p.territory, i.item_code, i.item_name, i.item_group,
 				i.stock_qty, i.stock_uom, i.base_net_amount, i.total_weight, i.weight_uom, i.dn_detail,
-				i.so_detail, {extra}
-			from `tab{kind} Item` i join `tab{kind}` p on p.name = i.parent {original}
+				i.so_detail, i.brand, {channel}, {extra}
+			from `tab{kind} Item` i join `tab{kind}` p on p.name = i.parent {original} {sold}
 			where p.docstatus = 1 and {field} in %s order by i.parent, i.idx""",
 			(batch,),
 			as_dict=True,

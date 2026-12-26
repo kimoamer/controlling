@@ -87,9 +87,19 @@ class AllocationRun(Document):
 
 	def on_submit(self):
 		management_lines.insert(self, self.lines)
+		self.tell_sheet()
 
 	def on_cancel(self):
 		self.db_set("status", "Reversed")
+		self.tell_sheet()
+
+	def before_cancel(self):
+		self.ignore_linked_doctypes = ("Monthly Cost Allocation",)  # the sheet follows its run
+
+	def tell_sheet(self):
+		from controlling import monthly
+
+		monthly.follow(self)
 
 	def on_trash(self):
 		frappe.db.delete(management_lines.LINE, {"allocation_run": self.name})

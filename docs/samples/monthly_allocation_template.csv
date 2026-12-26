@@ -1,0 +1,5 @@
+﻿row_id,expense_account,source_cost_center,cost_center,item_code,customer,sales_channel,basis,uom,quantity,tariff,value,evidence
+L1,Freight Out - ITR,3001 Local Freight - ITR,,H1029,,LOCAL,Weight,Nos,20,160,,Waybill 11
+L2,Freight Out - ITR,3001 Local Freight - ITR,,H0015,,LOCAL,Weight,Nos,50,160,,Waybill 12
+E1,Freight Out - ITR,3002 Export Freight - ITR,,H1029,,EXPORT,Weight,Nos,15,160,,Waybill 21
+E2,Freight Out - ITR,3002 Export Freight - ITR,,H0015,,EXPORT,Weight,Nos,40,160,,Waybill 22

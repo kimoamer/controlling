@@ -19,7 +19,7 @@ CUSTOM_FIELDS = {
 			"options": "\nSales\nCost of Goods Sold\nFreight\nCommission\nOther Cost to Serve\nOverhead and Other",
 			"insert_after": "controlling_cost_center_policy",
 			"depends_on": "eval:doc.report_type == 'Profit and Loss' || doc.is_group",
-			"description": "Where the profitability report shows it. Blank: taken from the parent account, else from the account's type.",
+			"description": "Where the profitability report shows it. Administration is Overhead and Other. Blank: taken from the parent account, else from the account's type.",
 		},
 		{
 			"fieldname": "controlling_cost_behavior",
@@ -34,12 +34,26 @@ CUSTOM_FIELDS = {
 			"fieldname": "controlling_loading_component",
 			"label": "Loaded Through Operation Rates As",
 			"fieldtype": "Select",
-			"options": "\nLabour\nElectricity\nConsumable\nRent",
+			"options": "\nLabour\nElectricity\nConsumable\nRent\nDepreciation\nOther Conversion",
 			"insert_after": "controlling_cost_behavior",
 			"depends_on": "eval:doc.root_type == 'Expense'",
-			"description": "The workstation hour rate that charges this cost to goods. An allocation to products leaves out what the operations already loaded for it. Blank: taken from the parent account.",
+			"description": "The workstation hour rate that charges this cost to goods, or its component when it is put on goods by hand: Depreciation and Other Conversion have no hour rate. An allocation to products leaves out what goods already carry of it. Blank: taken from the parent account.",
 		},
 	],
+	**{
+		doctype: [
+			{
+				"fieldname": "controlling_sales_channel",
+				"label": "Sales Channel",
+				"fieldtype": "Link",
+				"options": "Sales Channel",
+				"insert_after": "cost_center",
+				"print_hide": 1,
+				"description": "How this sale reached the market. A cost of one channel is divided among the sales that name it here.",
+			}
+		]
+		for doctype in ("Sales Order Item", "Delivery Note Item", "Sales Invoice Item")
+	},
 	"Workstation": [
 		{
 			"fieldname": "controlling_cost_center",
@@ -48,6 +62,16 @@ CUSTOM_FIELDS = {
 			"options": "Cost Center",
 			"insert_after": "hour_rate",
 			"description": "The department that runs it. Its hours are compared with the Activity Price and the cost of this center; stock entries keep their own cost center.",
+		}
+	],
+	"Item Group": [
+		{
+			"fieldname": "controlling_material_component",
+			"label": "Material Component",
+			"fieldtype": "Select",
+			"options": "\nRaw Material\nPackaging\nConsumable",
+			"insert_after": "is_group",
+			"description": "What a material of this group is called inside the cost of the goods made of it. Blank: taken from the parent group, else Raw Material.",
 		}
 	],
 	"Cost Center": [
@@ -67,7 +91,14 @@ CUSTOM_FIELDS = {
 			"fieldtype": "Check",
 			"default": "1",
 			"insert_after": "cost_center",
-			"description": "Whoever prepares an allocation cycle, a key figure reading, an activity price or an allocation run cannot approve it.",
+			"description": "Whoever prepares an allocation sheet, an allocation cycle, a key figure reading, a loading evidence, an activity price or an allocation run cannot approve it.",
+		},
+		{
+			"fieldname": "controlling_require_sales_channel",
+			"label": "Every Sale Names Its Channel",
+			"fieldtype": "Check",
+			"insert_after": "controlling_separate_approver",
+			"description": "A sales order, delivery note or sales invoice is not submitted while a row has no Sales Channel.",
 		},
 		{
 			"fieldname": "controlling_service_basis",
@@ -75,7 +106,7 @@ CUSTOM_FIELDS = {
 			"fieldtype": "Select",
 			"options": "Weight\nNet Amount\nQuantity",
 			"default": "Weight",
-			"insert_after": "controlling_separate_approver",
+			"insert_after": "controlling_require_sales_channel",
 			"description": "How a freight or other selling cost linked to a whole document is divided over its rows; a commission always follows the net amount. A row without a weight or with another unit stops the division: the customer is known then, the item is not.",
 		},
 	],

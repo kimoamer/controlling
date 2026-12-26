@@ -149,7 +149,9 @@ def ship(company, date, buyer, deliveries, amount):
 			delivery_to_type="Customer",
 			delivery_customer=buyer,
 			delivery_address_name=address(buyer, "Customer", buyer),
-			pickup_date=date,
+			pickup_date=max(
+				date, frappe.utils.today()
+			),  # ERPNext takes no day before today; nothing here reads it
 			pickup_from="09:00",
 			pickup_to="17:00",
 			description_of_content="Goods",

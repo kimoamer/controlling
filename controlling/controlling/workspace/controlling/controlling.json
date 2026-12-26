@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\": \"co-s0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Cost Center and Statement Coverage\", \"col\": 3}}, {\"id\": \"co-s1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Allocation Run\", \"col\": 3}}, {\"id\": \"co-s2\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Cost After Allocation\", \"col\": 3}}, {\"id\": \"co-s3\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Sales Profitability\", \"col\": 3}}, {\"id\": \"co-sp\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"co-c0\", \"type\": \"card\", \"data\": {\"card_name\": \"Allocation\", \"col\": 4}}, {\"id\": \"co-c1\", \"type\": \"card\", \"data\": {\"card_name\": \"Key Figures\", \"col\": 4}}, {\"id\": \"co-c2\", \"type\": \"card\", \"data\": {\"card_name\": \"Reports\", \"col\": 4}}, {\"id\": \"co-c4\", \"type\": \"card\", \"data\": {\"card_name\": \"Sales Profitability\", \"col\": 4}}, {\"id\": \"co-c5\", \"type\": \"card\", \"data\": {\"card_name\": \"Production Cost\", \"col\": 4}}, {\"id\": \"co-c3\", \"type\": \"card\", \"data\": {\"card_name\": \"Cost Center Setup\", \"col\": 4}}]",
+ "content": "[{\"id\": \"co-s0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Cost Center and Statement Coverage\", \"col\": 3}}, {\"id\": \"co-s1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Allocation Run\", \"col\": 3}}, {\"id\": \"co-s2\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Cost After Allocation\", \"col\": 3}}, {\"id\": \"co-s3\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Sales Profitability\", \"col\": 3}}, {\"id\": \"co-s4\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Monthly Cost Allocation\", \"col\": 3}}, {\"id\": \"co-s5\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Advanced Profitability Statement\", \"col\": 3}}, {\"id\": \"co-sp\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"co-c0\", \"type\": \"card\", \"data\": {\"card_name\": \"Allocation\", \"col\": 4}}, {\"id\": \"co-c1\", \"type\": \"card\", \"data\": {\"card_name\": \"Key Figures\", \"col\": 4}}, {\"id\": \"co-c2\", \"type\": \"card\", \"data\": {\"card_name\": \"Reports\", \"col\": 4}}, {\"id\": \"co-c4\", \"type\": \"card\", \"data\": {\"card_name\": \"Sales Profitability\", \"col\": 4}}, {\"id\": \"co-c5\", \"type\": \"card\", \"data\": {\"card_name\": \"Production Cost\", \"col\": 4}}, {\"id\": \"co-c3\", \"type\": \"card\", \"data\": {\"card_name\": \"Cost Center Setup\", \"col\": 4}}]",
  "creation": "2026-12-19 18:40:00.000000",
  "custom_blocks": [],
  "docstatus": 0,
@@ -16,9 +16,20 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Allocation",
-   "link_count": 4,
+   "link_count": 5,
    "onboard": 0,
    "type": "Card Break"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Monthly Cost Allocation",
+   "link_count": 0,
+   "link_to": "Monthly Cost Allocation",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
   },
   {
    "dependencies": "",
@@ -98,7 +109,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Reports",
-   "link_count": 2,
+   "link_count": 3,
    "onboard": 0,
    "type": "Card Break"
   },
@@ -125,10 +136,21 @@
    "type": "Link"
   },
   {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Advanced Profitability Statement",
+   "link_count": 0,
+   "link_to": "Advanced Profitability Statement",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
    "hidden": 0,
    "is_query_report": 0,
    "label": "Sales Profitability",
-   "link_count": 2,
+   "link_count": 3,
    "onboard": 0,
    "type": "Card Break"
   },
@@ -155,10 +177,21 @@
    "type": "Link"
   },
   {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Sales Channel",
+   "link_count": 0,
+   "link_to": "Sales Channel",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
    "hidden": 0,
    "is_query_report": 0,
    "label": "Production Cost",
-   "link_count": 3,
+   "link_count": 4,
    "onboard": 0,
    "type": "Card Break"
   },
@@ -180,6 +213,17 @@
    "label": "Activity Price",
    "link_count": 0,
    "link_to": "Activity Price",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Loading Evidence",
+   "link_count": 0,
+   "link_to": "Loading Evidence",
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"
@@ -226,7 +270,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-22 21:00:00.000000",
+ "modified": "2026-12-26 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Controlling",
@@ -264,6 +308,20 @@
    "doc_view": "",
    "label": "Sales Profitability",
    "link_to": "Sales Profitability",
+   "type": "Report"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "Monthly Cost Allocation",
+   "link_to": "Monthly Cost Allocation",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "",
+   "label": "Advanced Profitability Statement",
+   "link_to": "Advanced Profitability Statement",
    "type": "Report"
   }
  ],

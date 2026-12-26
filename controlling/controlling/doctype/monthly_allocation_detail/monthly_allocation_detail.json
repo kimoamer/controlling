@@ -1,0 +1,146 @@
+{
+ "actions": [],
+ "creation": "2026-12-26 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "row_id",
+  "expense_account",
+  "source_cost_center",
+  "cost_center",
+  "item_code",
+  "customer",
+  "sales_channel",
+  "cb1",
+  "basis",
+  "uom",
+  "quantity",
+  "tariff",
+  "value",
+  "amount",
+  "evidence"
+ ],
+ "fields": [
+  {
+   "description": "From the file. It stays the same in every version of the file.",
+   "fieldname": "row_id",
+   "fieldtype": "Data",
+   "label": "Row ID",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "expense_account",
+   "fieldtype": "Link",
+   "label": "Expense Account",
+   "options": "Account",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "source_cost_center",
+   "fieldtype": "Link",
+   "label": "Source Cost Center",
+   "options": "Cost Center",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "description": "For an item: the cost center it is sold on.",
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Receiving Cost Center",
+   "options": "Cost Center",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "item_code",
+   "fieldtype": "Link",
+   "label": "Item",
+   "options": "Item",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "description": "Only when the evidence names the customer.",
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "label": "Customer",
+   "options": "Customer",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "sales_channel",
+   "fieldtype": "Link",
+   "label": "Sales Channel",
+   "options": "Sales Channel"
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Weight",
+   "fieldname": "basis",
+   "fieldtype": "Select",
+   "label": "Basis",
+   "options": "Weight\nPercent\nAmount",
+   "reqd": 1
+  },
+  {
+   "fieldname": "uom",
+   "fieldtype": "Link",
+   "label": "Unit",
+   "options": "UOM"
+  },
+  {
+   "fieldname": "quantity",
+   "fieldtype": "Float",
+   "label": "Quantity"
+  },
+  {
+   "description": "With a quantity: the weight is quantity times tariff.",
+   "fieldname": "tariff",
+   "fieldtype": "Float",
+   "label": "Tariff"
+  },
+  {
+   "fieldname": "value",
+   "fieldtype": "Float",
+   "label": "Weight, Percent or Amount",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "label": "Share Amount",
+   "options": "Company:company:default_currency",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "evidence",
+   "fieldtype": "Data",
+   "label": "Evidence"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-26 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Monthly Allocation Detail",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

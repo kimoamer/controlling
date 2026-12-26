@@ -39,19 +39,12 @@ def execute(filters=None):
 	lines, cut, data.conflicts = profitability.reviewed_moves(
 		data, (filters.company, filters.from_date, filters.to_date)
 	)
-	# a run reads the default book. Beside another choice of books it counts only if all it took is shown here, and as
-	# a whole: its shares do not say which entry they came from
-	data.other_book = set()
-	if filters.finance_book or not cint(filters.get("include_default_book_entries", 1)):
-		shown = {line.name for line in data.lines}
-		data.other_book = {
-			line.allocation_run
-			for line in lines
-			if line.gl_entry
-			and line.gl_entry not in shown
-			and filters.statement in (None, "", accounts[line.account].report_type)
-		}
-		lines = [line for line in lines if line.allocation_run not in data.other_book]
+	data.other_book = profitability.runs_of_another_book(
+		filters,
+		[m for m in lines if filters.statement in (None, "", accounts[m.account].report_type)],
+		data.lines,
+	)
+	lines = [line for line in lines if line.allocation_run not in data.other_book]
 
 	def key(line):
 		if filters.view == BY_ACCOUNT:

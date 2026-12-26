@@ -94,3 +94,63 @@ def temporary_allocation(company, from_date, to_date):
 
 	out.covers = covers
 	return out
+
+
+def released_plan(company, from_date, to_date, release=None, **options):
+	"""(the answer of Financial Budget's read_released_plan, None) or (None, why there is no plan to compare with).
+
+	Without a release the one in force for the fiscal year is read. The rights are Financial Budget's own: whoever
+	may not see the whole plan gets no plan here, never a part of it that looks like the whole."""
+	if "financial_budget" not in frappe.get_installed_apps():
+		return None, _("Financial Budget is not installed")
+	try:
+		from financial_budget.api.epm_v1 import read_released_plan
+	except ImportError:
+		return None, _("this version of Financial Budget gives no released plan to other apps")
+	before = len(frappe.local.message_log)
+	try:
+		release = release or release_in_force(company, from_date, to_date)
+		if not release:
+			return None, _("no released plan is in force for these dates")
+		return read_released_plan(company, from_date, to_date, release, **options), None
+	except (frappe.PermissionError, frappe.ValidationError, frappe.DoesNotExistError) as e:
+		reason = str(e) or _("you may not read the whole plan")
+		return None, frappe.utils.strip_html(reason)
+	finally:
+		del frappe.local.message_log[before:]  # the reason is told in the report, not in a dialog
+
+
+def release_in_force(company, from_date, to_date):
+	from erpnext.accounts.utils import get_fiscal_years
+
+	years = [
+		{y[0] for y in get_fiscal_years(day, company=company, verbose=0, boolean=True) or ()}
+		for day in (from_date, to_date)
+	]
+	names = frappe.get_list(
+		"Plan Release",
+		{
+			"company": company,
+			"docstatus": 1,
+			"status": "Active",
+			"fiscal_year": ("in", sorted(years[0] & years[1])),
+		},
+		pluck="name",
+		order_by="creation desc",
+		limit=1,
+	)
+	return names[0] if names else None
+
+
+def statement_definition(company, template=None):
+	"""(Financial Budget's definition of a statement: the template's, else that of the company's mapping, None) or
+	(None, why there is none)."""
+	mapping, reason = statement_mapping(company)
+	if not template:
+		return (mapping.definition, None) if mapping else (None, reason)
+	if "financial_budget" not in frappe.get_installed_apps():
+		return None, reason
+	from financial_budget.financial_budget.advanced_statements import statement_template
+
+	frappe.has_permission("Financial Statement Template", "read", template, throw=True)
+	return statement_template.load(template), None

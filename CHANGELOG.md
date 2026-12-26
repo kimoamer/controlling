@@ -2,6 +2,45 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.11.0 - 2026-12-26
+
+Phase 1 of the plan with Revenue Budget and Financial Budget: the sales channel on the sale itself, one sheet for the
+allocation of a month, and one statement for the plan and the actual. New fields and documents: run `bench migrate`.
+A cycle that uses none of the new settings gives the figures and the fingerprint it gave in 0.10.1, and no applied run
+is changed.
+
+### Added
+- *Sales Channel*, a field of every row of a sales order, delivery note and sales invoice. It is never concluded from a
+  cost center, a customer or a currency. A key figure and a segment may be of one channel, and *Customer Allocation
+  Scope* can be *Sales Channel*. A company can refuse sales whose rows name no channel.
+- *Monthly Cost Allocation*: the expense entries of a period, the shares a CSV or Excel file proves, the documents made
+  from them and a reconciliation of each source. It prepares key figures, readings and a cycle, or uses again those
+  that already say the same; the *Allocation Run* does the rest. It can make a *Cost Center Allocation* before posting,
+  and after it moves only the difference to the proven shares.
+- *Loading Evidence*: which posted cost was put on goods by hand, where ERPNext left no mark of an operation.
+- The cost of goods sold divided into materials, packaging and conversion, followed through the stock ledger.
+- Report *Advanced Profitability Statement*: plan, actual, variance and last year, before and after allocation, by
+  cost center, item, customer, channel and month, with the entries behind every amount.
+- In the same report: the net quantity on its own line, what the factory spent beside what was loaded on goods in the
+  views of the ledger's centers, and on request the opening stock, production and closing stock of the items.
+- `controlling.api.epm_v1.read_actual`: the actual figures for other apps, by the contract `epm.v1`, with the rights of
+  the user who asks.
+  Its events, cost components, statuses and severities are those of `revenue_budget.api.epm_v1`: a sale is its price
+  before discount and its discount, a return is an event of its own, and quantities are rows without an amount.
+- A key figure reading may name the customer of an item, and a segment may take the customers from it.
+
+### Fixed
+- *Production Cost*: ERPNext 15 now keeps the price of the stock unit on a single level order. It was divided by the unit's
+  factor once more, so the standard price of a material bought by the box was wrong.
+- Two readings of one key figure approved at the same moment were both accepted, and their quantities added together.
+- A report opened from a link ran before all of its filters were set, and could refuse dates that were right.
+- The Arabic of a few common words of ERPNext was replaced on every screen; they keep ERPNext's own translation again.
+
+### Tests
+- The two examples of the plan are built in full, each also with goods valued by materials and packaging only. The
+  second has exports in two currencies, a return, an opening stock, a discount agreed on the total and an exchange gain.
+- `uat_monthly_race`: two people at the same moment on two connections. `uat_monthly_load`: 300 items over 2 months.
+
 ## 0.10.1 - 2026-12-23
 
 What a user limited to some customers can take out of the site. Found by exporting the files the browser asks for: a

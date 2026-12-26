@@ -20,7 +20,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, date_diff, flt, getdate
 
-from controlling import coverage, profitability
+from controlling import coverage, loading, profitability
 from controlling.permissions import permitted
 
 PRODUCED, OPEN = "Produced in the Period", "Open at Period End"
@@ -308,14 +308,15 @@ def add_standard(orders):
 		planned_good = flt(order.qty) * (1 - flt(order.loss_percent) / 100)
 		order.share = order.good / planned_good if planned_good > 0 else 0.0
 	for row in in_batches(
-		# a single level order keeps the price of the bill's unit, not of the stock unit
-		"""select r.parent, r.item_code, sum(r.required_qty) qty, max(r.rate / ifnull(nullif(
-				if(w.use_multi_level_bom, 1, (select b.conversion_factor from `tabBOM Item` b
-					where b.parent = w.bom_no and b.item_code = r.item_code order by b.idx limit 1)), 0), 1)) rate
+		"""select r.parent, r.item_code, sum(r.required_qty) qty, max(r.rate) rate, b.base_rate bill_rate,
+			if(w.use_multi_level_bom, 1, b.conversion_factor) factor
 		from `tabWork Order Item` r join `tabWork Order` w on w.name = r.parent
+		left join `tabBOM Item` b on b.name = (select f.name from `tabBOM Item` f
+			where f.parent = w.bom_no and f.item_code = r.item_code order by f.idx limit 1)
 		where r.parenttype = 'Work Order' and r.parent in %(names)s group by r.parent, r.item_code""",
 		orders,
 	):
+		row.rate = stock_unit_rate(flt(row.rate), flt(row.bill_rate), flt(row.factor))
 		orders[row.parent].required[row.item_code] = row
 	prices = get_prices({op.cost_center for o in orders.values() for op in o.operations if op.cost_center})
 	for order in orders.values():
@@ -324,6 +325,17 @@ def add_standard(orders):
 			price = price_on(prices, op.cost_center, order.planned_date)
 			op.price = price.name if price else None
 			op.standard_rate = flt(price.hourly_rate) if price else op.rate
+
+
+def stock_unit_rate(rate, bill_rate, factor):
+	"""A single level order kept the price of the bill's unit; later versions of ERPNext 15 keep the price of the
+	stock unit, and orders of both stay on one site. The row does not say which, so it is the nearer of the two:
+	a price that changed since the order moves it far less than a box is from a piece."""
+	if factor in (0, 1) or rate <= 0 or bill_rate <= 0:
+		return rate
+	from_bill = max(rate / bill_rate, bill_rate / rate)
+	from_stock = max(rate * factor / bill_rate, bill_rate / (rate * factor))
+	return rate / factor if from_bill < from_stock else rate
 
 
 def finish(order):
@@ -474,7 +486,15 @@ def loaded_by_department(lines, company, identified=None):
 		return [], None
 	centers = set(workstation_centers(company).values())
 	moves, unknown = [], 0.0
-	for row in in_batches(
+	vouchers = {voucher for voucher, _account in posted}
+	by_hand = [
+		frappe._dict(
+			voucher_no=row.voucher, account=row.loading_account, center=row.center, amount=row.amount
+		)
+		for row in loading.approved(vouchers)
+	]
+	centers |= {row.center for row in by_hand}
+	marked = in_batches(
 		"""select c.parent voucher_no, c.expense_account account, w.controlling_cost_center center,
 			sum(c.base_amount) amount
 		from `tabLanded Cost Taxes and Charges` c join `tabStock Entry` s on s.name = c.parent
@@ -483,8 +503,9 @@ def loaded_by_department(lines, company, identified=None):
 		where c.parenttype = 'Stock Entry' and (c.has_operating_cost = 1 or c.has_corrective_cost = 1)
 			and c.parent in %(names)s
 		group by c.parent, c.expense_account, w.controlling_cost_center""",
-		{voucher for voucher, _account in posted},
-	):
+		vouchers,
+	)
+	for row in [*marked, *by_hand]:
 		held = posted.get((row.voucher_no, row.account), {})
 		total = sum(held.values())
 		if not flt(total, 2):
@@ -503,7 +524,8 @@ def loaded_by_department(lines, company, identified=None):
 
 def loading_credits(lines):
 	"""Names of the lines that are the ledger's credit for operating cost loaded on goods: the account of the
-	operating cost rows of a manufacture entry, which ERPNext credits on the cost center of the goods."""
+	operating cost rows of a manufacture entry, marked by ERPNext or proven by an approved Loading Evidence, which
+	ERPNext credits on the cost center of the goods."""
 	vouchers = {line.voucher_no for line in lines if line.voucher_type == "Stock Entry"}
 	if not vouchers:
 		return set()
@@ -517,6 +539,7 @@ def loading_credits(lines):
 		vouchers,
 	)
 	pairs = {(row.parent, row.account) for row in rows}
+	pairs |= {(row.voucher, row.loading_account) for row in loading.approved(vouchers)}
 	return {
 		line.name
 		for line in lines
@@ -585,6 +608,8 @@ def loading_cells(vouchers, company):
 		for name, rate in parts.items():
 			if rate:
 				cells[row.voucher][row.center, name] += amount * rate / total
+	for row in loading.approved(vouchers):  # what a person put on the goods and proved
+		cells[row.voucher][row.center, row.component] += Fraction(str(flt(row.amount))) * unit
 	return cells, rates
 
 

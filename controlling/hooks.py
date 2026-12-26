@@ -18,11 +18,25 @@ permission_query_conditions = {
 		"Allocation Cycle",
 		"Allocation Run",
 		"Key Figure Reading",
+		"Monthly Cost Allocation",
 		"Management Accounting Line Item",
 		"Sales Cost Link",
 	)
 }
 has_permission = dict.fromkeys(permission_query_conditions, "controlling.permissions.has_permission")
+
+# The channel of a sale is on its own row
+doc_events = {
+	"Cost Center Allocation": {"before_submit": "controlling.monthly.before_split_rule"},
+	"Sales Order": {"before_submit": "controlling.channels.require"},
+	**{
+		doctype: {
+			"validate": "controlling.channels.fill_returns",
+			"before_submit": "controlling.channels.require",
+		}
+		for doctype in ("Delivery Note", "Sales Invoice")
+	},
+}
 
 # Where a ledger line's document rows are. Any app adds its own vouchers with the same hook.
 # `doctype` is the child table, or the voucher itself when the account is on its header.

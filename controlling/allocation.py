@@ -16,7 +16,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from controlling import capabilities, coverage, drivers
+from controlling import capabilities, channels, coverage, drivers
 
 COST_CENTER = "Cost Center"
 LEDGER, EARLIER, BOTH = "Ledger", "Earlier Segments", "Ledger and Earlier Segments"
@@ -28,7 +28,7 @@ PERCENTAGE, WEIGHT, EQUAL, DRIVER, FIXED = (
 	"Fixed Amount Only",
 )
 # whose customers an item's share is divided among: blank and "All Company Sales" are the same
-SOURCE_SALES = "Source Cost Center Sales"
+SOURCE_SALES, CHANNEL_SALES = "Source Cost Center Sales", "Sales Channel"
 # not allocated until somebody looks: the amount or its owner is in doubt
 HELD = {"CC_INVALID", "SPLIT_UNCERTAIN", "FX_MISMATCH", "REF_AMOUNT"}
 # why a step to products leaves cost out, see plan_loading; in the order it is met
@@ -370,8 +370,10 @@ class Calculation:
 			source=segment.source,
 			cost_center=segment.source if segment.source_type == COST_CENTER else None,
 		)
-		if self.channel(segment):  # only then, so a preview made before the setting keeps its fingerprint
-			row.customer_allocation_scope = SOURCE_SALES
+		if self.scope(segment):  # only then, so a preview made before the setting keeps its fingerprint
+			row.customer_allocation_scope = self.scope(segment)
+		if segment.get("sales_channel"):
+			row.sales_channel = segment.sales_channel
 		pool, totals = self.pool(segment)
 		row.pool_lines = len(pool)
 		available = round(Fraction(sum(pool.values())) * Fraction(str(segment.source_percent or 100)) / 100)
@@ -1344,6 +1346,8 @@ class Calculation:
 				)
 				if customer:
 					line.customer = customer
+				if segment.get("sales_channel"):
+					line.sales_channel = segment.sales_channel
 				self.add_line(segment, line, part)
 		return moved
 
@@ -1379,16 +1383,21 @@ class Calculation:
 				)
 		return out
 
-	def channel(self, segment):
-		"""The cost center whose sales alone decide the customers of the segment's items, when it asks for that."""
+	def scope(self, segment):
+		"""Whose sales decide the customers of the segment's items, when not those of the whole company."""
 		scope = segment.get("customer_basis") and segment.get("customer_allocation_scope")
-		return segment.source if scope == SOURCE_SALES else None
+		return scope if scope in (SOURCE_SALES, CHANNEL_SALES) else None
 
 	def customers_of(self, segment, items):
 		"""{item: {customer: weight}} of the submitted sales invoices of the period, less what came back; of the
 		segment's channel only, when it has one."""
 		from controlling.profitability import INVOICE, sales_rows
 
+		if segment.customer_basis == DRIVER:  # the evidence itself names them
+			named = drivers.read_customers(
+				segment.key_figure, self.cycle.company, self.from_date, self.to_date
+			)
+			return {item: bought for item, bought in named.items() if item in items and sum(bought.values())}
 		if self.sales is None:
 			names = drivers.every_document(
 				INVOICE,
@@ -1404,8 +1413,10 @@ class Calculation:
 			self.sales = sales_rows(INVOICE, "p.name", names)
 		field = "stock_qty" if segment.customer_basis == "Quantity" else "base_net_amount"
 		rows, unproven = [row for row in self.sales if row.item_code in items], set()
-		if self.channel(segment):
+		if self.scope(segment) == SOURCE_SALES:
 			rows, unproven = self.sold_on(segment, rows, field)
+		elif self.scope(segment) == CHANNEL_SALES:
+			rows, unproven = self.sold_through(segment, rows, field)
 		found = defaultdict(lambda: defaultdict(Fraction))
 		for row in rows:
 			found[row.item_code][row.customer] += drivers.exact(row[field])
@@ -1436,7 +1447,7 @@ class Calculation:
 		The center is the one of the sale's own row, never of the invoice's head or of the expense. A return is of
 		the channel it was sold in, whatever center it names itself. An item with a row nobody can place is not
 		divided at all: its customers' parts would all be wrong."""
-		top, inside = self.channel(segment), []
+		top, inside = segment.source, []
 		left_out, unproven, moved = defaultdict(Fraction), defaultdict(set), set()
 		for row in rows:
 			center = row.original_cost_center or row.sales_cost_center
@@ -1470,6 +1481,57 @@ class Calculation:
 			(
 				_(
 					"Segment {0}: these sales have no cost center of the company, so nobody can say whose the item is in this channel. Its share stays without a customer: {1}."
+				),
+				[f"{item} ({', '.join(sorted(found)[:SHOWN])})" for item, found in unproven.items()],
+			),
+		):
+			if names:
+				self.review_some(note, segment, sorted(names))
+		return [row for row in inside if row.item_code not in unproven], set(unproven)
+
+	def sold_through(self, segment, rows, field):
+		"""(the rows that name the segment's sales channel, items a row of which names none).
+
+		A return is of the channel of its sale. An item with a row nobody can place is not divided at all: its
+		customers' parts would all be wrong."""
+		inside, left_out, unproven, moved = [], defaultdict(Fraction), defaultdict(set), set()
+		for row in rows:
+			if not row[field]:
+				continue
+			if row.returned_row and row.own_channel != row.sales_channel:
+				moved.add(row.parent)
+			if not row.sales_channel:
+				unproven[row.item_code].add(row.parent)
+			elif row.sales_channel == segment.sales_channel:
+				inside.append(row)
+			else:
+				left_out[row.item_code] += drivers.exact(row[field])
+		covered = channels.coverage(rows, field)
+		self.out.review.append(
+			_(
+				"Segment {0}: each item is divided among its customers by {1}, of the sales through {2} only. {3} of {4} rows name their channel."
+			).format(
+				segment.sequence,
+				_(segment.customer_basis),
+				segment.sales_channel,
+				covered.named,
+				covered.rows,
+			)
+		)
+		for note, names in (
+			(
+				_("Segment {0}: sold through other channels, and not counted: {1}."),
+				[f"{item} {float(weight):,.2f}" for item, weight in left_out.items()],
+			),
+			(
+				_(
+					"Segment {0}: these returns name another channel than their sale, and count where it was sold: {1}."
+				),
+				moved,
+			),
+			(
+				_(
+					"Segment {0}: these sales name no channel, so nobody can say whose the item is in this one. Its share stays without a customer: {1}."
 				),
 				[f"{item} ({', '.join(sorted(found)[:SHOWN])})" for item, found in unproven.items()],
 			),
