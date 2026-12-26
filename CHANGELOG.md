@@ -33,6 +33,8 @@ is changed.
 - *Production Cost*: ERPNext 15 now keeps the price of the stock unit on a single level order. It was divided by the unit's
   factor once more, so the standard price of a material bought by the box was wrong.
 - Two readings of one key figure approved at the same moment were both accepted, and their quantities added together.
+- A report opened from a link ran before all of its filters were set, and could refuse dates that were right.
+- The Arabic of a few common words of ERPNext was replaced on every screen; they keep ERPNext's own translation again.
 
 ### Tests
 - The two examples of the plan are built in full, each also with goods valued by materials and packaging only. The
