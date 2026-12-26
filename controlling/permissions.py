@@ -35,6 +35,7 @@ def permitted(user=None):
 		("Territory", "territory"),
 		("Item", "item_code"),
 		("Item Group", "item_group"),
+		("Sales Channel", "sales_channel"),
 	):
 		names = {
 			d.doc

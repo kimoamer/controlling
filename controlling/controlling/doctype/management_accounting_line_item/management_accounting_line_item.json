@@ -16,6 +16,11 @@
   "holder_type",
   "holder",
   "customer",
+  "sales_channel",
+  "item_group",
+  "brand",
+  "customer_group",
+  "territory",
   "amount",
   "gl_entry",
   "source_amount",
@@ -109,6 +114,50 @@
    "read_only": 1
   },
   {
+   "fieldname": "sales_channel",
+   "fieldtype": "Link",
+   "label": "Sales Channel",
+   "options": "Sales Channel",
+   "read_only": 1,
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "item_group",
+   "fieldtype": "Link",
+   "label": "Item Group",
+   "options": "Item Group",
+   "read_only": 1,
+   "ignore_user_permissions": 1,
+   "description": "As it was when the run was approved."
+  },
+  {
+   "fieldname": "brand",
+   "fieldtype": "Link",
+   "label": "Brand",
+   "options": "Brand",
+   "read_only": 1,
+   "ignore_user_permissions": 1,
+   "description": "As it was when the run was approved."
+  },
+  {
+   "fieldname": "customer_group",
+   "fieldtype": "Link",
+   "label": "Customer Group",
+   "options": "Customer Group",
+   "read_only": 1,
+   "ignore_user_permissions": 1,
+   "description": "As it was when the run was approved."
+  },
+  {
+   "fieldname": "territory",
+   "fieldtype": "Link",
+   "label": "Territory",
+   "options": "Territory",
+   "read_only": 1,
+   "ignore_user_permissions": 1,
+   "description": "As it was when the run was approved."
+  },
+  {
    "fieldname": "amount",
    "fieldtype": "Currency",
    "label": "Amount",
@@ -155,7 +204,7 @@
  ],
  "in_create": 1,
  "links": [],
- "modified": "2026-12-23 14:00:00.000000",
+ "modified": "2026-12-26 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Management Accounting Line Item",

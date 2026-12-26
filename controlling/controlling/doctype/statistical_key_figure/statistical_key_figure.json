@@ -10,6 +10,7 @@
   "figure_name",
   "unit",
   "target_type",
+  "sales_channel",
   "cb1",
   "source",
   "aggregation",
@@ -48,6 +49,14 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "options": "Cost Center\nItem Group\nItem\nProject\nCustomer"
+  },
+  {
+   "fieldname": "sales_channel",
+   "fieldtype": "Link",
+   "label": "Sales Channel",
+   "options": "Sales Channel",
+   "depends_on": "eval:doc.target_type=='Item'",
+   "description": "For a basis of one channel only, such as local freight units. A segment of the channel takes no other key figure."
   },
   {
    "fieldname": "cb1",
@@ -133,7 +142,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-19 20:00:00.000000",
+ "modified": "2026-12-26 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Statistical Key Figure",

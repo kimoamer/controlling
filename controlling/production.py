@@ -308,14 +308,15 @@ def add_standard(orders):
 		planned_good = flt(order.qty) * (1 - flt(order.loss_percent) / 100)
 		order.share = order.good / planned_good if planned_good > 0 else 0.0
 	for row in in_batches(
-		# a single level order keeps the price of the bill's unit, not of the stock unit
-		"""select r.parent, r.item_code, sum(r.required_qty) qty, max(r.rate / ifnull(nullif(
-				if(w.use_multi_level_bom, 1, (select b.conversion_factor from `tabBOM Item` b
-					where b.parent = w.bom_no and b.item_code = r.item_code order by b.idx limit 1)), 0), 1)) rate
+		"""select r.parent, r.item_code, sum(r.required_qty) qty, max(r.rate) rate, b.base_rate bill_rate,
+			if(w.use_multi_level_bom, 1, b.conversion_factor) factor
 		from `tabWork Order Item` r join `tabWork Order` w on w.name = r.parent
+		left join `tabBOM Item` b on b.name = (select f.name from `tabBOM Item` f
+			where f.parent = w.bom_no and f.item_code = r.item_code order by f.idx limit 1)
 		where r.parenttype = 'Work Order' and r.parent in %(names)s group by r.parent, r.item_code""",
 		orders,
 	):
+		row.rate = stock_unit_rate(flt(row.rate), flt(row.bill_rate), flt(row.factor))
 		orders[row.parent].required[row.item_code] = row
 	prices = get_prices({op.cost_center for o in orders.values() for op in o.operations if op.cost_center})
 	for order in orders.values():
@@ -324,6 +325,17 @@ def add_standard(orders):
 			price = price_on(prices, op.cost_center, order.planned_date)
 			op.price = price.name if price else None
 			op.standard_rate = flt(price.hourly_rate) if price else op.rate
+
+
+def stock_unit_rate(rate, bill_rate, factor):
+	"""A single level order kept the price of the bill's unit; later versions of ERPNext 15 keep the price of the
+	stock unit, and orders of both stay on one site. The row does not say which, so it is the nearer of the two:
+	a price that changed since the order moves it far less than a box is from a piece."""
+	if factor in (0, 1) or rate <= 0 or bill_rate <= 0:
+		return rate
+	from_bill = max(rate / bill_rate, bill_rate / rate)
+	from_stock = max(rate * factor / bill_rate, bill_rate / (rate * factor))
+	return rate / factor if from_bill < from_stock else rate
 
 
 def finish(order):

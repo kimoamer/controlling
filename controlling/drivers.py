@@ -9,6 +9,8 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, date_diff, getdate
 
+from controlling import channels
+
 READINGS, DOCUMENTS = "Approved Readings", "Documents"
 TOTAL, IN_FORCE, COUNT = "Total of the Period", "In Force at Period End", "Number of Rows"
 
@@ -68,7 +70,7 @@ def read_documents(figure, company, from_date, to_date):
 		filters.append(["company", "=", company])
 	names = every_document(doctype, filters, figure.name)
 	table = doctype if not figure.table_field else meta.get_field(figure.table_field).options
-	found = defaultdict(Fraction)
+	found, unnamed = defaultdict(Fraction), set()
 	for start in range(0, len(names), 1000):
 		batch = names[start : start + 1000]
 		if figure.table_field:
@@ -78,9 +80,18 @@ def read_documents(figure, company, from_date, to_date):
 		fields = [f"{figure.target_field} as target"]
 		if figure.aggregation != COUNT:
 			fields.append(f"{figure.quantity_field} as quantity")
+		if figure.get("sales_channel"):
+			fields += [f"{channels.FIELD} as channel", "parent"]
 		for r in frappe.get_all(table, filters=where, fields=fields, limit_page_length=0):
-			if r.target:
+			if figure.get("sales_channel") and r.target and r.channel != figure.sales_channel:
+				if not r.channel:
+					unnamed.add(r.parent)
+			elif r.target:
 				found[r.target] += 1 if figure.aggregation == COUNT else exact(r.quantity)
+	if unnamed:  # a weight of the channel without them would be too low, and nobody can say of which item
+		return {}, _("Rows without a sales channel in {0}: {1}").format(
+			_(doctype), ", ".join([*sorted(unnamed)[:20], *(["…"] if len(unnamed) > 20 else [])])
+		)
 	factor = exact(figure.factor or 1)
 	return {target: quantity * factor for target, quantity in found.items()}, None
 

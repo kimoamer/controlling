@@ -2,11 +2,13 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from controlling import drivers
+from controlling import channels, drivers
 
 
 class StatisticalKeyFigure(Document):
 	def validate(self):
+		if self.target_type != "Item":
+			self.sales_channel = None
 		if self.source != drivers.DOCUMENTS:
 			if self.aggregation == drivers.COUNT:
 				frappe.throw(_("Number of Rows needs Documents as the source"))
@@ -23,6 +25,8 @@ class StatisticalKeyFigure(Document):
 		self.check_field(meta, self.target_field, ("Link",), _("Beneficiary Field"))
 		if meta.get_field(self.target_field).options != self.target_type:
 			frappe.throw(_("{0} is not a link to {1}").format(self.target_field, _(self.target_type)))
+		if self.sales_channel and not meta.has_field(channels.FIELD):
+			frappe.throw(_("The rows of {0} do not name a sales channel").format(_(meta.name)))
 		if self.aggregation != drivers.COUNT:
 			self.check_field(
 				meta,

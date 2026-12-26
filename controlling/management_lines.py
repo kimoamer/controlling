@@ -12,6 +12,8 @@ from controlling import permissions
 
 LINE = permissions.LINE
 HOLDS = ("loaded", "pending_review", "unclassified_held")
+# of the beneficiary, kept with the line: changing an item or a customer later does not change a closed month
+CLASSES = ("item_group", "brand", "customer_group", "territory")
 
 
 def used_by_cycle(cycle, from_date, to_date, lock=False):
@@ -152,9 +154,8 @@ def applied(company, from_date, to_date, by_entry=False):
 		fields=["name", "from_date", "to_date"],
 	)
 	inside = [r.name for r in runs if str(r.from_date) >= str(from_date) and str(r.to_date) <= str(to_date)]
-	group = (
-		"allocation_run, account, cost_center, origin_cost_center, holder_type, holder, customer, sequence"
-	)
+	own = ("customer", "sales_channel", *CLASSES)
+	group = f"allocation_run, account, cost_center, origin_cost_center, holder_type, holder, sequence, {', '.join(own)}"
 	lines = frappe.get_list(
 		LINE,
 		filters={"allocation_run": ("in", inside or [""]), "amount": ("!=", 0)},
@@ -165,7 +166,7 @@ def applied(company, from_date, to_date, by_entry=False):
 			"origin_cost_center",
 			"holder_type",
 			"holder",
-			"customer",
+			*own,
 			"sequence",
 			"sum(amount) as amount",
 			*(["gl_entry", "max(posting_date) as posting_date"] if by_entry else []),
@@ -184,6 +185,30 @@ def hides_customers(company, from_date, to_date):
 		return False
 	seen = frappe.get_list(LINE, filters=filters, pluck="name", limit_page_length=0)
 	return len(seen) != frappe.db.count(LINE, filters)
+
+
+def classify(lines):
+	"""{(holder type, holder, customer): its item group, brand, customer group and territory of today}."""
+	keys = {(line.holder_type, line.holder, line.get("customer")) for line in lines}
+	masters = {}
+	for kind, fields, names in (
+		("Item", CLASSES[:2], {holder for kind, holder, _customer in keys if kind == "Item"}),
+		(
+			"Customer",
+			CLASSES[2:],
+			{holder if kind == "Customer" else customer for kind, holder, customer in keys} - {None},
+		),
+	):
+		for row in frappe.get_all(kind, {"name": ("in", list(names) or [""])}, ["name", *fields]):
+			masters[kind, row.pop("name")] = row
+	out = {}
+	for kind, holder, customer in keys:
+		out[kind, holder, customer] = {
+			**masters.get((kind, holder), {}),
+			**masters.get(("Customer", customer), {}),
+			**({"item_group": holder} if kind == "Item Group" else {}),
+		}
+	return out
 
 
 def insert(run, lines):
@@ -207,7 +232,10 @@ def insert(run, lines):
 		"gl_entry",
 		"source_amount",
 		*HOLDS,
+		"sales_channel",
+		*CLASSES,
 	]
+	classes = classify(lines)
 	user, now = frappe.session.user, frappe.utils.now()
 	frappe.db.bulk_insert(
 		LINE,
@@ -238,6 +266,8 @@ def insert(run, lines):
 				),
 				flt(line.get("source_amount")),
 				*(flt(line.get(f)) for f in HOLDS),
+				line.get("sales_channel"),
+				*(classes[line.holder_type, line.holder, line.get("customer")].get(f) for f in CLASSES),
 			)
 			for i, line in enumerate(lines, 1)
 		),

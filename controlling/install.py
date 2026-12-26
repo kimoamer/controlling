@@ -40,6 +40,20 @@ CUSTOM_FIELDS = {
 			"description": "The workstation hour rate that charges this cost to goods. An allocation to products leaves out what the operations already loaded for it. Blank: taken from the parent account.",
 		},
 	],
+	**{
+		doctype: [
+			{
+				"fieldname": "controlling_sales_channel",
+				"label": "Sales Channel",
+				"fieldtype": "Link",
+				"options": "Sales Channel",
+				"insert_after": "cost_center",
+				"print_hide": 1,
+				"description": "How this sale reached the market. A cost of one channel is divided among the sales that name it here.",
+			}
+		]
+		for doctype in ("Sales Order Item", "Delivery Note Item", "Sales Invoice Item")
+	},
 	"Workstation": [
 		{
 			"fieldname": "controlling_cost_center",
@@ -70,12 +84,19 @@ CUSTOM_FIELDS = {
 			"description": "Whoever prepares an allocation cycle, a key figure reading, an activity price or an allocation run cannot approve it.",
 		},
 		{
+			"fieldname": "controlling_require_sales_channel",
+			"label": "Every Sale Names Its Channel",
+			"fieldtype": "Check",
+			"insert_after": "controlling_separate_approver",
+			"description": "A sales order, delivery note or sales invoice is not submitted while a row has no Sales Channel.",
+		},
+		{
 			"fieldname": "controlling_service_basis",
 			"label": "Cost to Serve Divided By",
 			"fieldtype": "Select",
 			"options": "Weight\nNet Amount\nQuantity",
 			"default": "Weight",
-			"insert_after": "controlling_separate_approver",
+			"insert_after": "controlling_require_sales_channel",
 			"description": "How a freight or other selling cost linked to a whole document is divided over its rows; a commission always follows the net amount. A row without a weight or with another unit stops the division: the customer is known then, the item is not.",
 		},
 	],

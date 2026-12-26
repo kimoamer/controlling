@@ -47,6 +47,7 @@ class AllocationCycle(Document):
 				segment.customer_basis = None
 			elif segment.customer_basis:
 				divided.append(([row.target for row in rows], segment.sequence))
+			self.check_channel(segment, where)
 			if not segment.customer_basis:
 				segment.customer_allocation_scope = None
 			elif (
@@ -62,6 +63,24 @@ class AllocationCycle(Document):
 			frappe.throw(
 				_("Targets of segment {0}: there is no such segment").format(", ".join(map(str, targets)))
 			)
+
+	def check_channel(self, segment, where):
+		if segment.target_type != "Item":
+			segment.sales_channel = None
+		if not segment.sales_channel:
+			if segment.customer_basis and segment.customer_allocation_scope == allocation.CHANNEL_SALES:
+				frappe.throw(_("{0}: choose the sales channel").format(where))
+			return
+		if frappe.db.get_value("Sales Channel", segment.sales_channel, "disabled"):
+			frappe.throw(_("{0}: {1} is disabled").format(where, segment.sales_channel))
+		if segment.method == allocation.DRIVER:
+			measured = frappe.db.get_value("Statistical Key Figure", segment.key_figure, "sales_channel")
+			if measured != segment.sales_channel:  # the weights of all channels would divide the cost of one
+				frappe.throw(
+					_("{0}: {1} is not measured for the sales channel {2}").format(
+						where, segment.key_figure, segment.sales_channel
+					)
+				)
 
 	def check_period(self):
 		if self.valid_to and getdate(self.valid_from) > getdate(self.valid_to):

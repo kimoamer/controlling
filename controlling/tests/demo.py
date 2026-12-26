@@ -101,10 +101,25 @@ def build(activity):
 		country="Egypt",
 		chart_of_accounts="Standard",
 	).insert()
+	for year in (2026, 2027):
+		open_year(company.name, year)
 	add_centers(activity)
 	for date, account, amounts in activity["entries"]:
 		journal(company.name, date, account, amounts)
 	return company
+
+
+def open_year(company, year):
+	"""The calendar year, open to the company also where a site keeps its fiscal years for some companies only."""
+	dates = {"year_start_date": f"{year}-01-01", "year_end_date": f"{year}-12-31"}
+	name = frappe.db.get_value("Fiscal Year", dates)
+	if not name:
+		frappe.get_doc(doctype="Fiscal Year", year=f"{year}", **dates).insert()
+	elif companies := frappe.get_all("Fiscal Year Company", {"parent": name}, pluck="company"):
+		if company not in companies:
+			doc = frappe.get_doc("Fiscal Year", name)
+			doc.append("companies", {"company": company})
+			doc.save()
 
 
 def add_centers(activity):

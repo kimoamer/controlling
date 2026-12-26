@@ -196,7 +196,10 @@ class TestProduction(FrappeTestCase):
 
 	def test_replaced_material_is_not_split(self):
 		recipe = orders.bom(self.company, PRODUCT, [(RAW, 100)])
-		doc = orders.order(self.company, recipe, 100)
+		frappe.db.set_value("Item", RAW, "allow_alternative_item", 1)
+		if not frappe.db.exists("Item Alternative", {"item_code": RAW, "alternative_item_code": EXTRA}):
+			frappe.get_doc(doctype="Item Alternative", item_code=RAW, alternative_item_code=EXTRA).insert()
+		doc = orders.order(self.company, recipe, 100, allow_alternative_item=1)
 		entry = orders.produce(doc, 100, "2026-04-06", submit=False)
 		row = next(r for r in entry.items if r.item_code == RAW)
 		row.qty = row.transfer_qty = 60
@@ -238,6 +241,11 @@ class TestProduction(FrappeTestCase):
 		orders.produce(work, 100, "2026-04-06")
 		(material,) = self.read(work, orders=pr.PRODUCED).differences
 		self.assertEqual((material.allowed, material.standard_rate, flt(material.total, 2)), (120, 5, 0))
+		# an order made before ERPNext kept the price of the stock unit has that of the box
+		for kept in (60, 5, 66, 4.2):
+			frappe.db.set_value("Work Order Item", {"parent": work.name, "item_code": code}, "rate", kept)
+			(material,) = self.read(work, orders=pr.PRODUCED).differences
+			self.assertEqual(flt(material.standard_rate, 6), kept / 12 if kept > 12 else kept)
 
 	def test_materials_in_process(self):
 		recipe = orders.bom(self.company, PRODUCT, [(RAW, 100)])

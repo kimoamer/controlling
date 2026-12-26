@@ -16,7 +16,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, today
 
-from controlling import coverage, management_lines
+from controlling import channels, coverage, management_lines
 from controlling.allocation import COST_CENTER, apportion
 from controlling.permissions import permitted
 
@@ -49,7 +49,10 @@ DIMENSIONS = (
 	"item_code",
 	"item_name",
 	"item_group",
+	"brand",
+	"sales_channel",
 )
+OF_ROW = DIMENSIONS[4:]  # of the sale's row; the others are of its customer
 EVER = "1900-01-01"
 
 
@@ -377,6 +380,8 @@ class Attribution:
 		if rows and all(weights.values()) and (not unit or len({row[unit] for row in rows}) == 1):
 			return [(rows[i], part, LINKED) for i, part in apportion(units, weights).items()]
 		if len({row.customer for row in rows}) == 1:
+			if len({row.sales_channel for row in rows}) > 1:
+				rows = [frappe._dict(row, sales_channel=None) for row in rows]
 			return [(row, part, CUSTOMER_ONLY) for row, part in by_amount(rows, units)]
 		return [(None, units, NONE)]
 
@@ -422,7 +427,7 @@ class Attribution:
 		if row:
 			part.update(document_type=row.doctype, document=row.parent, is_return=row.is_return)
 			if method == CUSTOMER_ONLY:
-				part.update(item_code=None, item_name=None, item_group=None)
+				part.update(item_code=None, item_name=None, item_group=None, brand=None)
 			if component == SALES and method == ROW and row.name not in self.counted:
 				self.counted.add(row.name)
 				part.update(qty=flt(row.stock_qty), stock_uom=row.stock_uom, discount=row.discount)
@@ -440,7 +445,7 @@ class Attribution:
 		masters = {}
 		for kind, fields in (
 			("Customer", ["customer_name", "customer_group", "territory"]),
-			("Item", ["item_name", "item_group"]),
+			("Item", ["item_name", "item_group", "brand"]),
 		):
 			for d in frappe.get_all(
 				kind, filters={"name": ("in", list(names[kind]) or [""])}, fields=["name", *fields]
@@ -453,6 +458,9 @@ class Attribution:
 				holder = {"item_group": move.holder}
 			if move.get("customer"):
 				holder = {**holder, **masters.get(("Customer", move.customer), {})}
+			# as they were at the approval; a run approved before 0.11.0 kept none, and takes them of today
+			kept = {f: move.get(f) for f in management_lines.CLASSES if move.get(f)}
+			holder = {**holder, **kept, "sales_channel": move.get("sales_channel")}
 			detail = move.holder_type != COST_CENTER
 			line = frappe._dict(move, name=None, posting_date=move.posting_date, rows=[])
 			self.add(
@@ -667,7 +675,7 @@ class SalesOfPeriod:
 		if units:
 			copy = frappe._dict(part, units=units, amount=self.engine.money(units))
 			copy.update(posting_date=sale.posting_date, document_type=INVOICE, document=sale.parent, row=sale)
-			copy.update({f: sale[f] for f in DIMENSIONS if part[f] or not f.startswith("item")})
+			copy.update({f: sale[f] for f in DIMENSIONS if part[f] or f not in OF_ROW})
 			self.engine.parts.append(copy)
 
 	def add_estimates(self):
@@ -763,14 +771,15 @@ def sales_rows(kind, field, names):
 			i.discount_amount * i.qty row_discount, {shared} shared_discount"""
 	else:
 		extra = "i.si_detail"
+	channel, sold = channels.columns(kind)
 	rows = in_batches(
 		names,
 		lambda batch: frappe.db.sql(
 			f"""select i.name, i.parent, p.company, p.posting_date, p.is_return, p.return_against, p.customer,
 				p.customer_name, p.customer_group, p.territory, i.item_code, i.item_name, i.item_group,
 				i.stock_qty, i.stock_uom, i.base_net_amount, i.total_weight, i.weight_uom, i.dn_detail,
-				i.so_detail, {extra}
-			from `tab{kind} Item` i join `tab{kind}` p on p.name = i.parent {original}
+				i.so_detail, i.brand, {channel}, {extra}
+			from `tab{kind} Item` i join `tab{kind}` p on p.name = i.parent {original} {sold}
 			where p.docstatus = 1 and {field} in %s order by i.parent, i.idx""",
 			(batch,),
 			as_dict=True,
