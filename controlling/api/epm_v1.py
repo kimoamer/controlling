@@ -138,10 +138,9 @@ def read_actual(
 	if view not in VIEWS:
 		frappe.throw(_("Unknown view {0}").format(view))
 	period_start, period_end = getdate(period_start), getdate(period_end)
-	frappe.has_permission("Company", "read", company, throw=True)
-	reader = Actual(company, period_start, period_end, finance_book, include_default_book_entries, components)
-	reader.choose(run_ids)
-	reader.read()
+	reader = read_both(
+		company, period_start, period_end, finance_book, include_default_book_entries, run_ids, components
+	)
 	rows = reader.rows if view == ORIGINAL else reader.after
 	envelope = dict.fromkeys(ENVELOPE)
 	envelope.update(
@@ -165,6 +164,30 @@ def read_actual(
 	)
 	envelope["fingerprint"] = fingerprint([company, view, envelope["mapping_revision"], reader.runs], rows)
 	return envelope
+
+
+def read_both(
+	company,
+	period_start,
+	period_end,
+	finance_book=None,
+	include_default_book_entries=True,
+	run_ids=None,
+	components=False,
+):
+	"""An Actual with `rows` of the view ORIGINAL and `after` of the view AFTER, from one reading."""
+	frappe.has_permission("Company", "read", company, throw=True)
+	reader = Actual(
+		company,
+		getdate(period_start),
+		getdate(period_end),
+		finance_book,
+		include_default_book_entries,
+		components,
+	)
+	reader.choose(run_ids)
+	reader.read()
+	return reader
 
 
 def fingerprint(head, rows):
