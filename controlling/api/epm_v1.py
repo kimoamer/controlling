@@ -672,7 +672,9 @@ class Actual:
 					coverage=UNIDENTIFIED if name == cogs.UNIDENTIFIED else posting["coverage"],
 					stock_ledger_entry=", ".join(sorted(goods.entries)) or None,
 					manufacturing_document=next(iter(goods.made_by)) if len(goods.made_by) == 1 else None,
-					batch_no=next(iter(goods.batch)) if len(goods.batch) == 1 else None,
+					batch_no=next(iter(goods.batch))
+					if len(goods.batch) == 1 and not goods.unbatched
+					else None,
 				)
 			)
 

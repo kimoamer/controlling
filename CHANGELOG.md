@@ -16,6 +16,12 @@ Corrections for ERPNext v15.62.0. No new field or document, and nothing is poste
   carried an additional cost. It now waits only in a month with a cost that nothing proves, and the run names the
   entries and the amounts.
 - A reversed run's reading of an entry was used again although its evidence is another now.
+- A row that sells goods of several batches of one value named the last batch of its bundle on every cost component. All
+  of them are followed, and `batch_no` is empty unless one batch is proven. The amounts were right and are the same.
+- Batches and serial numbers with a value of their own: a transfer or a return of several in one row took the parts of
+  the last, or of the whole row, for each. Each has its own, unless ERPNext brought them in at one rate.
+- One entry of the stock ledger is named once in the reference of a component.
+- Goods that come back at another value than nothing, after a sale the ledger wrote at nothing, keep that value.
 
 ### Changed
 - A cost on goods without a mark or evidence holds the accounts it may have come from in newer versions too, and its
