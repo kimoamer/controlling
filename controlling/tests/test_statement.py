@@ -77,7 +77,7 @@ def plan_rows(month, view, channel="LOCAL"):
 
 	for cell, (qty, price, *_costs) in CELLS.items():
 		add(f"G{cell}", "SALES_GROSS", "sales", "7101", qty * price, *cell)
-		add(f"Q{cell}", "SALES_QTY", "sales", "7101", None, *cell, "DRIVER", qty=qty)
+		add(f"Q{cell}", "SALES_QTY", "sales", "7101", None, *cell, "DRIVER", qty=qty, uom="Nos")
 		add(f"D{cell}", "LINE_DISCOUNT", "sales", "7101", -qty * (price - 20), *cell)
 	for name, account in CONVERSION.items():
 		amount = sum(parts[name] for parts in PARTS.values())
@@ -162,12 +162,17 @@ class TestStatement(FrappeTestCase):
 		return {tuple(short(v) for v in member): cell[side] for member, cell in line.cells.items()}
 
 	def whole(self, data, side):
-		return {line.code: line.cells[()][side] for line in data.lines if any(line.cells[()].values())}
+		return {
+			line.code: line.cells[()][side]
+			for line in data.lines
+			if line.kind != "part" and any(line.cells[()].values())
+		}
 
 	def test_the_statement_of_the_specification(self):
 		for view in (BEFORE, AFTER):
 			data = self.read(view=view)
 			expected = {
+				"QUANTITY": (8500, 8000),
 				"GROSS_SALES": (180000, 170000),
 				"LINE_DISCOUNT": (-10000, -10000),
 				"NET_SALES": (170000, 160000),
@@ -310,6 +315,88 @@ class TestStatement(FrappeTestCase):
 				self.assertEqual(flt(parts, 2), cost.cells[member][side])
 		self.assertEqual(data.lines[-1].cells[()][ACTUAL], 36000)
 
+	def test_the_factory_cost_and_what_was_loaded_on_goods(self):
+		"""Beside each other in the view of the ledger's centers, by what the cost is, and nothing in the profit."""
+		data = self.read(view=BEFORE, columns_by="Cost Center")
+		for name, plan, actual in (("LABOR", 11000, 15000), ("POWER", 7000, 10000), ("DEP", 4000, 5000)):
+			for end, sign in (("EXPENSE", -1), ("ABSORBED", 1)):
+				line = f"FACTORY|{name}_{end}"
+				found = [self.cells(data, line, side)[("1001",)] for side in (PLAN, ACTUAL)]
+				self.assertEqual(found, [sign * plan, sign * actual], line)
+		labels = {line.code: line.label for line in data.lines}
+		self.assertEqual(labels["FACTORY|POWER_ABSORBED"], "Electricity, Loaded on Goods")
+		self.assertEqual(self.cells(data, "FACTORY", ACTUAL)[("1001",)], 0)
+
+	def test_quantities_stay_out_of_the_money(self):
+		data = self.read(columns_by="Item")
+		self.assertEqual(
+			self.cells(data, "QUANTITY", PLAN), {("H0015",): 5000, ("H1029",): 3500, (None,): 0, (): 8500}
+		)
+		self.assertEqual(
+			self.cells(data, "QUANTITY", ACTUAL), {("H0015",): 5000, ("H1029",): 3000, (None,): 0, (): 8000}
+		)
+		everything = execute(self.filters(show_details=1))[1]
+		self.assertEqual(flt(sum(row["amount"] for row in everything), 2), 52000 + 36000)
+		(shown,) = [row for row in execute(self.filters())[1] if row["line"] == "QUANTITY"]
+		self.assertIsNone(shown["currency"])
+
+		def boxes(rows):
+			return [{**r, "uom": "Box"} if r["item_code"] == self.month.name("H1029") else r for r in rows]
+
+		self.change = boxes
+		data = self.read(columns_by="Item")
+		self.assertEqual(self.cells(data, "QUANTITY", PLAN)[("H0015",)], 5000)
+		self.assertEqual(
+			(self.cells(data, "QUANTITY", PLAN)[()], self.cells(data, "QUANTITY", ACTUAL)[()]), (None, None)
+		)
+		self.assertIn("different stock units", " ".join(text for _severity, text in data.notes))
+
+	def test_the_stock_of_the_items(self):
+		"""What was made and what is left, told for an item and the company and for nobody else."""
+		data = self.read(columns_by="Item", show_stock=1)
+		stock = {line.code: line.cells for line in data.stock}
+		one = (self.month.name("H0015"),)
+		found = [
+			{
+				code: stock[f"STOCK_{code}{end}"][one][ACTUAL]
+				for code in ("OPENING", "PRODUCTION", "SOLD", "OTHER", "CLOSING")
+			}
+			for end in ("", "_QTY")
+		]
+		self.assertEqual(
+			found[0], {"OPENING": 0, "PRODUCTION": 78000, "SOLD": -65000, "OTHER": 0, "CLOSING": 13000}
+		)
+		self.assertEqual(
+			found[1], {"OPENING": 0, "PRODUCTION": 6000, "SOLD": -5000, "OTHER": 0, "CLOSING": 1000}
+		)
+		self.assertEqual(
+			(stock["STOCK_PRODUCTION"][()][ACTUAL], stock["STOCK_CLOSING"][()][ACTUAL]), (130000, 26000)
+		)
+		self.assertIsNone(stock["STOCK_CLOSING"][one][PLAN])  # this plan says nothing about its stock
+		by_customer = self.read(columns_by="Item", then_by="Customer", show_stock=1)
+		cells = next(line for line in by_customer.stock if line.code == "STOCK_CLOSING").cells
+		self.assertIsNone(cells[(*one, self.month.name("NILE"))][ACTUAL])
+		self.assertEqual(cells[one][ACTUAL], 13000)
+		rows = execute(self.filters(columns_by="Item", show_stock=1))[1]
+		self.assertEqual(rows[-1]["line"], "STOCK_CLOSING_QTY")
+		self.assertFalse(self.read(columns_by="Item").stock)
+
+	def test_stock_over_two_months(self):
+		"""The opening is that of the first month and the closing that of the last; the production is of both."""
+		filters = {"to_date": "2027-02-28", "columns_by": "Item", "show_stock": 1}
+		data = self.read(**filters, periodicity="Monthly")
+		lines = {line.code: line.cells for line in data.stock}
+		one = self.month.name("H0015")
+		months = sorted({member[0] for member in data.members if len(member) == 2})
+		self.assertEqual([str(month) for month in months], ["2027-01-01"])
+		data = self.read(**filters)
+		lines = {line.code: line.cells[(one,)][ACTUAL] for line in data.stock if line.kind == "stock"}
+		self.assertEqual(
+			(lines["STOCK_OPENING"], lines["STOCK_PRODUCTION"], lines["STOCK_CLOSING"]), (0, 78000, 13000)
+		)
+		data = self.read(from_date="2027-02-01", **filters)
+		self.assertEqual([line.cells[()][ACTUAL] for line in data.stock if line.kind == "stock"], [0] * 5)
+
 	def test_no_plan(self):
 		"""The actual stands alone and the report says why there is nothing beside it."""
 		with patch.object(capabilities, "released_plan", lambda *a, **k: (None, "no app here")):
@@ -429,3 +516,9 @@ class TestStatement(FrappeTestCase):
 		self.assertFalse([row for row in rows if "SAFA" in frappe.as_json(row)])
 		self.assertIn("not the whole company", message)
 		self.assertEqual(self.cells(data, "NET_SALES", ACTUAL)[("NILE",)], 110000)
+		with patch.object(capabilities, "released_plan", lambda *a, **k: (None, "whole plan only")):
+			data = self.read(columns_by="Item", show_stock=1)
+		self.assertIn(
+			"The stock is that of the whole company", " ".join(text for _severity, text in data.notes)
+		)
+		self.assertFalse([cell for line in data.stock for cell in line.cells.values() if cell.get(ACTUAL)])

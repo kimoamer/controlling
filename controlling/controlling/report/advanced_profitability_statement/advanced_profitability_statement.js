@@ -48,6 +48,7 @@
 			check("show_variance", "Variance", 1),
 			check("show_variance_percent", "Variance %", 1),
 			check("show_last_year", "Last Year", 0),
+			check("show_stock", "Stock of the Items", 0),
 			check("show_details", "Entries Behind the Figures", 0, {
 				on_change() {
 					if (!frappe.query_report.get_filter_value("show_details")) {
@@ -80,16 +81,18 @@
 				return measure === "percent" ? "" : `<div class="text-muted" style="text-align: right">${__("N/A")}</div>`;
 			} else if (!value) {
 				return `<div class="text-muted" style="text-align: right">–</div>`;
-			} else if (data.kind === "ratio") {
-				html = `<div style="text-align: right">${format_number(value, null, 2)}%</div>`;
+			} else if (data.kind === "ratio" || measure === "percent") {
+				html = `<div style="text-align: right">${format_number(value, null, data.kind === "ratio" ? 2 : 1)}%</div>`;
+			} else if (["quantity", "stock_quantity"].includes(data.kind)) {
+				html = `<div style="text-align: right">${format_number(value)}</div>`;
 			} else {
 				html = default_formatter(value, row, column, data);
-				if (["plan", "actual", "last_year"].includes(measure) && !data.bridge) {
+				if (["plan", "actual", "last_year"].includes(measure) && !data.bridge && !data.stock) {
 					html = `<a class="cost-entries" data-line="${frappe.utils.escape_html(data.line)}"
 						data-member="${frappe.utils.escape_html(JSON.stringify(column.member))}">${html}</a>`;
 				}
 			}
-			if (["variance", "percent"].includes(measure) && Math.abs(value) > 0.004) {
+			if (["variance", "percent"].includes(measure) && !data.stock && Math.abs(value) > 0.004) {
 				html = `<span class="${value > 0 ? "text-success" : "text-danger"}">${html}</span>`;
 			}
 			return ["total", "heading"].includes(data.kind) ? `<b>${html}</b>` : html;

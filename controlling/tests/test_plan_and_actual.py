@@ -131,6 +131,29 @@ class TestPlanAndActual(FrappeTestCase):
 		for name, amount in (("RAW", -64000), ("LABOR", -12000)):
 			self.assertEqual(self.cells(data, f"COGS|{name}", ACTUAL)[()], amount)
 
+	def test_the_factory_and_the_stock(self):
+		"""What the factory spent and loaded, what was made and what is left, planned and actual."""
+		data = self.read(view=BEFORE, columns_by="Cost Center")
+		factory = (self.month.center("1001"),)
+		for name, plan, actual in (("LABOR", 11000, 15000), ("POWER", 7000, 10000), ("DEP", 4000, 5000)):
+			for end, sign in (("EXPENSE", -1), ("ABSORBED", 1)):
+				line = f"FACTORY|{name}_{end}"
+				found = [self.cells(data, line, side)[factory] for side in (PLAN, ACTUAL)]
+				self.assertEqual(found, [sign * plan, sign * actual], line)
+		data = self.read(columns_by="Item", show_stock=1)
+		self.assertEqual([self.cells(data, "QUANTITY", side)[()] for side in (PLAN, ACTUAL)], [8500, 8000])
+		stock = {line.code: line.cells for line in data.stock}
+		for item, plan, actual in (
+			("H0015", (60000, 0, 0), (78000, 13000, 1000)),
+			("H1029", (40000, 0, 0), (52000, 13000, 1000)),
+		):
+			for side, amounts in ((PLAN, plan), (ACTUAL, actual)):
+				found = [
+					stock[code][(SAMPLE[item],)][side]
+					for code in ("STOCK_PRODUCTION", "STOCK_CLOSING", "STOCK_CLOSING_QTY")
+				]
+				self.assertEqual(tuple(found), amounts, (item, side))
+
 	def test_the_lines_of_the_financial_statement(self):
 		"""The template that Financial Budget's own statement uses gives the same result on both sides."""
 		if not frappe.db.exists("Financial Statement Mapping", {"company": COMPANY}):

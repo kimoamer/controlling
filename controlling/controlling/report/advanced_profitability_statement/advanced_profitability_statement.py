@@ -23,7 +23,9 @@ SWITCHES = {
 	"show_variance": 1,
 	"show_variance_percent": 1,
 	"show_last_year": 0,
+	"show_stock": 0,
 }
+QUANTITIES = ("quantity", "stock_quantity")
 SIDE_LABELS = {PLAN: "Plan", ACTUAL: "Actual", LAST_YEAR: "Last Year"}
 
 
@@ -80,6 +82,7 @@ def statement_rows(data, fields):
 		title = _("From the Posted Cost Centers to Those Who Have the Result")
 		rows.append(statement_row(statement.Line("BRIDGE", title, kind="heading"), fields, data))
 		rows += [{**statement_row(line, fields, data), "bridge": 1} for line in data.bridge]
+	rows += [{**statement_row(line, fields, data), "stock": 1} for line in data.stock]
 	return rows
 
 
@@ -94,7 +97,7 @@ def statement_row(line, fields, data):
 		"kind": line.kind,
 		"indent": 1 if line.kind == "part" else 0,  # only a cost over its parts can be folded
 		"depth": line.indent,
-		"currency": data.currency,
+		"currency": None if line.kind in QUANTITIES else data.currency,
 	}
 	for name, member in fields:
 		cell = line.cells.get(member) or {}
@@ -153,7 +156,7 @@ def details(data, filters):
 	found = [
 		row
 		for row in data.entries
-		if (not wanted or row.line in wanted)
+		if (row.line in wanted if wanted else row.line != statement.QUANTITY)
 		and [cstr(value) if value is not None else None for value in row.member[: len(member)]] == member
 		and (row.side != PLAN or filters.show_plan)
 		and (row.side != LAST_YEAR or filters.show_last_year)
@@ -177,7 +180,7 @@ def details(data, filters):
 			component=statement.part_name(row.component) if row.component else None,
 			source_doctype=_(row.source_doctype) if row.source_doctype else None,
 			document_type=row.source_doctype,
-			currency=data.currency,
+			currency=None if row.line == statement.QUANTITY else data.currency,
 		)
 		rows.append(out)
 	return columns, rows, len(found)
@@ -218,6 +221,10 @@ def message(data, filters, shown=0):
 			"Amounts are effects on profit: costs are negative, and a positive variance is better than the plan."
 		)
 	]
+	if data.stock:
+		notes.append(
+			_("The stock is told for the company and for items. Its variance says only what is more or less.")
+		)
 	if data.plan:
 		notes.append(
 			_("Plan: {0}, {1}.").format(data.plan["release_id"], _(data.plan["status"]))

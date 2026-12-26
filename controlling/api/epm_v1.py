@@ -10,7 +10,8 @@ Rows carry the effect on profit: income is positive, cost is negative.
   as the plan has it, whose sum is the ledger's. All postings add up to the ledger.
 - ATTRIBUTION: whose a posting is, by a link to a sale or by an applied run. Never add it to its posting.
 - COMPONENT: what the goods sold were made of, adding up to their posting.
-- DRIVER: the quantity of a sale. It has no amount and is never added to money.
+- DRIVER: the quantity of a sale, and on request what the stock of an item held and what was made of it. It has no
+  effect on profit and is never added to money; `source_amount` is the value of the stock.
 
 In the view ORIGINAL the postings are the result and the others explain them. In the view AFTER every posting that
 was divided is replaced by its shares and by what is left of it, once; one that was not divided stays as it is.
@@ -26,7 +27,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, cstr, flt, formatdate, getdate
 
-from controlling import channels, cogs, coverage, production, profitability
+from controlling import channels, cogs, coverage, production, profitability, stock
 from controlling.allocation import COST_CENTER, apportion
 from controlling.permissions import permitted
 
@@ -149,8 +150,11 @@ def read_actual(
 	include_default_book_entries=True,
 	run_ids=None,
 	components=False,
+	stocks=False,
 ):
-	"""components: also what the goods sold were made of, as COMPONENT rows of the view ORIGINAL. It follows the
+	"""stocks: also the opening stock, the production and the closing stock of the items sold and made, by month.
+
+	components: also what the goods sold were made of, as COMPONENT rows of the view ORIGINAL. It follows the
 	stock ledger of the items sold from its beginning, so it is read only when asked for.
 
 	run_ids: None for every applied run the user may read; a list for those only, each of which must be an applied
@@ -162,7 +166,14 @@ def read_actual(
 		frappe.throw(_("Unknown view {0}").format(view))
 	period_start, period_end = getdate(period_start), getdate(period_end)
 	reader = read_both(
-		company, period_start, period_end, finance_book, include_default_book_entries, run_ids, components
+		company,
+		period_start,
+		period_end,
+		finance_book,
+		include_default_book_entries,
+		run_ids,
+		components,
+		stocks,
 	)
 	rows = reader.rows if view == ORIGINAL else reader.after
 	envelope = dict.fromkeys(ENVELOPE)
@@ -197,6 +208,7 @@ def read_both(
 	include_default_book_entries=True,
 	run_ids=None,
 	components=False,
+	stocks=False,
 ):
 	"""An Actual with `rows` of the view ORIGINAL and `after` of the view AFTER, from one reading."""
 	frappe.has_permission("Company", "read", company, throw=True)
@@ -210,6 +222,8 @@ def read_both(
 	)
 	reader.choose(run_ids)
 	reader.read()
+	if stocks:
+		reader.add_stocks()
 	return reader
 
 
@@ -324,6 +338,7 @@ class Actual:
 		self.allowed = permitted()
 		self.accounts = coverage.get_accounts(self.filters.company)
 		self.loading = production.loading_credits(data.lines)
+		self.loaded = self.loaded_parts(data.lines)
 		self.statement = {(line.account, line.cost_center): line.statement_line for line in data.lines}
 		# taken off sales already made, by a document of its own that a Sales Cost Link ties to them
 		self.agreed = {
@@ -380,6 +395,12 @@ class Actual:
 				posting["allocation_ref"] = self.runs_of(line)
 			self.rows.append(posting)
 		if not shares and not taken:
+			if parts := self.loaded.get(line.name):
+				self.rows.remove(posting)
+				for one in self.split_loading(posting, parts):
+					self.rows.append(one)
+					self.after.append(dict(one, receiving_cost_center=line.cost_center))
+				return
 			self.after.append(dict(posting, receiving_cost_center=line.cost_center))
 			return
 		for number, part in enumerate(sorted(shares, key=lambda p: (p.row.name, p.amount)), 1):
@@ -456,6 +477,8 @@ class Actual:
 				product_cost_center=sale_center(sale),
 				coverage=COVERAGE.get(part.method, COMPLETE),
 			)
+		if row["event"] == "FACTORY_EXPENSE" and row["component"]:
+			row["component"] += "_EXPENSE"
 		return row
 
 	def event(self, line, account, part=None):
@@ -475,6 +498,84 @@ class Actual:
 			if account.root_type == "Income" and line.voucher_type == "Sales Invoice"
 			else "OTHER"
 		)
+
+	def loaded_parts(self, lines):
+		"""{entry: {component: units}} of the credits for cost loaded on goods, where their evidence says it. Of a
+		stock entry with more than one such credit nobody says which part is on which."""
+		credits = defaultdict(list)
+		for line in lines:
+			if line.name in self.loading:
+				credits[line.voucher_no].append(line)
+		cells, _rates = production.loading_cells(set(credits), self.filters.company) if credits else ({}, {})
+		out = {}
+		for voucher, (line, *others) in credits.items():
+			if others:
+				continue
+			parts = defaultdict(int)
+			for (_center, component), units in (cells or {}).get(voucher, {}).items():
+				parts[component] += round(units)
+			whole = -self.units(line.amount)
+			parts[None] += whole - sum(parts.values())
+			if whole > 0 and all(units >= 0 for units in parts.values()):
+				out[line.name] = parts
+		return out
+
+	def split_loading(self, posting, parts):
+		for component, units in sorted(parts.items(), key=lambda entry: str(entry[0])):
+			if units:
+				amount = self.money(units / 10**self.digits)
+				name = f"{code(component) or 'UNIDENTIFIED'}_ABSORBED"
+				yield dict(
+					posting,
+					source_key=f"{posting['source_key']}|{name}",
+					root_key=f"{posting['source_key']}|{name}",
+					component=name,
+					signed_base_amount=amount,
+					source_amount=amount,
+				)
+
+	def add_stocks(self):
+		"""The stock of the items sold and made. It is the company's, so not for a user who sees a part of it."""
+		if any(issue["code"] == "RESTRICTED" for issue in self.issues):
+			return self.issue(
+				"STOCK_RESTRICTED",
+				WARNING,
+				_("The stock is that of the whole company, and your user permissions limit this result"),
+			)
+		period = self.filters
+		sold = {sale.item_code for sale in self.found.sales}
+		found = stock.movements(period.company, period.from_date, period.to_date, sold)
+		units = dict(
+			frappe.get_all(
+				"Item",
+				{"name": ("in", list({item for item, _month in found}))},
+				["name", "stock_uom"],
+				as_list=True,
+				limit=0,
+			)
+		)
+		for (item, month), events in sorted(found.items()):
+			for event, (qty, value) in events.items():
+				key = f"STOCK|{item}|{month}|{event}"
+				row = dict.fromkeys(ROW)
+				row.update(
+					source_key=key,
+					root_key=key,
+					layer=DRIVER,
+					event=event,
+					source_doctype="Item",
+					source_name=item,
+					period_start=cstr(month),
+					item_code=item,
+					qty=qty,
+					uom=units.get(item),
+					source_currency=self.data.currency,
+					source_amount=self.money(value),
+					component=event,
+					coverage=COMPLETE,
+				)
+				self.rows.append(row)
+				self.after.append(row)
 
 	def split_price(self, sale, part):
 		"""The price before discount and the discount of a sale. A return takes back its net price, as in the plan."""

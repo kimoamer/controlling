@@ -21,6 +21,8 @@ is changed.
 - The cost of goods sold divided into materials, packaging and conversion, followed through the stock ledger.
 - Report *Advanced Profitability Statement*: plan, actual, variance and last year, before and after allocation, by
   cost center, item, customer, channel and month, with the entries behind every amount.
+- In the same report: the net quantity on its own line, what the factory spent beside what was loaded on goods in the
+  views of the ledger's centers, and on request the opening stock, production and closing stock of the items.
 - `controlling.api.epm_v1.read_actual`: the actual figures for other apps, by the contract `epm.v1`, with the rights of
   the user who asks.
   Its events, cost components, statuses and severities are those of `revenue_budget.api.epm_v1`: a sale is its price

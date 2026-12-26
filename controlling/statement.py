@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_years, cint, flt, formatdate, getdate
 
-from controlling import capabilities, coverage, profitability
+from controlling import capabilities, coverage, profitability, stock
 from controlling.api import epm_v1
 
 BEFORE, AFTER, DETAILED = "Original Cost Centers", "After Allocation", "Detailed Cost Breakdown"
@@ -107,6 +107,15 @@ BRIDGE = (  # code, label, codes it adds up
 	("AFTER", "Result After Allocation", ("LEFT", "IN")),
 )
 NOT_DETAILED = "UNIDENTIFIED"
+QUANTITY = "QUANTITY"
+STOCK = (  # code, label, the event of the contract that has it
+	("STOCK_OPENING", "Opening Stock", "OPENING_STOCK"),
+	("STOCK_PRODUCTION", "Production", "PRODUCTION"),
+	("STOCK_SOLD", "Goods Sold", None),
+	("STOCK_OTHER", "Purchases and Other Movements", None),
+	("STOCK_CLOSING", "Closing Stock", "CLOSING_STOCK"),
+)
+OF_ITEM = ("item_code", "item_group", "brand", "product_cost_center")  # dimensions a stock can be told by
 OPENING = "OPENING"  # stock of an earlier time whose parts the plan does not know
 BRIDGED = tuple(code for code, _label, parts in BRIDGE if not parts)
 
@@ -116,7 +125,7 @@ class Line:
 	code: str
 	label: str
 	parts: tuple = ()  # codes it adds up; empty for one that holds amounts
-	kind: str = "line"  # line, total, heading, ratio, part
+	kind: str = "line"  # line, total, heading, ratio, part, quantity
 	indent: int = 0
 	ratio: tuple = ()  # numerator, denominator
 	cells: dict = field(default_factory=dict)  # member: {side: amount or None}
@@ -142,7 +151,7 @@ class Statement:
 				1 if f.include_default_book_entries is None else f.include_default_book_entries
 			),
 		}
-		self.notes, self.entries = [], []
+		self.notes, self.entries, self.stock_rows, self.stock = [], [], [], []
 		self.fixed = [
 			(name, f[name]) for name in ("customer", "item_code", "sales_channel", "center") if f.get(name)
 		]
@@ -171,6 +180,8 @@ class Statement:
 		self.place()
 		self.fold()
 		self.add_up()
+		if cint(f.show_stock):
+			self.add_stock()
 		return self
 
 	def note(self, severity, text):
@@ -182,7 +193,12 @@ class Statement:
 	def read_actual(self, side, start, end):
 		f = self.filters
 		reader = epm_v1.read_both(
-			f.company, start, end, **self.book, components=side == ACTUAL and f.view == DETAILED
+			f.company,
+			start,
+			end,
+			**self.book,
+			components=side == ACTUAL and f.view == DETAILED,
+			stocks=side == ACTUAL and cint(f.show_stock),
 		)
 		rows = reader.rows if f.view == BEFORE else reader.after
 		self.add(side, rows, reader.rows)
@@ -226,13 +242,26 @@ class Statement:
 			self.note(issue["severity"], _("Plan: {0}").format(issue["message"]))
 
 	def add(self, side, rows, originals):
-		"""The amounts of a side, each once, and the parts of the cost of goods sold. Quantities have no amount."""
-		detailed = self.filters.view == DETAILED
+		"""The amounts of a side, each once, with the parts of the cost of goods sold and of the factory's cost; and the
+		quantities sold, on a line of their own."""
+		view = self.filters.view
+		detailed = view == DETAILED
 		explained = defaultdict(list)
 		for row in originals:
 			if detailed and row["layer"] == epm_v1.COMPONENT and row["event"] == "COGS_COMPONENT":
 				explained[row["parent_key"]].append(row)
 		for row in rows:
+			if row["layer"] == epm_v1.DRIVER:
+				if row["event"] == "SALES_QTY" and row["qty"]:
+					entry = frappe._dict(row, side=side, amount=flt(row["qty"]), line=QUANTITY)
+					self.entries.append(
+						entry.update(
+							original_cost_center=entry.original_cost_center or entry.product_cost_center
+						)
+					)
+				elif row["event"] in stock.EVENTS and side in (PLAN, ACTUAL):
+					self.stock_rows.append(frappe._dict(row, side=side))
+				continue
 			if not row["signed_base_amount"] or (
 				self.filters.view == BEFORE and row["layer"] != epm_v1.POSTING
 			):
@@ -246,6 +275,14 @@ class Statement:
 					)
 					for r in explained.get(row["source_key"]) or explained.get(row["root_key"]) or ()
 				]
+			elif view != AFTER and self.filters.lines != TEMPLATE and self.is_factory(row):
+				self.entries[-1].parts = [(row["component"], flt(row["signed_base_amount"]))]
+
+	@staticmethod
+	def is_factory(row):
+		return row["event"] in ("FACTORY_EXPENSE", "ABSORPTION", "RETAINED") and (
+			row["component"] or ""
+		).endswith(("_EXPENSE", "_ABSORBED"))
 
 	# the lines
 
@@ -357,7 +394,7 @@ class Statement:
 		center = "original_cost_center" if self.filters.view == BEFORE else "receiving_cost_center"
 		self.owned = {name for name in ("period", *CENTERS)}
 		for row in self.entries:
-			row.line = self.line_of(row)
+			row.line = row.line or self.line_of(row)
 			row.center = row[center] or row.original_cost_center
 			row.center_group = self.groups.get(row.center)
 			if self.dimensions and self.dimensions[0] == "period":
@@ -402,7 +439,7 @@ class Statement:
 		for number, name in enumerate(self.by):
 			sizes = defaultdict(float)
 			for row in self.entries:
-				if row.get(name):
+				if row.get(name) and row.line != QUANTITY:
 					sizes[row[name]] += abs(row.amount)
 			width = WIDTH[len(self.by)][number]
 			if len(sizes) <= width:
@@ -434,6 +471,8 @@ class Statement:
 		# line: planned members with a value the plan does not say; None for one of the members asked for
 		self.partly = defaultdict(set)
 		bridged = self.filters.view != BEFORE and set(self.by) & set(CENTERS)
+		units = defaultdict(set)
+		opened_lines = {row.line for row in self.entries if row.parts}
 		for row in self.entries:
 			keys = self.keys(row)
 			row.member = keys[-1]
@@ -446,7 +485,11 @@ class Statement:
 				sums[row.side][row.line][key] += row.amount
 				if row.side == PLAN and None in key:
 					self.partly[row.line].add(key)
-			if row.parts is not None:
+			if row.line == QUANTITY:
+				for key in keys:
+					units[key].add(row.uom)
+				continue
+			if row.line in opened_lines:
 				self.open_cost(row, keys, opened)
 			if bridged:
 				for before, after in zip(self.keys(row, row.original_cost_center), keys, strict=True):
@@ -457,7 +500,9 @@ class Statement:
 		self.members = self.sort(
 			{key for side in sums.values() for line in side.values() for key in line} | {()}
 		)
+		self.lines.insert(0, Line(QUANTITY, _("Net Quantity"), kind="quantity"))
 		self.fill(self.lines, sums)
+		self.leave_mixed_units(units)
 		self.total_up(self.lines, self.order)
 		self.insert_parts(opened)
 		self.bridge = []
@@ -469,9 +514,97 @@ class Statement:
 			self.fill(self.bridge, sums)
 			self.total_up(self.bridge, [line.code for line in self.bridge if line.parts])
 
+	def leave_mixed_units(self, units):
+		"""Boxes and kilograms have no sum."""
+		mixed = [member for member in self.members if len(units[member]) > 1]
+		for member in mixed:
+			self.lines[0].cells[member] = dict.fromkeys(SIDES)
+		if mixed:
+			self.note("INFO", _("Quantities of items with different stock units are not added up"))
+
+	def add_stock(self):
+		"""What the stock held at both ends and how it got there, for the whole and for the items. A stock belongs to
+		no customer, channel or cost center, so such a member has none."""
+		of_item = defaultdict(lambda: defaultdict(set))
+		for row in self.entries:
+			if row.item_code:
+				for name in OF_ITEM:
+					if row.get(name):
+						of_item[row.item_code][name].add(row[name])
+		for row in self.stock_rows:
+			for name in OF_ITEM[1:]:
+				known = of_item[row.item_code][name]
+				row[name] = row.get(name) or (next(iter(known)) if len(known) == 1 else None)
+			if "period" in self.dimensions:
+				row.period = self.period(row)
+		self.stock = [Line("STOCK", _("Stock of the Items"), kind="heading")]
+		for suffix, kind, measure in (("", "stock", "source_amount"), ("_QTY", "stock_quantity", "qty")):
+			lines = {
+				code: Line(
+					f"{code}{suffix}", _(label) if kind == "stock" else _("{0}, Quantity").format(_(label))
+				)
+				for code, label, _event in STOCK
+			}
+			for member in self.members:
+				sides = {side: self.stock_of(side, member, measure) for side in (PLAN, ACTUAL)}
+				for code, line in lines.items():
+					line.kind, line.indent = kind, 1
+					line.cells[member] = {
+						**{side: found and found[code] for side, found in sides.items()},
+						LAST_YEAR: None,
+					}
+			self.stock += lines.values()
+
+	def stock_of(self, side, member, measure):
+		"""{code: amount} or None where a stock cannot be told. The opening is that of an item's first month here and
+		the closing that of its last."""
+		wanted = dict(zip(self.dimensions, member, strict=False))
+		names = {name for name in wanted if name != "period"} | {name for name, _value in self.fixed}
+		if names - set(OF_ITEM) or (side == PLAN and not self.plan):
+			return None
+		if any(value in (None, OTHERS) for value in wanted.values()):
+			return None
+
+		def mine(row):
+			return (
+				row.side == side
+				and all(row.get(name) == value for name, value in wanted.items())
+				and all(row.get(name) == value for name, value in self.fixed)
+			)
+
+		rows = [row for row in self.stock_rows if mine(row)]
+		if not rows and side == PLAN:
+			return None
+		if measure == "qty" and len({row.uom for row in rows}) > 1:
+			return None
+		digits = self.digits if measure == "source_amount" else 6
+		ends = defaultdict(dict)
+		out = dict.fromkeys((code for code, _label, _event in STOCK), 0.0)
+		for row in rows:
+			if row.event == "PRODUCTION":
+				out["STOCK_PRODUCTION"] += flt(row[measure])
+			else:
+				ends[row.event, row.item_code][getdate(row.period_start)] = flt(row[measure])
+		for (event, _item), months in ends.items():
+			opening = event == "OPENING_STOCK"
+			out["STOCK_OPENING" if opening else "STOCK_CLOSING"] += months[(min if opening else max)(months)]
+		items = {row.item_code for row in rows}
+		for row in self.entries:
+			if row.side != side or row.item_code not in items:
+				continue
+			if row.period != wanted.get("period", row.period):
+				continue
+			if measure == "qty" and row.line == QUANTITY:
+				out["STOCK_SOLD"] -= row.amount
+			elif measure != "qty" and row.event in ("COGS", "COGS_SALE"):
+				out["STOCK_SOLD"] += row.amount
+		known = ("STOCK_OPENING", "STOCK_PRODUCTION", "STOCK_SOLD")
+		out["STOCK_OTHER"] = out["STOCK_CLOSING"] - sum(out[code] for code in known)
+		return {code: flt(amount, digits) + 0.0 for code, amount in out.items()}
+
 	def fill(self, lines, sums):
 		for line in lines:
-			if line.kind == "line":
+			if line.kind in ("line", "quantity"):
 				for member in self.members:
 					line.cells[member] = self.cell(line.code, member, sums)
 
@@ -537,10 +670,12 @@ class Statement:
 	# the cost of goods sold, opened
 
 	def open_cost(self, row, keys, opened):
-		"""The parts of the cost, in the proportion of the amount whose parts are known."""
-		whole = sum(amount for _name, amount in row.parts)
+		"""The parts of the cost, in the proportion of the amount whose parts are known. An amount without parts on the
+		same line is one that is not detailed."""
+		parts = row.parts or []
+		whole = sum(amount for _name, amount in parts)
 		left = row.amount
-		for name, amount in row.parts if whole else ():
+		for name, amount in parts if whole else ():
 			share = row.amount * amount / whole
 			left -= share
 			for key in keys:
@@ -606,6 +741,10 @@ class Statement:
 
 def part_name(code):
 	"""What a component is called in the language of the reader."""
+	for end, text in (("_EXPENSE", _("{0}, Expense")), ("_ABSORBED", _("{0}, Loaded on Goods"))):
+		if code.endswith(end):
+			kind = code.removesuffix(end)
+			return text.format(_("Not Identified") if kind == NOT_DETAILED else part_name(kind))
 	return _(NAMES.get(code) or frappe.unscrub(code.lower()))
 
 

@@ -779,3 +779,16 @@ Absorbed,محمّل على المخزون
 Closed Month,شهر مقفل
 Daily Share,نصيب بالأيام
 No Customer,بلا عميل
+Not Identified,غير محدد
+Quantities of items with different stock units are not added up,كميات الأصناف المختلفة في وحدة المخزون لا تُجمع معًا
+Stock of the Items,مخزون الأصناف
+"The stock is that of the whole company, and your user permissions limit this result",المخزون يخص الشركة كلها، وصلاحيات المستخدم تحدد هذه النتيجة بجزء منها
+"{0}, Expense",{0}، المصروف
+"{0}, Loaded on Goods",{0}، المحمّل على المنتج
+"{0}, Quantity",{0}، الكمية
+The stock is told for the company and for items. Its variance says only what is more or less.,المخزون معروض للشركة وللأصناف. فرقه يعني زيادة أو نقصًا فقط، وليس ربحًا أو خسارة.
+Opening Stock,مخزون أول المدة
+Production,الإنتاج
+Goods Sold,المباع
+Purchases and Other Movements,مشتريات وحركات أخرى
+Closing Stock,مخزون آخر المدة

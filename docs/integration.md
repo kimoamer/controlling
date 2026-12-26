@@ -38,6 +38,7 @@ what is available.
 | 0.11.0 | Loading Evidence | Additional costs of stock entries without a mark | What goods already carry of a posted cost |
 | 0.11.0 | Item Group · `controlling_material_component` | Set by the accountant, inherited by children | The part of a material in the cost of goods sold |
 | 0.11.0 | `controlling.api.epm_v1.read_actual` | `coverage.read`, the runs in effect, the sales rows | Rows of the contract `epm.v1` |
+| 0.11.0 | `read_actual(stocks=1)` | The stock ledger: its last balance before each day, and what stock entries made | Rows `OPENING_STOCK`, `PRODUCTION`, `CLOSING_STOCK` without an effect on profit, for the whole company only |
 | 0.11.0 | Report *Advanced Profitability Statement* | `read_actual`, and `read_released_plan` of Financial Budget when it is installed | Plan, actual and variance |
 | later, only if the report proves the need | Derivation Rule | Lines with `CC_DEFAULT` or `CC_MISSING` | Proposed cost center |
 | in Financial Budget | Plan Version | Run results by contract | Plan and its release |
