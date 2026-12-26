@@ -102,6 +102,8 @@ class Mixed(training.Month):
 				"price_list_rate": price,
 				"discount_percentage": discount,
 				"rate": price * (100 - discount) / 100,
+				"margin_type": None,  # a site may keep the first price of an item, and add the rest as a margin
+				"margin_rate_or_amount": 0,
 				"income_account": self.account("sales"),
 				"expense_account": self.account("sold"),
 			}
