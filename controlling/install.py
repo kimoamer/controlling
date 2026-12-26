@@ -19,7 +19,7 @@ CUSTOM_FIELDS = {
 			"options": "\nSales\nCost of Goods Sold\nFreight\nCommission\nOther Cost to Serve\nOverhead and Other",
 			"insert_after": "controlling_cost_center_policy",
 			"depends_on": "eval:doc.report_type == 'Profit and Loss' || doc.is_group",
-			"description": "Where the profitability report shows it. Blank: taken from the parent account, else from the account's type.",
+			"description": "Where the profitability report shows it. Administration is Overhead and Other. Blank: taken from the parent account, else from the account's type.",
 		},
 		{
 			"fieldname": "controlling_cost_behavior",

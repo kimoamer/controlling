@@ -252,7 +252,7 @@ Profitability Component,بند الربحية
 Freight,الشحن
 Other Cost to Serve,تكاليف خدمة أخرى
 Overhead and Other,إدارة وأخرى
-"Where the profitability report shows it. Blank: taken from the parent account, else from the account's type.",مكان الحساب في تقرير الربحية. فارغ: يؤخذ من الحساب الأب، ثم من نوع الحساب.
+"Where the profitability report shows it. Administration is Overhead and Other. Blank: taken from the parent account, else from the account's type.",مكان الحساب في تقرير الربحية. الإدارة هي «إدارة وأخرى». فارغ: يؤخذ من الحساب الأب، ثم من نوع الحساب.
 Cost to Serve Divided By,أساس قسمة تكلفة الخدمة
 "How a freight or other selling cost linked to a whole document is divided over its rows; a commission always follows the net amount. A row without a weight or with another unit stops the division: the customer is known then, the item is not.",كيف تُقسم تكلفة الشحن أو البيع المرتبطة بمستند كامل على سطوره. العمولة تتبع صافي المبلغ دائمًا. إذا كان سطر بلا وزن أو بوحدة مختلفة تتوقف القسمة، فيكون العميل معلومًا والصنف غير منسوب.
 {0} is not submitted,{0} غير معتمد

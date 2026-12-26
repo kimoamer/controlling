@@ -55,7 +55,8 @@ class Month:
 	"""company, abbr: of the ledger. prefix: before the items' and the customers' names, for a company of its own.
 	loads: whether the cost of the factory is put on the goods, or stays an expense of the month."""
 
-	centers, accounts, production = CENTERS, ACCOUNTS, PRODUCTION
+	centers, accounts, production, sales = CENTERS, ACCOUNTS, PRODUCTION, SALES
+	serving = {"Freight": FREIGHT, "Commission": COMMISSION}  # noqa: RUF012
 	conversion = ("Labour", "Electricity", "Depreciation")
 	customers, channels, valuation = ("NILE", "SAFA"), ("LOCAL",), "Moving Average"
 	income = ("sales",)
@@ -188,7 +189,7 @@ class Month:
 
 	def sell(self):
 		self.invoices = {}
-		for (item, customer), (quantity, price) in SALES.items():
+		for (item, customer), (quantity, price) in self.sales.items():
 			doc = sales.invoice(
 				self.company,
 				"2027-01-15",
@@ -214,7 +215,7 @@ class Month:
 
 	def serve(self):
 		"""One bill of freight and one of commission, each linked to the four sales by its own papers."""
-		for name, costs in (("Freight", FREIGHT), ("Commission", COMMISSION)):
+		for name, costs in self.serving.items():
 			total = sum(costs.values())
 			bill = sales.bill(
 				self.company,
