@@ -14,11 +14,12 @@
  "fields": [
   {
    "fieldname": "role",
-   "fieldtype": "Data",
+   "fieldtype": "Select",
    "label": "Document Of",
    "read_only": 1,
    "in_list_view": 1,
-   "columns": 2
+   "columns": 2,
+   "options": "\nKey Figure\nReading\nCycle\nDivision in the Ledger\nRun"
   },
   {
    "fieldname": "document_type",
@@ -40,19 +41,21 @@
   },
   {
    "fieldname": "state",
-   "fieldtype": "Data",
+   "fieldtype": "Select",
    "label": "New or Reused",
    "read_only": 1,
    "in_list_view": 1,
-   "columns": 1
+   "columns": 1,
+   "options": "\nNew\nReused"
   },
   {
    "fieldname": "status",
-   "fieldtype": "Data",
+   "fieldtype": "Select",
    "label": "State",
    "read_only": 1,
    "in_list_view": 1,
-   "columns": 1
+   "columns": 1,
+   "options": "\nActive\nDraft\nSubmitted\nCancelled"
   },
   {
    "fieldname": "recorded_on",

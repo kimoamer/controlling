@@ -91,7 +91,7 @@ CUSTOM_FIELDS = {
 			"fieldtype": "Check",
 			"default": "1",
 			"insert_after": "cost_center",
-			"description": "Whoever prepares an allocation cycle, a key figure reading, an activity price or an allocation run cannot approve it.",
+			"description": "Whoever prepares an allocation sheet, an allocation cycle, a key figure reading, a loading evidence, an activity price or an allocation run cannot approve it.",
 		},
 		{
 			"fieldname": "controlling_require_sales_channel",

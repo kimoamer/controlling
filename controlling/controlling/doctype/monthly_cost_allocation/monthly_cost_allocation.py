@@ -2,7 +2,7 @@ import frappe
 from frappe import _
 from frappe.model import no_value_fields
 from frappe.model.document import Document
-from frappe.utils import cint, cstr, flt, getdate
+from frappe.utils import cint, cstr, flt, get_datetime, getdate
 
 from controlling import monthly, rules
 from controlling.controlling.doctype.allocation_run.allocation_run import start
@@ -140,7 +140,7 @@ class MonthlyCostAllocation(Document):
 		self.lock()
 		out = monthly.center_split(self, cost_center, valid_from, cint(every_cost), cint(submit))
 		if out.document:
-			monthly.record(self, _("Division in the Ledger"), monthly.SPLIT_RULE, out.document, out.state)
+			monthly.record(self, "Division in the Ledger", monthly.SPLIT_RULE, out.document, out.state)
 			self.save()
 		return out
 
@@ -160,7 +160,7 @@ class MonthlyCostAllocation(Document):
 		old = self.run()
 		if old and old != name:  # reversed: the new one takes its place
 			self.documents = [row for row in self.documents if row.document != old]
-		monthly.record(self, _("Run"), monthly.RUN, name, monthly.NEW)
+		monthly.record(self, "Run", monthly.RUN, name, monthly.NEW)
 		self.status = "Applied" if run.docstatus == 1 else "Previewed"
 		self.save()
 		return name
@@ -186,8 +186,14 @@ class MonthlyCostAllocation(Document):
 			frappe.throw(_("{0} is not a draft").format(self.name))
 
 	def lock(self):
-		"""One at a time, on what is stored now: a second click waits, and finds the work done."""
-		frappe.db.get_value(self.doctype, self.name, "name", for_update=True)
-		stored = frappe.db.get_value(self.doctype, self.name, "modified")
-		if str(stored) != str(self.modified):
-			self.reload()
+		"""One at a time. The database keeps showing this request the moment it began, so when somebody finished while
+		it waited, it cannot go on with what it sees."""
+		stored = frappe.db.get_value(self.doctype, self.name, "modified", for_update=True)
+		seen = frappe.db.get_value(self.doctype, self.name, "modified")
+		if stored != seen:
+			frappe.throw(
+				_("{0} changed while this was waiting. Reload it and try again.").format(self.name),
+				frappe.TimestampMismatchError,
+			)
+		if get_datetime(stored) != get_datetime(self.modified):
+			self.reload()  # an old page: go on from what is stored

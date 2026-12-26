@@ -27,6 +27,7 @@ has_permission = dict.fromkeys(permission_query_conditions, "controlling.permiss
 
 # The channel of a sale is on its own row
 doc_events = {
+	"Cost Center Allocation": {"before_submit": "controlling.monthly.before_split_rule"},
 	"Sales Order": {"before_submit": "controlling.channels.require"},
 	**{
 		doctype: {

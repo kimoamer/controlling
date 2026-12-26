@@ -40,11 +40,12 @@
   },
   {
    "fieldname": "treatment",
-   "fieldtype": "Data",
+   "fieldtype": "Select",
    "label": "Treatment",
    "read_only": 1,
    "in_list_view": 1,
-   "columns": 1
+   "columns": 1,
+   "options": "\nAnalytical Only\nDivided in the Ledger"
   },
   {
    "fieldname": "ledger",
@@ -117,7 +118,7 @@
   {
    "fieldname": "remaining",
    "fieldtype": "Currency",
-   "label": "Left",
+   "label": "Left on the Source",
    "options": "Company:company:default_currency",
    "read_only": 1,
    "in_list_view": 1,

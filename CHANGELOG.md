@@ -2,6 +2,33 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.11.0 - 2026-12-26
+
+Phase 1 of the plan with Revenue Budget and Financial Budget: the sales channel on the sale itself, one sheet for the
+allocation of a month, and one statement for the plan and the actual. New fields and documents: run `bench migrate`.
+A cycle that uses none of the new settings gives the figures and the fingerprint it gave in 0.10.1, and no applied run
+is changed.
+
+### Added
+- *Sales Channel*, a field of every row of a sales order, delivery note and sales invoice. It is never concluded from a
+  cost center, a customer or a currency. A key figure and a segment may be of one channel, and *Customer Allocation
+  Scope* can be *Sales Channel*. A company can refuse sales whose rows name no channel.
+- *Monthly Cost Allocation*: the expense entries of a period, the shares a CSV or Excel file proves, the documents made
+  from them and a reconciliation of each source. It prepares key figures, readings and a cycle, or uses again those
+  that already say the same; the *Allocation Run* does the rest. It can make a *Cost Center Allocation* before posting,
+  and after it moves only the difference to the proven shares.
+- *Loading Evidence*: which posted cost was put on goods by hand, where ERPNext left no mark of an operation.
+- The cost of goods sold divided into materials, packaging and conversion, followed through the stock ledger.
+- Report *Advanced Profitability Statement*: plan, actual, variance and last year, before and after allocation, by
+  cost center, item, customer, channel and month, with the entries behind every amount.
+- `controlling.api.epm_v1.read_actual`: the actual figures for other apps, by the contract `epm.v1`, with the rights of
+  the user who asks.
+- A key figure reading may name the customer of an item, and a segment may take the customers from it.
+
+### Fixed
+- *Production Cost*: ERPNext 15 now keeps the price of the stock unit on a single level order. It was divided by the unit's
+  factor once more, so the standard price of a material bought by the box was wrong.
+
 ## 0.10.1 - 2026-12-23
 
 What a user limited to some customers can take out of the site. Found by exporting the files the browser asks for: a

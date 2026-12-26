@@ -30,6 +30,15 @@ what is available.
 | 0.9.0 | Allocation Segment · `customer_basis` | Set in the policy, for a step to items | By what each item's share is divided among its customers |
 | 0.9.0 | Allocation Run · Customers of the Items; line item · `customer` | Sales invoices of the run's period | The item and the customer of the same amount |
 | 0.10.0 | Allocation Segment · `customer_allocation_scope` | Set in the policy, with `customer_basis`; the center is `Sales Invoice Item.cost_center` | Whose sales divide an item's share: the company's, or the source cost center's |
+| 0.11.0 | Sales Channel; `controlling_sales_channel` on the rows of Sales Order, Delivery Note and Sales Invoice | Set by the seller, copied from order to invoice | The channel of a sale; never concluded from anything else |
+| 0.11.0 | Company · `controlling_require_sales_channel` | Set by the company | Whether a sale without a channel is refused |
+| 0.11.0 | Statistical Key Figure · `sales_channel`; Allocation Segment · `sales_channel` | Set in the policy | Whose cost a step divides, and by which weights |
+| 0.11.0 | Key Figure Reading Value · `customer` | The evidence of the reading | The customer of an item's share, with `customer_basis` = Key Figure |
+| 0.11.0 | Monthly Cost Allocation | `coverage.read`, a file, a trial of the run | Key figures, readings, a cycle and its run; before posting, a Cost Center Allocation |
+| 0.11.0 | Loading Evidence | Additional costs of stock entries without a mark | What goods already carry of a posted cost |
+| 0.11.0 | Item Group · `controlling_material_component` | Set by the accountant, inherited by children | The part of a material in the cost of goods sold |
+| 0.11.0 | `controlling.api.epm_v1.read_actual` | `coverage.read`, the runs in effect, the sales rows | Rows of the contract `epm.v1` |
+| 0.11.0 | Report *Advanced Profitability Statement* | `read_actual`, and `read_released_plan` of Financial Budget when it is installed | Plan, actual and variance |
 | later, only if the report proves the need | Derivation Rule | Lines with `CC_DEFAULT` or `CC_MISSING` | Proposed cost center |
 | in Financial Budget | Plan Version | Run results by contract | Plan and its release |
 
@@ -169,6 +178,21 @@ items and their documents, and the reports say that the result is not the whole 
 
 Not in 0.2.0: filtering a source by item, rate times quantity, meter differences, reciprocal allocation,
 allocation of plans, and journal entries from a run.
+
+## How the sheet of a month works
+
+1. What may be shared of a source is not calculated by the sheet. A trial of the run says it, so whatever the run leaves
+   out is left out here too, and the *Reconciliation* tab names each part.
+2. The shares are divided in the order the run divides them: channel, beneficiary, then customer. Preview compares the
+   two amount by amount and refuses a difference.
+3. One basis and one unit for each source. A part of a source, such as one of two channels, is a percentage of what the
+   earlier steps left, and its cycle holds for that month only. A whole source gives a cycle the next month uses again.
+4. A center that ERPNext divided has nothing left. The sheet then compares what each center got with what the file
+   proves, and moves the difference from those that got too much.
+5. Approval submits the reading and the cycle with the approver's own rights, all or nothing. Cancelling the sheet
+   cancels its own reading; a cycle or a rule others may use stays.
+6. The vouchers are kept as text: the sheet never keeps a document from being cancelled. *Reconcile Ledger* says when
+   the ledger moved.
 
 ## How an amount finds its sale
 

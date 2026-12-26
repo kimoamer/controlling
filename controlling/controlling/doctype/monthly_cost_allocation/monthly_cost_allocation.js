@@ -47,19 +47,23 @@
 		dialog.show();
 	};
 
+	// The currency is on the sheet; without its sign the amounts fit their columns
+	const show_columns = (frm) => {
+		const amount = (value) => `<div style="text-align: right">${
+			value ? format_number(value, get_number_format(frm.doc.currency)) : "–"}</div>`;
+		const voucher = (value, _df, _options, row) =>
+			row && value ? frappe.utils.get_form_link(row.voucher_type, value, true) : value || "";
+		for (const table of ["sources", "details", "checks"]) {
+			const grid = frm.get_field(table).grid;
+			for (const { fieldname, fieldtype } of frappe.meta.get_docfields(grid.doctype)) {
+				const formatter = fieldtype === "Currency" ? amount : fieldname === "voucher_no" ? voucher : null;
+				if (formatter) grid.update_docfield_property(fieldname, "formatter", formatter);
+			}
+		}
+	};
+
 	frappe.ui.form.on(DOCTYPE, {
 		setup(frm) {
-			frappe.meta.docfield_map["Monthly Allocation Source"].voucher_no.formatter = (value, _df, _options, row) =>
-				row && value ? frappe.utils.get_form_link(row.voucher_type, value, true) : value || "";  // no row: the total
-			for (const table of ["Source", "Detail", "Check"]) {
-				for (const field of Object.values(frappe.meta.docfield_map[`Monthly Allocation ${table}`])) {
-					// the currency is on the sheet; without its sign the amounts fit
-					if (field.fieldtype === "Currency") {
-						field.formatter = (value) => `<div style="text-align: right">${
-							value ? format_number(value, get_number_format(frm.doc.currency)) : "–"}</div>`;
-					}
-				}
-			}
 			const company = () => ({ filters: { company: frm.doc.company } });
 			const leaf = () => ({ filters: { company: frm.doc.company, is_group: 0 } });
 			frm.set_query("account", () => ({ filters: { company: frm.doc.company, root_type: "Expense" } }));
@@ -70,6 +74,7 @@
 			frm.set_query("cost_center", "details", leaf);
 		},
 		refresh(frm) {
+			show_columns(frm);
 			if (frm.is_new()) return;
 			const draft = frm.doc.docstatus === 0;
 			if (draft && frm.perm[0].write) {

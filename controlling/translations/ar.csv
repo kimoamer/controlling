@@ -515,3 +515,256 @@ Source Cost Center Sales,مبيعات مركز المصدر
 "Segment {0}: these sales have no cost center of the company, so nobody can say whose the item is in this channel. Its share stays without a customer: {1}.",المرحلة {0}: هذه المبيعات بلا مركز تكلفة من الشركة، فلا يمكن تحديد عملاء الصنف في هذه القناة. يبقى نصيبه بلا عميل: {1}.
 "{0}: {1} is not a cost center, so it has no sales of its own. Take the cost from a cost center, or choose All Company Sales.",{0}: {1} ليس مركز تكلفة، فلا توجد مبيعات خاصة به. خذ التكلفة من مركز تكلفة، أو اختر كل مبيعات الشركة.
 Runs left out because they allocated entries of a finance book not shown here: {0}.,تشغيلات لم تُحتسب لأنها وزعت قيودًا من دفتر مالية غير معروض هنا: {0}.
+"Segment {0}: sold through other channels, and not counted: {1}.",المرحلة {0}: مبيعات من قنوات أخرى لم تُحتسب: {1}.
+"Segment {0}: these returns name another channel than their sale, and count where it was sold: {1}.",المرحلة {0}: هذه المرتجعات عليها قناة غير قناة بيعها، وتُحتسب على قناة البيع: {1}.
+"Segment {0}: these sales name no channel, so nobody can say whose the item is in this one. Its share stays without a customer: {1}.",المرحلة {0}: هذه المبيعات بلا قناة بيع، فلا يمكن تحديد عملاء الصنف في هذه القناة. يبقى نصيبه بلا عميل: {1}.
+"Segment {0}: each item is divided among its customers by {1}, of the sales through {2} only. {3} of {4} rows name their channel.",المرحلة {0}: يُقسم نصيب كل صنف على عملائه حسب {1}، من مبيعات قناة {2} فقط. {3} من {4} سطر محدد القناة.
+The item was not sold from one cost center in the period,الصنف لم يُبع من مركز تكلفة واحد في الفترة
+Unknown view {0},عرض غير معروف: {0}
+"The stock ledger of these items is too long to follow, so the cost of goods sold is not explained",حركة مخزون هذه الأصناف أطول من أن تُتبع، فلا يظهر تفصيل تكلفة البضاعة المباعة
+Statement lines are blank: {0},بنود القائمة فارغة: {0}
+"Accounts without one statement line, shown as unclassified: {0}",حسابات بلا بند واحد في القائمة، وتظهر غير مصنفة: {0}
+"{0} of {1} sales rows name their channel, {2}% of the net value",{0} من {1} سطر بيع محدد القناة، بنسبة {2}% من صافي القيمة
+Not an applied allocation run of {0} between {1} and {2} that you may read: {3},ليس تشغيل توزيع نافذًا لشركة {0} بين {1} و{2} ومسموحًا لك بقراءته: {3}
+Only some of the applied runs were asked for. Left out: {0},طُلبت بعض التشغيلات النافذة فقط. لم يدخل: {0}
+{0} took {1} from {2} on {3} and gave {4},{0} أخذ {1} من {2} على {3} وأعطى {4}
+this version of Financial Budget gives no released plan to other apps,إصدار تطبيق الموازنة المالية هذا لا يعطي الخطة المنشورة للتطبيقات الأخرى
+no released plan is in force for these dates,لا توجد خطة منشورة سارية لهذه التواريخ
+you may not read the whole plan,صلاحيتك لا تغطي الخطة كاملة
+Sales Channel is missing,قناة البيع ناقصة
+Choose the sales channel of rows: {0},اختر قناة البيع للسطور: {0}
+{0}: only a key figure says the customers of an item by itself,{0}: المؤشر وحده يحدد عملاء الصنف بنفسه
+{0}: choose the sales channel,{0}: اختر قناة البيع
+{0}: {1} is not measured for the sales channel {2},{0}: المؤشر {1} ليس مقيسًا لقناة البيع {2}
+Sales Channel,قناة البيع
+Unit,الوحدة
+The channel whose cost this is. It is written on what each item and customer gets.,القناة صاحبة هذه التكلفة. تُكتب على ما يأخذه كل صنف وعميل.
+"Source Cost Center Sales: only what was sold on the segment's own cost center, or on one under it when it is a group, by the cost center of the sales invoice row. For a cost of one channel whose items other channels sell too. Sales Channel: only the sales whose own row names the segment's channel, on whatever cost center.",مبيعات مركز المصدر: ما بيع على مركز تكلفة المرحلة نفسه فقط، أو على مركز تحته إذا كان مجموعة، حسب مركز التكلفة في سطر فاتورة البيع. لتكلفة قناة واحدة تبيع قنوات أخرى نفس أصنافها. قناة البيع: المبيعات التي يحدد سطرها نفسه قناة المرحلة، على أي مركز تكلفة.
+{0}: only an item is measured for a customer,{0}: القياس لعميل يكون لصنف فقط
+"Only for an item, when the evidence says whose it is. Blank: the item's, of no known customer.",للصنف فقط، عندما يحدد السند صاحبه. فارغ: للصنف بلا عميل معروف.
+Get Costs Without Proof,جلب التكاليف بلا إثبات
+{0} rows added. Say which account and cost center each cost came from.,أُضيف {0} سطر. حدد الحساب ومركز التكلفة الذي جاءت منه كل تكلفة.
+Loading Evidence,سند تحميل تكلفة
+Evidence File or Paper,ملف أو ورقة السند
+Amount Loaded,المبلغ المحمّل
+Cost Loaded on Goods by Hand,تكلفة حُمّلت على الإنتاج يدويًا
+"What a stock entry put on goods as Additional Costs without the mark of an operation. Each part names the account and the cost center where the cost was first posted, so the rest of that cost alone stays to be reviewed.",ما حمّله قيد مخزون على الإنتاج كتكاليف إضافية بلا علامة عملية تشغيل. كل جزء يحدد الحساب ومركز التكلفة الذي سُجلت عليه التكلفة أولًا، فلا يبقى للمراجعة إلا باقي تلك التكلفة.
+Rows,السطور
+More than the cost itself,أكبر من التكلفة نفسها
+Applied runs held cost because of this evidence. Reverse them first: {0},تشغيلات نافذة احتجزت تكلفة بسبب هذا السند. اعكسها أولًا: {0}
+{0}: {1} has no such additional cost in these dates,{0}: لا توجد هذه التكلفة الإضافية على {1} في هذه التواريخ
+"{0}: ERPNext marked this cost with its operation, which proves it already",{0}: ERPNext ربط هذه التكلفة بعملية تشغيلها، وهذا إثبات كافٍ
+"{0}: choose the expense account the cost was first posted on, not the one credited",{0}: اختر حساب المصروف الذي سُجلت عليه التكلفة أولًا، وليس الحساب الدائن
+{0}: set Loaded Through Operation Rates As on the account {1},{0}: حدد «يُحمَّل عبر معدلات العمليات كبند» على الحساب {1}
+{0}: the amount must be more than zero,{0}: المبلغ يجب أن يكون أكبر من صفر
+{0} repeats an earlier row,{0} مكرر من سطر سابق
+"{0}: {1} is proven for a cost of {2}, {3} of it by other evidence",{0}: المثبت {1} من تكلفة {2}، منها {3} بسند آخر
+Loading Evidence Row,سطر سند تحميل
+Cost Row,سطر التكلفة
+The row of Additional Costs on the stock entry.,سطر التكاليف الإضافية في قيد المخزون.
+Item Made,الصنف المنتج
+Account Credited,الحساب الدائن
+Account of the Original Cost,حساب التكلفة الأصلية
+Its setting Loaded Through Operation Rates As says the component.,يحدد البند إعداد «يُحمَّل عبر معدلات العمليات كبند» على هذا الحساب.
+Cost Center of the Original Cost,مركز التكلفة الأصلية
+Evidence,السند
+As it was when the run was approved.,كما كان وقت اعتماد التشغيل.
+Monthly Allocation Check,مطابقة التوزيع الشهري
+Treatment,المعالجة
+Amount in the Ledger,المبلغ في الأستاذ
+Already Allocated,موزع من قبل
+Linked or of a Project,مرتبط ببيع أو يخص مشروعًا
+Held for Review,محجوز للمراجعة
+Left Out for Other Reasons,مستبعد لأسباب أخرى
+Eligible,القابل للتوزيع
+Given by This Sheet,يوزعه هذا الكشف
+Monthly Allocation Detail,تفصيل التوزيع الشهري
+Row ID,معرّف السطر
+From the file. It stays the same in every version of the file.,من الملف. يبقى كما هو في كل نسخة من الملف.
+Source Cost Center,مركز المصدر
+Receiving Cost Center,المركز المستفيد
+For an item: the cost center it is sold on.,للصنف: مركز التكلفة الذي يُباع عليه.
+Only when the evidence names the customer.,فقط عندما يحدد السند العميل.
+Tariff,التعريفة
+With a quantity: the weight is quantity times tariff.,مع كمية: الوزن هو الكمية في التعريفة.
+"Weight, Percent or Amount",الوزن أو النسبة أو المبلغ
+Weight,وزن
+Percent,نسبة
+Monthly Allocation Document,مستند التوزيع الشهري
+Document Of,مستند
+New or Reused,جديد أم مستخدم من قبل
+Recorded On,سُجل في
+Monthly Allocation Source,مصدر التوزيع الشهري
+"Kept as text, so that the sheet never keeps a document from being cancelled or deleted.",يُحفظ كنص حتى لا يمنع الكشف إلغاء المستند أو حذفه.
+Voucher Row,سطر المستند
+Linked to a Sale,مرتبط ببيع
+{0} rows imported,تم استيراد {0} سطر
+Divide a Cost Center in the Ledger,تقسيم مركز تكلفة في الأستاذ
+"Before posting only. ERPNext will divide every cost posted on this center from this date on, of any account, until another rule takes its place.",قبل التسجيل فقط. سيقسم ERPNext كل تكلفة تُسجل على هذا المركز من هذا التاريخ، على أي حساب، حتى تحل محلها قاعدة أخرى.
+These percentages hold for every cost of this center,هذه النسب صحيحة لكل تكاليف هذا المركز
+Approve It Now,اعتمادها الآن
+Get Expense Sources,جلب مصادر المصروفات
+Import Allocation,استيراد ملف التوزيع
+Divide in the Ledger,تقسيم في الأستاذ
+Prepare Analysis,تجهيز التحليل
+Reconcile Ledger,مطابقة الأستاذ
+Entries behind the applied run changed. Reverse the run and repeat it.,تغيرت قيود اعتمد عليها التشغيل النافذ. اعكس التشغيل وأعده.
+The ledger changed since the approval. Cancel this sheet and make a new revision.,تغير الأستاذ بعد الاعتماد. ألغِ هذا الكشف واعمل نسخة جديدة منه.
+The ledger is as it was approved.,الأستاذ كما كان وقت الاعتماد.
+Monthly Cost Allocation,التوزيع الشهري للتكاليف
+Ready,جاهز للتجهيز
+Prepared,مجهز للاعتماد
+Approved,معتمد
+Previewed,معروض للمعاينة
+Applied,نافذ
+Allocation File or Paper,ملف أو ورقة التوزيع
+An allocation takes the entries of no finance book and those of the company's default one.,يأخذ التوزيع القيود التي بلا دفتر مالي وقيود الدفتر الافتراضي للشركة.
+Approved By,اعتمده
+Fingerprint,البصمة
+To Solve Before Approval,يجب حله قبل الاعتماد
+Problems,المشاكل
+Expense Sources,مصادر المصروفات
+Blank: every expense of the period. A group takes the accounts under it.,فارغ: كل مصروفات الفترة. الحساب الرئيسي يأخذ ما تحته.
+Leave Out Projects,استبعاد المشروعات
+A cost of a project is not shared.,تكلفة المشروع لا توزع.
+To detail on items a share that a Cost Center Allocation gave a center.,لتفصيل حصة أعطتها قاعدة توزيع مركز التكلفة لمركز على الأصناف.
+Entries of the Ledger,قيود الأستاذ
+Allocation Details,تفاصيل التوزيع
+Customers of Items Without a Customer,عملاء الأصناف التي بلا عميل
+"Divide the share of an item among those who bought it in the period, in the same sales channel. Blank: it stays without a customer.",يقسم نصيب الصنف على من اشتروه في الفترة من نفس قناة البيع. فارغ: يبقى بلا عميل.
+Shares of the File,حصص الملف
+Generated Documents,المستندات الناتجة
+Reconciliation,المطابقة
+Each Source,كل مصدر
+Run,التشغيل
+The ledger or the file changed since this sheet was saved. Save it again and review the new shares.,تغير الأستاذ أو الملف بعد حفظ هذا الكشف. احفظه مرة أخرى وراجع الحصص الجديدة.
+Prepare the analysis first,جهّز التحليل أولًا
+The prepared documents changed. Prepare the analysis again.,تغيرت المستندات المجهزة. جهّز التحليل مرة أخرى.
+Division in the Ledger,التقسيم في الأستاذ
+Approve the sheet first,اعتمد الكشف أولًا
+The sheet is out of date,الكشف غير محدّث
+The file gives nothing to anyone,الملف لا يعطي شيئًا لأحد
+The first {0} of {1} entries are listed; the checks count them all,المعروض أول {0} من {1} قيد، والمطابقة تحسبها كلها
+{0} is applied; reverse it first,{0} نافذ، اعكسه أولًا
+The run is not what the sheet says,التشغيل لا يطابق الكشف
+{0} is not a draft,{0} ليس مسودة
+Channel Code,كود القناة
+Such as LOCAL or EXPORT. The same code as in the revenue budget.,مثل LOCAL أو EXPORT. نفس الكود في موازنة الإيرادات.
+Channel Name,اسم القناة
+"Write the code in English letters and digits, without spaces: {0}",اكتب الكود بحروف إنجليزية وأرقام وبلا مسافات: {0}
+"For a basis of one channel only, such as local freight units. A segment of the channel takes no other key figure.",لأساس يخص قناة واحدة، مثل وحدات الشحن المحلي. مرحلة القناة لا تقبل مؤشرًا غيره.
+The rows of {0} do not name a sales channel,سطور {0} لا تحدد قناة بيع
+Reporting View,طريقة العرض
+Columns By,الأعمدة حسب
+Plan Release,نشر الخطة
+Statement Template,قالب القائمة
+Member,العضو
+Advanced Profitability Statement,قائمة الربحية المتقدمة
+From the Posted Cost Centers to Those Who Have the Result,من المراكز المسجل عليها إلى أصحاب النتيجة
+"Amounts are effects on profit: costs are negative, and a positive variance is better than the plan.",المبالغ هي الأثر على الربح: التكاليف بالسالب، والانحراف الموجب أفضل من الخطة.
+Actual Result,النتيجة الفعلية
+Only the entries behind one cell are shown.,المعروض هو القيود وراء خلية واحدة فقط.
+Variance %,نسبة الانحراف %
+Planned Result,النتيجة المخططة
+N/A means that the plan does not go down to this member; it is not a plan of zero.,N/A تعني أن الخطة لا تصل لهذا التفصيل، وليست خطة بصفر.
+"Plan: {0}, {1}.",الخطة: {0}، {1}.
+Rows without a sales channel in {0}: {1},سطور بلا قناة بيع في {0}: {1}
+Reading,القراءة
+Cycle,الدورة
+Analytical Only,تحليلي فقط
+The file has no rows,الملف بلا سطور
+Different policies,سياسات مختلفة
+Row {0} ({1}),السطر {0} ({1})
+bases,أسس
+units,وحدات
+Divided in the Ledger,مقسّم في الأستاذ
+The key figure {0} exists with other settings,المؤشر {0} موجود بإعدادات أخرى
+The file must divide {0} between cost centers only,يجب أن يقسم الملف {0} على مراكز تكلفة فقط
+"The accounts of {0} are divided in different ways: {1}. A Cost Center Allocation divides them all alike, so this can only be allocated after posting.",حسابات {0} مقسمة بطرق مختلفة: {1}. قاعدة توزيع مركز التكلفة تقسمها كلها بنفس النسب، فلا يمكن توزيع هذا إلا بعد التسجيل.
+{0} by {1} is an open draft for this center. Approve or delete it first.,{0} مسودة مفتوحة لهذا المركز أعدها {1}. اعتمدها أو احذفها أولًا.
+The file has no column {0},الملف بلا عمود {0}
+The file has the column {0} twice,العمود {0} مكرر في الملف
+{0}: the file gives nothing to anyone,{0}: الملف لا يعطي شيئًا لأحد
+"{0}, {1} is a source of the file and also receives a part of another one",{0}، {1} مصدر في الملف ويستقبل أيضًا جزءًا من مصدر آخر
+{0}: this share of the source is too fine to be exact,{0}: هذا الجزء من المصدر أدق من أن يُحسب بالضبط
+"No sale of the period has the item, customer, channel and cost center of these rows: {0}",لا يوجد بيع في الفترة بنفس الصنف والعميل والقناة ومركز التكلفة لهذه السطور: {0}
+{0}: an amount is not a policy; give a weight or a percentage,{0}: المبلغ ليس سياسة، اكتب وزنًا أو نسبة
+{0}: the percentages must total 100,{0}: مجموع النسب يجب أن يكون 100
+{0} already has {1} entries on or after {2}. The ledger stays as it is; allocate the difference with this sheet.,{0} عليه بالفعل {1} قيد من تاريخ {2}. يبقى الأستاذ كما هو، ووزع الفرق بهذا الكشف.
+The rule would divide every cost of {0}. Confirm that these percentages hold for all of them.,القاعدة ستقسم كل تكاليف {0}. أكد أن هذه النسب صحيحة لها كلها.
+Save the file as Excel or as CSV UTF-8,احفظ الملف بصيغة Excel أو CSV UTF-8
+{0}: row {1} has the same Row ID,{0}: السطر {1} له نفس معرّف السطر
+{0}: {1} is not an expense account of {2},{0}: {1} ليس حساب مصروف في {2}
+"{0}: say who takes the share, a cost center or an item",{0}: حدد صاحب الحصة، مركز تكلفة أو صنفًا
+{0}: a customer or a sales channel needs an item,{0}: العميل أو قناة البيع يحتاج صنفًا
+{0}: the source would receive its own cost,{0}: المصدر سيستقبل تكلفته هو
+{0}: the value is negative,{0}: القيمة سالبة
+{0} gives to the same one as row {1},{0} يعطي نفس مستفيد السطر {1}
+"{0}: the file gives {1}, more than the {2} that may be shared",{0}: الملف يعطي {1}، أكثر من {2} القابل للتوزيع
+"{0}: the percentages total {1}, more than 100",{0}: مجموع النسب {1}، أكبر من 100
+{0}: nothing in the period is open to share,{0}: لا يوجد في الفترة ما يمكن توزيعه
+{0}: the ledger has no such cost in the period,{0}: لا توجد هذه التكلفة في الأستاذ خلال الفترة
+{0} is the share the file proves; the ledger of {1} gave {2},{0} هي الحصة التي يثبتها الملف، وأستاذ {1} أعطى {2}
+"{0}, {1}: only {2} is still open of the {3} to move to {4}",{0}، {1}: المتاح {2} فقط من {3} المطلوب نقله إلى {4}
+"{0}, {1}: {2} takes {3} in the run and {4} in the sheet",{0}، {1}: يأخذ {2} مبلغ {3} في التشغيل و{4} في الكشف
+{0}: the weight is not quantity times tariff,{0}: الوزن لا يساوي الكمية في التعريفة
+"{0}, {1}: the rows have different {2}, which cannot be compared",{0}، {1}: السطور لها {2} مختلفة ولا يمكن مقارنتها
+Accounts used there before that the file does not name: {0},حسابات سُجلت على المركز من قبل وليست في الملف: {0}
+Line {0}: {1} is not a number,السطر {0}: {1} ليس رقمًا
+Others,أخرى
+Last year: {0},العام السابق: {0}
+There is no comparison with the plan: {0},لا توجد مقارنة بالخطة: {0}
+Plan: {0},الخطة: {0}
+{0} members of {1} share the column Others. The totals have them all.,{0} من أعضاء {1} في عمود «أخرى». الإجماليات تشملهم كلهم.
+Unknown dimension {0},بُعد غير معروف: {0}
+"The lines are those of profitability, there is no statement template: {0}",البنود هي بنود الربحية، ولا يوجد قالب قائمة: {0}
+The plan does not say the {0}: it is compared in the totals only,الخطة لا تحدد {0}: تُقارن في الإجماليات فقط
+Original Cost Centers,مراكز التكلفة الأصلية
+Detailed Cost Breakdown,التفصيل الكامل للتكلفة
+Profitability Lines,بنود الربحية
+Cost Center Group,مجموعة مراكز التكلفة
+Product Line,خط المنتج
+Discounts on Invoices,خصومات على الفواتير
+Commercial Discounts,خصومات تجارية
+Sales Without Invoice Rows,مبيعات بلا سطور فواتير
+Cost of Goods Sold,تكلفة البضاعة المباعة
+Gross Profit,مجمل الربح
+Commission,العمولات
+Profit Before Administration,الربح قبل المصروفات الإدارية
+Factory Cost Less Loaded on Goods,تكلفة المصنع بعد خصم المحمّل على الإنتاج
+Administration and Overhead,المصروفات الإدارية والعمومية
+Other Income,إيرادات أخرى
+Other Expenses,مصروفات أخرى
+Net Result of the Ledger,صافي نتيجة الأستاذ
+Result Where It Was Posted,النتيجة على المركز المسجل
+Given to Others,أُعطي لآخرين
+Left After Giving,المتبقي بعد الإعطاء
+Result After Allocation,النتيجة بعد التوزيع
+Unidentified COGS,تكلفة مبيعات غير محددة المكونات
+Purchased Goods,بضاعة مشتراة
+Raw Material,الخامات
+Packaging,التعبئة والتغليف
+Depreciation,الإهلاك
+Other Conversion,تكاليف تحويل أخرى
+Operation Mark,علامة عملية التشغيل
+Approved Evidence,سند معتمد
+Partly Proven,مثبت جزئيًا
+Not Proven,غير مثبت
+Material Component,بند الخامة
+"What a material of this group is called inside the cost of the goods made of it. Blank: taken from the parent group, else Raw Material.",اسم بند خامات هذه المجموعة داخل تكلفة المنتج المصنوع منها. فارغ: يؤخذ من المجموعة الأعلى، وإلا الخامات.
+How this sale reached the market. A cost of one channel is divided among the sales that name it here.,الطريق الذي وصل به هذا البيع إلى السوق. تكلفة قناة واحدة تُقسم على المبيعات التي تحددها هنا.
+Every Sale Names Its Channel,كل بيع يحدد قناته
+"A sales order, delivery note or sales invoice is not submitted while a row has no Sales Channel.",لا يُعتمد أمر بيع أو إذن تسليم أو فاتورة بيع وفيه سطر بلا قناة بيع.
+"The workstation hour rate that charges this cost to goods, or its component when it is put on goods by hand: Depreciation and Other Conversion have no hour rate. An allocation to products leaves out what goods already carry of it. Blank: taken from the parent account.",معدل ساعة محطة العمل الذي يحمّل هذه التكلفة على الإنتاج، أو بندها عند تحميلها يدويًا: الإهلاك وتكاليف التحويل الأخرى ليس لهما معدل ساعة. التوزيع على المنتجات يستبعد ما يحمله الإنتاج منها. فارغ: يؤخذ من الحساب الأعلى.
+"Whoever prepares an allocation sheet, an allocation cycle, a key figure reading, a loading evidence, an activity price or an allocation run cannot approve it.",من يُعد كشف توزيع أو دورة توزيع أو قراءة مؤشر أو سند تحميل أو سعر ساعة أو تشغيل توزيع لا يعتمده.
+Whole Period,الفترة كلها
+{0} changed while this was waiting. Reload it and try again.,{0} تغيّر أثناء الانتظار. أعد تحميله وحاول مرة أخرى.
+The division of {0} changed while this was waiting. Reload and try again.,تغيّر تقسيم {0} أثناء الانتظار. أعد التحميل وحاول مرة أخرى.
+Still Open,مفتوح
+Open Amount,المفتوح
+Allocated,موزع
+Reused,مستخدم من قبل
+New,جديد
+Active,نشط
+Financial Statement Template,قالب القوائم المالية
+Entries Behind the Figures,القيود وراء الأرقام

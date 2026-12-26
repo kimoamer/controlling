@@ -14,10 +14,16 @@ Nothing here posts to the ledger. Open the **Controlling** workspace:
 6. **Production Cost** explains production orders: what they cost, what is in process, why they differ from the
    standard, and how much capacity each department left unused. **Activity Price** holds the approved hourly price.
 
+7. **Monthly Cost Allocation** is one sheet for a month: the expenses of the ledger, the shares a file proves, the
+   documents made from them and a reconciliation. **Loading Evidence** proves a cost put on goods by hand.
+8. **Advanced Profitability Statement** compares the plan released by Financial Budget with the actual result, before
+   and after allocation, by cost center, item, customer or **Sales Channel**.
+
 The same code serves any activity; `controlling/tests/demo.py` builds a university and a factory from settings, and
 `controlling/tests/factory.py` a factory of five months with an independent calculation to check every report against.
 
 - [How the report, fields and documents fit together](docs/integration.md)
+- [دليل التشغيل بالعربية](README_AR.md)
 - [Changelog](CHANGELOG.md)
 
 ```bash

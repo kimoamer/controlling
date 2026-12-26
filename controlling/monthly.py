@@ -142,17 +142,17 @@ class Sheet:
 					"moved": flt(line.amount - line.open, self.digits),
 					"linked": self.money(linked),
 					"open_amount": self.money(self.units(line.open) - linked),
-					"status": _("Held for Review")
+					"status": "Held for Review"
 					if held
-					else _("Divided in the Ledger")
+					else "Divided in the Ledger"
 					if line.proof == coverage.SPLIT
-					else _("Allocated")
+					else "Allocated"
 					if not self.units(line.open)
-					else _("Linked to a Sale")
+					else "Linked to a Sale"
 					if linked
-					else _("Project")
+					else "Project"
 					if line.project and doc.leave_out_projects
-					else _("Open"),
+					else "Still Open",
 				}
 			)
 		return out
@@ -370,7 +370,7 @@ class Sheet:
 				else _("{0}: the ledger has no such cost in the period").format(", ".join(key))
 			)
 		total = sum(given.values()) if given else 0
-		self.add_check(key, pool, total, _("Analytical Only"))
+		self.add_check(key, pool, total, "Analytical Only")
 		if not total:
 			return
 		# one step for each kind of beneficiary and channel: the weights of one never touch another's. Then the
@@ -416,7 +416,7 @@ class Sheet:
 				{
 					"account": account,
 					"cost_center": center,
-					"treatment": _("Divided in the Ledger"),
+					"treatment": "Divided in the Ledger",
 					"ledger": self.money(units),
 					"eligible": self.money(units),
 					"given": self.money(out),
@@ -636,7 +636,7 @@ def figure_of(doc, part):
 		frappe.throw(_("The key figure {0} exists with other settings").format(name))
 	if not found:
 		frappe.get_doc(doctype=FIGURE, figure_name=name, **wanted).insert()
-	record(doc, _("Key Figure"), FIGURE, name, REUSED if found else NEW)
+	record(doc, "Key Figure", FIGURE, name, REUSED if found else NEW)
 	return name
 
 
@@ -657,15 +657,15 @@ def reading_of(doc, part, figure):
 		found = frappe.get_doc(READING, name)
 		equal = values_of((r.target, r.customer, r.quantity) for r in found.readings) == values_of(part.rows)
 		if equal and (docstatus == 1 or name in ours):
-			return record(doc, _("Reading"), READING, name, NEW if name in ours else REUSED)
+			return record(doc, "Reading", READING, name, NEW if name in ours else REUSED)
 		if name in ours and docstatus == 0:  # the file changed since: our own draft follows it
 			found.set("readings", values)
 			found.save()
-			return record(doc, _("Reading"), READING, name, NEW)
+			return record(doc, "Reading", READING, name, NEW)
 	reading = frappe.get_doc(
 		doctype=READING, **same, reference=f"{doc.name} · {doc.reference}"[:140], readings=values
 	).insert()
-	record(doc, _("Reading"), READING, reading.name, NEW)
+	record(doc, "Reading", READING, reading.name, NEW)
 
 
 SIGNATURE = (
@@ -718,12 +718,12 @@ def cycle_of(doc, segments):
 			continue
 		same = not found.targets and signature(sorted(found.segments, key=lambda s: s.sequence)) == wanted
 		if same:
-			return record(doc, _("Cycle"), CYCLE, name, NEW if mine else REUSED)
+			return record(doc, "Cycle", CYCLE, name, NEW if mine else REUSED)
 		if mine and found.docstatus == 0:
 			found.set("segments", segments)
 			found.valid_to = valid_to(segments, end)
 			found.save()
-			return record(doc, _("Cycle"), CYCLE, name, NEW)
+			return record(doc, "Cycle", CYCLE, name, NEW)
 	cycle = frappe.get_doc(
 		doctype=CYCLE,
 		title=f"{TITLE} {doc.name}",
@@ -733,7 +733,7 @@ def cycle_of(doc, segments):
 		description=doc.reference,
 		segments=segments,
 	).insert()
-	record(doc, _("Cycle"), CYCLE, cycle.name, NEW)
+	record(doc, "Cycle", CYCLE, cycle.name, NEW)
 
 
 def valid_to(segments, end):
@@ -821,9 +821,7 @@ def center_split(doc, center, valid_from, every_cost=False, submit=False):
 		)
 	wanted = next(iter(percents.values()))
 	valid_from = getdate(valid_from)
-	frappe.db.get_value(
-		COST_CENTER, center, "name", for_update=True
-	)  # two people never make two rules at once
+	one_rule_at_a_time(center)
 	current = frappe.get_all(
 		SPLIT_RULE,
 		{
@@ -906,6 +904,28 @@ def center_split(doc, center, valid_from, every_cost=False, submit=False):
 	if cint(submit):
 		rule.submit()
 	return frappe._dict(treatment="Created", document=rule.name, state=NEW)
+
+
+def one_rule_at_a_time(center):
+	"""Whoever approves a division of this center, here or on ERPNext's own form, waits for the other. A rule made while
+	this request waited is not in what it sees, so it stops. A draft locked by somebody else is being approved now and
+	waits for this one: it is left out instead of waited for, and that is a change too."""
+	frappe.db.get_value(COST_CENTER, center, "name", for_update=True)
+	rules_now = {"main_cost_center": center, "docstatus": ("<", 2)}
+	seen, now = (
+		set(frappe.db.get_values(SPLIT_RULE, rules_now, ["name", "docstatus"], **latest))
+		for latest in ({}, {"for_update": True, "skip_locked": True})
+	)
+	if seen != now:
+		frappe.throw(
+			_("The division of {0} changed while this was waiting. Reload and try again.").format(center),
+			frappe.TimestampMismatchError,
+		)
+
+
+def before_split_rule(doc, method=None):
+	"""Cost Center Allocation, when it is approved, on its own form too."""
+	one_rule_at_a_time(doc.main_cost_center)
 
 
 # the file
