@@ -194,7 +194,7 @@ class Month:
 				"2027-01-15",
 				self.name(customer),
 				[(self.name(item), quantity, 20)],
-				CENTERS["7101"],
+				self.centers["7101"],
 				submit=False,
 				update_stock=1,
 				set_warehouse=demo.full_name(self.company, "Account", "Finished Goods"),
@@ -222,8 +222,8 @@ class Month:
 				f"{self.prefix}Carrier",
 				f"{self.prefix}{name} Bill",
 				total,
-				ACCOUNTS[name],
-				CENTERS["3001"],
+				self.accounts[name],
+				self.centers["3001"],
 			)
 			for sale, amount in costs.items():
 				sales.link(bill, self.invoices[sale], share=amount / total * 100)
@@ -237,8 +237,8 @@ class Month:
 			[
 				{
 					"title": "Administration",
-					"source": CENTERS["2001"],
-					"account": ACCOUNTS["administration"],
+					"source": self.centers["2001"],
+					"account": self.accounts["administration"],
 					"method": "Percentage",
 					"target_type": "Item",
 					"customer_basis": "Net Amount",

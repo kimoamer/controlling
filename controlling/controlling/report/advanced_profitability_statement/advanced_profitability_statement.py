@@ -173,8 +173,8 @@ def details(data, filters):
 		out.update(
 			line=labels[row.line],
 			side=_(SIDE_LABELS[row.side]),
-			coverage=_(row.coverage) if row.coverage else None,
-			component=_(row.component) if row.component else None,
+			coverage=_(frappe.unscrub(row.coverage.lower())) if row.coverage else None,
+			component=statement.part_name(row.component) if row.component else None,
 			source_doctype=_(row.source_doctype) if row.source_doctype else None,
 			document_type=row.source_doctype,
 			currency=data.currency,

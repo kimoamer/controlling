@@ -23,6 +23,8 @@ is changed.
   cost center, item, customer, channel and month, with the entries behind every amount.
 - `controlling.api.epm_v1.read_actual`: the actual figures for other apps, by the contract `epm.v1`, with the rights of
   the user who asks.
+  Its events, cost components, statuses and severities are those of `revenue_budget.api.epm_v1`: a sale is its price
+  before discount and its discount, a return is an event of its own, and quantities are rows without an amount.
 - A key figure reading may name the customer of an item, and a segment may take the customers from it.
 
 ### Fixed

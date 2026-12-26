@@ -80,16 +80,25 @@ OF_COMPONENT = {  # the accountant's own setting of the account
 	profitability.SERVICE: SERVICE,
 	profitability.OTHER: ADMINISTRATION,
 }
+OF_SALE = {  # the events of the contract that say which line of the sales it is
+	"SALES_GROSS": GROSS,
+	"LINE_DISCOUNT": DISCOUNT,
+	"COMMERCIAL_DISCOUNT": COMMERCIAL,
+	"SALES_RETURN": RETURNS,
+}
 OF_EVENT = {
-	"SALES": SALES,
-	"GROSS_SALES": SALES,
-	"LINE_DISCOUNT": SALES,
-	"COMMERCIAL_DISCOUNT": SALES,
+	**dict.fromkeys((*OF_SALE, "SALES_OTHER"), SALES),
 	"COGS": COGS,
-	"CONVERSION": FACTORY,
-	"LOADING_CREDIT": FACTORY,
+	"COGS_SALE": COGS,
+	"FACTORY_EXPENSE": FACTORY,
+	"ABSORPTION": FACTORY,
 	"ADMINISTRATION": ADMINISTRATION,
 }
+OF_COST = {
+	"FREIGHT": FREIGHT,
+	"COMMISSION": COMMISSION,
+}  # a selling cost of any other kind is a cost to serve
+NAMES = {code: name for name, code in epm_v1.CODES.items() if code}
 BRIDGE = (  # code, label, codes it adds up
 	("BEFORE", "Result Where It Was Posted", ()),
 	("OUT", "Given to Others", ()),
@@ -97,8 +106,8 @@ BRIDGE = (  # code, label, codes it adds up
 	("IN", "Received From Others", ()),
 	("AFTER", "Result After Allocation", ("LEFT", "IN")),
 )
-NOT_DETAILED = "Unidentified COGS"
-PRICES = (GROSS, DISCOUNT)
+NOT_DETAILED = "UNIDENTIFIED"
+OPENING = "OPENING"  # stock of an earlier time whose parts the plan does not know
 BRIDGED = tuple(code for code, _label, parts in BRIDGE if not parts)
 
 
@@ -205,37 +214,36 @@ class Statement:
 			rows = plan["rows"]
 		if plan and any(issue["code"] == "FINANCE_BOOK" for issue in plan["issues"]):
 			reason, plan = next(i["message"] for i in plan["issues"] if i["code"] == "FINANCE_BOOK"), None
-		if plan and plan["status"] == "Conflict":
-			reason, plan = " ".join(i["message"] for i in plan["issues"] if i["severity"] == "Error"), None
+		if plan and plan["status"] == "CONFLICT":
+			errors = [i["message"] for i in plan["issues"] if i["severity"] == epm_v1.ERROR]
+			reason, plan = " ".join(errors), None
 		if not plan:
 			self.reason = reason
-			return self.note("Warning", _("There is no comparison with the plan: {0}").format(reason))
+			return self.note("WARNING", _("There is no comparison with the plan: {0}").format(reason))
 		self.plan = plan
 		self.add(PLAN, rows, plan["rows"])
 		for issue in plan["issues"]:
 			self.note(issue["severity"], _("Plan: {0}").format(issue["message"]))
 
 	def add(self, side, rows, originals):
-		"""The amounts of a side, each once, and what explains them: the price before discount and the parts of the
-		cost of goods sold."""
+		"""The amounts of a side, each once, and the parts of the cost of goods sold. Quantities have no amount."""
 		detailed = self.filters.view == DETAILED
 		explained = defaultdict(list)
 		for row in originals:
-			if row["layer"] == epm_v1.COMPONENT and row["event"] in PRICES + ((COGS,) if detailed else ()):
+			if detailed and row["layer"] == epm_v1.COMPONENT and row["event"] == "COGS_COMPONENT":
 				explained[row["parent_key"]].append(row)
 		for row in rows:
 			if not row["signed_base_amount"] or (
 				self.filters.view == BEFORE and row["layer"] != epm_v1.POSTING
 			):
 				continue
-			prices = [part for part in explained.get(row["source_key"], ()) if part["event"] in PRICES]
-			for part in prices or [row]:
-				self.entries.append(
-					frappe._dict(row, side=side, event=part["event"], amount=flt(part["signed_base_amount"]))
-				)
-			if detailed and row["event"] == COGS:
+			self.entries.append(frappe._dict(row, side=side, amount=flt(row["signed_base_amount"])))
+			if detailed and row["event"] in ("COGS", "COGS_SALE"):
 				self.entries[-1].parts = [
-					(r["component"], flt(r["signed_base_amount"]))
+					(
+						NOT_DETAILED if r["component"] == OPENING else r["component"],
+						flt(r["signed_base_amount"]),
+					)
 					for r in explained.get(row["source_key"]) or explained.get(row["root_key"]) or ()
 				]
 
@@ -250,7 +258,7 @@ class Statement:
 			)
 			if not self.definition:
 				self.note(
-					"Warning",
+					"WARNING",
 					_("The lines are those of profitability, there is no statement template: {0}").format(
 						reason
 					),
@@ -283,7 +291,7 @@ class Statement:
 			if row.side not in self.known:
 				continue
 			line = self.line_of_event(row)
-			if row.event == COMMERCIAL and row.side == PLAN:
+			if row.event == "COMMERCIAL_DISCOUNT" and row.side == PLAN:
 				self.commercial.add(row.account)
 			if line:
 				cells, accounts = self.known[row.side]
@@ -291,8 +299,11 @@ class Statement:
 				accounts[row.account].add(line)
 
 	def line_of_event(self, row):
-		if row.event == "SELLING":
-			return {"Freight": FREIGHT, "Commission": COMMISSION}.get(row.component, SERVICE)
+		component = row.component or ""
+		if row.event == "RETAINED" and component.endswith("_EXPENSE"):
+			return FACTORY  # of a factory cost: what was kept out of the stock
+		if row.event in ("SELLING_EXPENSE", "SELLING_SHARE", "RETAINED"):
+			return OF_COST.get(component, SERVICE)
 		return OF_EVENT.get(row.event)
 
 	def line_of(self, row):
@@ -307,12 +318,8 @@ class Statement:
 		line = self.class_of(row.account, row.original_cost_center)
 		if line != SALES:
 			return line
-		if row.event == COMMERCIAL or (row.event in (GROSS, DISCOUNT) and row.side == PLAN):
-			return row.event
-		if row.sales_row_id and row.event != COGS:
-			if flt(row.qty) < 0 or (row.event == "SALES" and row.amount < 0):
-				return RETURNS
-			return DISCOUNT if row.event == DISCOUNT else GROSS
+		if row.event in OF_SALE:
+			return OF_SALE[row.event]
 		return COMMERCIAL if row.account in self.commercial else OTHER_SALES
 
 	def class_of(self, account, center):
@@ -366,7 +373,7 @@ class Statement:
 		if self.unsaid:
 			names = sorted(self.unsaid)
 			self.note(
-				"Information",
+				"INFO",
 				_(
 					"The Profitability Component of these accounts is blank, so they are under Other Income or Other Expenses, below the operating profit: {0}"
 				).format(", ".join(names[:10]) + (" …" if len(names) > 10 else "")),
@@ -375,7 +382,7 @@ class Statement:
 			for name in [*(name for name, _value in self.fixed), *self.by]:
 				if name not in self.owned:
 					self.note(
-						"Warning",
+						"WARNING",
 						_("The plan does not say the {0}: it is compared in the totals only").format(
 							_(CHOICES[name])
 						),
@@ -402,7 +409,7 @@ class Statement:
 				continue
 			self.large[name] = set(sorted(sizes, key=lambda value: (-sizes[value], value))[: width - 1])
 			self.note(
-				"Info",
+				"INFO",
 				_("{0} members of {1} share the column Others. The totals have them all.").format(
 					len(sizes) - width + 1, _(CHOICES[name])
 				),
@@ -548,9 +555,10 @@ class Statement:
 			names[code].append(name)
 		lines = []
 		for line in self.lines:
-			known = sorted(names.get(line.code, ()), key=lambda name: (name == NOT_DETAILED, _(name)))
+			known = sorted(names.get(line.code, ()), key=lambda name: (name == NOT_DETAILED, part_name(name)))
 			parts = [
-				Line(f"{line.code}|{name}", _(name), kind="part", indent=line.indent + 1) for name in known
+				Line(f"{line.code}|{name}", part_name(name), kind="part", indent=line.indent + 1)
+				for name in known
 			]
 			for member in self.members:
 				for part, name in zip(parts, known, strict=True):
@@ -594,6 +602,11 @@ class Statement:
 			or children[member] > 1
 			or (self.plan and self.dimensions[len(member)] not in self.owned)
 		]
+
+
+def part_name(code):
+	"""What a component is called in the language of the reader."""
+	return _(NAMES.get(code) or frappe.unscrub(code.lower()))
 
 
 def label(member, dimensions):

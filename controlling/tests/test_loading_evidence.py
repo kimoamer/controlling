@@ -14,7 +14,7 @@ from controlling.tests import demo, orders, sales, training
 from controlling.tests.training import CENTERS, JAN, PRODUCTION
 
 COMPANY, ABBR, PREFIX = "_Test Loading Month", "TLDM", "_TL "
-COMPONENTS = ("Raw Material", "Packaging", "Labour", "Electricity", "Depreciation")
+COMPONENTS = ("RAW", "PACK", "LABOR", "POWER", "DEP")
 
 
 class EvidenceCase(FrappeTestCase):
@@ -37,7 +37,11 @@ class EvidenceCase(FrappeTestCase):
 		"""{part: amount} of the goods sold, as the reader tells it."""
 		out = {}
 		for row in read_actual(COMPANY, JAN["from_date"], JAN["to_date"], components=True)["rows"]:
-			if row["layer"] == COMPONENT and row["event"] == "COGS" and item in (None, row["item_code"]):
+			if (
+				row["layer"] == COMPONENT
+				and row["event"] == "COGS_COMPONENT"
+				and item in (None, row["item_code"])
+			):
 				out[row["component"]] = flt(out.get(row["component"], 0) - row["signed_base_amount"], 2)
 		return out
 
@@ -46,8 +50,8 @@ class TestGoods(EvidenceCase):
 	def test_what_the_goods_sold_were_made_of(self):
 		"""5,000 of 6,000 and 3,000 of 4,000 sold: 104,000. The part not sold stays in stock with its own parts."""
 		loaded = 18000 * 5 / 6 + 12000 * 3 / 4
-		raw = {"Raw Material": 48000 * 5 / 6 + 32000 * 3 / 4, "Packaging": 12000 * 5 / 6 + 8000 * 3 / 4}
-		self.assertEqual(self.parts(), {**raw, "Unidentified COGS": loaded})
+		raw = {"RAW": 48000 * 5 / 6 + 32000 * 3 / 4, "PACK": 12000 * 5 / 6 + 8000 * 3 / 4}
+		self.assertEqual(self.parts(), {**raw, "UNIDENTIFIED": loaded})
 		self.prove()
 		expected = {
 			name: sum(PRODUCTION[item][i] * share for item, share in (("H0015", 5 / 6), ("H1029", 3 / 4)))
@@ -84,7 +88,7 @@ class TestGoods(EvidenceCase):
 			answer = read_actual(COMPANY, JAN["from_date"], JAN["to_date"], components=True)
 		self.assertIn("NOT_TRACED", {issue["code"] for issue in answer["issues"]})
 		self.assertEqual(
-			sum(row["signed_base_amount"] for row in answer["rows"] if row["component"] == cogs.UNIDENTIFIED),
+			sum(row["signed_base_amount"] for row in answer["rows"] if row["component"] == "UNIDENTIFIED"),
 			-104000,
 		)
 
@@ -320,7 +324,7 @@ class TestEvidence(EvidenceCase):
 		doc.reload()
 		doc.cancel()
 		self.assertEqual(production.loading_credits(self.lines()), set())
-		self.assertEqual(self.parts()["Unidentified COGS"], 24000)
+		self.assertEqual(self.parts()["UNIDENTIFIED"], 24000)
 
 	def lines(self):
 		from controlling import coverage

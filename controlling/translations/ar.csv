@@ -769,3 +769,13 @@ Active,نشط
 Financial Statement Template,قالب القوائم المالية
 Entries Behind the Figures,القيود وراء الأرقام
 "The Profitability Component of these accounts is blank, so they are under Other Income or Other Expenses, below the operating profit: {0}",بند الربحية فارغ على هذه الحسابات، فتظهر تحت الإيرادات الأخرى أو المصروفات الأخرى بعد ربح التشغيل: {0}
+Complete,مكتمل
+Divided,موزع
+Unallocated,غير موزع
+No Item,بلا صنف
+Unidentified,غير محدد
+Retained,محتجز كمصروف فترة
+Absorbed,محمّل على المخزون
+Closed Month,شهر مقفل
+Daily Share,نصيب بالأيام
+No Customer,بلا عميل

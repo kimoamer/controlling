@@ -8,6 +8,7 @@ from controlling.api.epm_v1 import (
 	AFTER,
 	ATTRIBUTION,
 	COMPONENT,
+	DRIVER,
 	ENVELOPE,
 	ORIGINAL,
 	POSTING,
@@ -83,10 +84,11 @@ class TestActual(FrappeTestCase):
 			self.centers(posted, "original_cost_center"),
 			{"7101": 56000, "1001": 0, "3001": -14000, "2001": -6000},
 		)
+		self.assertEqual({row["layer"] for row in answer["rows"] if row["qty"]}, {DRIVER})
 		self.assertEqual(sum(flt(row["qty"]) for row in answer["rows"]), 8000)
 
 		final = self.read(AFTER)
-		self.assertEqual(final["status"], "Complete", final["issues"])
+		self.assertEqual(final["status"], "COMPLETE", final["issues"])
 		rows = final["rows"]
 		self.assertEqual(total(rows), 36000)
 		self.assertEqual(sum(flt(row["qty"]) for row in rows), 8000)
@@ -117,13 +119,52 @@ class TestActual(FrappeTestCase):
 		self.assertEqual(self.centers(back["rows"], "receiving_cost_center")["2001"], -6000)
 		self.assertEqual(back["allocations"], [])
 
-	def test_a_price_and_its_discount_explain_the_net_sale(self):
+	def test_the_events_are_those_of_the_plan(self):
+		"""The price before discount and the discount, as in the plan; the ledger has their sum in one entry. A credit
+		is known as cost loaded on stock when its evidence is there, never by the name of its account."""
+		self.assertEqual(total(self.read()["rows"], layer=POSTING, event="OTHER"), 30000 - 6000)
+		self.month.prove(*self.month.entries.values())
+		self.run_administration()
 		rows = self.read()["rows"]
-		parts = [row for row in rows if row["layer"] == COMPONENT]
-		self.assertEqual(total(parts, event="GROSS_SALES"), 170000 - 1000 * 0)
-		self.assertEqual(total(parts, event="LINE_DISCOUNT"), -10000)
-		self.assertEqual(total(rows, layer=POSTING, event="SALES"), 160000)
+		posted = [row for row in rows if row["layer"] == POSTING]
+		self.assertEqual(
+			{event: total(posted, event=event) for event in {row["event"] for row in posted}},
+			{
+				"SALES_GROSS": 170000,
+				"LINE_DISCOUNT": -10000,
+				"COGS": -104000,
+				"FACTORY_EXPENSE": -30000,
+				"ABSORPTION": 30000,
+				"SELLING_EXPENSE": -14000,
+				"OTHER": -6000,  # nobody said what this account is
+			},
+		)
+		entries = {}
+		for row in posted:
+			entries[row["gl_entry"]] = entries.get(row["gl_entry"], 0) + row["signed_base_amount"]
+		ledger = frappe.get_all(
+			"GL Entry", {"name": ("in", list(entries))}, ["name", "credit", "debit"], limit_page_length=0
+		)
+		self.assertEqual(
+			{name: flt(amount, 2) for name, amount in entries.items()},
+			{row.name: flt(row.credit - row.debit, 2) for row in ledger},
+		)
+		self.assertEqual(
+			{(row["event"], row["component"]) for row in rows if row["layer"] == ATTRIBUTION},
+			{("SELLING_SHARE", "FREIGHT"), ("SELLING_SHARE", "COMMISSION"), ("OTHER", None)},
+		)
 		self.assertFalse(any(row["layer"] == COMPONENT for row in self.read(AFTER)["rows"]))
+
+	def test_a_return_takes_back_its_net_price(self):
+		sales.give_back(self.month.invoices["H0015", "NILE"], "2027-01-28", {1: 100})
+		rows = self.read()["rows"]
+		self.assertEqual(total(rows, event="SALES_RETURN"), -2000)
+		self.assertEqual(total(rows, event="LINE_DISCOUNT"), -10000)
+		self.assertEqual(sum(flt(row["qty"]) for row in rows), 7900)
+
+	def test_a_month_without_entries(self):
+		answer = self.read(start="2027-06-01", end="2027-06-30")
+		self.assertEqual((answer["status"], answer["rows"]), ("EMPTY", []))
 
 	def test_a_linked_cost_explains_its_posting(self):
 		rows = self.read()["rows"]
@@ -132,7 +173,7 @@ class TestActual(FrappeTestCase):
 		]
 		shares = [row for row in rows if row["parent_key"] == bill["source_key"]]
 		self.assertEqual({row["layer"] for row in shares}, {ATTRIBUTION})
-		self.assertEqual((total([bill]), total(shares), bill["coverage"]), (-10000, -10000, "Divided"))
+		self.assertEqual((total([bill]), total(shares), bill["coverage"]), (-10000, -10000, "DIVIDED"))
 		self.assertEqual({row["receiving_cost_center"] for row in shares}, {self.month.center("7101")})
 		self.assertEqual({row["original_cost_center"] for row in shares}, {self.month.center("3001")})
 
@@ -142,7 +183,7 @@ class TestActual(FrappeTestCase):
 		doc = sales.invoice(
 			COMPANY, "2027-01-20", buyer, [(service[0], 1, 70), (service[1], 1, 30)], CENTERS["7101"]
 		)
-		rows = [row for row in self.read()["rows"] if row["source_name"] == doc.name]
+		rows = [r for r in self.read()["rows"] if r["source_name"] == doc.name and r["layer"] == POSTING]
 		self.assertEqual(len({row["gl_entry"] for row in rows}), 1)
 		self.assertEqual(
 			{row["item_code"]: row["signed_base_amount"] for row in rows}, {service[0]: 70, service[1]: 30}
@@ -157,7 +198,7 @@ class TestActual(FrappeTestCase):
 		rows = [row for row in self.read(AFTER)["rows"] if row["source_name"] == bill.name]
 		self.assertEqual(
 			{row["coverage"]: row["signed_base_amount"] for row in rows},
-			{"Complete": -60, "Unallocated": -40},
+			{"COMPLETE": -60, "UNALLOCATED": -40},
 		)
 		self.assertEqual(total(self.read()["rows"], source_name=bill.name, layer=POSTING), -100)
 
@@ -235,7 +276,7 @@ class TestActual(FrappeTestCase):
 		self.month.administration.reload()
 		self.month.administration.cancel()
 		answer = self.read(AFTER)
-		self.assertEqual(answer["status"], "Incomplete")
+		self.assertEqual(answer["status"], "PARTIAL")
 		self.assertIn("CHANGED_RUNS", self.codes(answer))
 		self.assertEqual(total(answer["rows"]), 42000)
 
@@ -266,7 +307,7 @@ class TestActual(FrappeTestCase):
 		self.user(("Customer", self.month.name("SAFA")))
 		for view in (ORIGINAL, AFTER):
 			answer = self.read(view)
-			self.assertEqual((answer["status"], answer["allocations"]), ("Incomplete", []))
+			self.assertEqual((answer["status"], answer["allocations"]), ("PARTIAL", []))
 			self.assertIn("RESTRICTED", self.codes(answer))
 			self.assertNotIn(self.month.name("NILE"), frappe.as_json(answer))
 			self.assertFalse(

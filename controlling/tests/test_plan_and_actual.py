@@ -24,7 +24,33 @@ try:
 except ImportError:
 	planned = None
 
-COMPANY, ABBR = "ISIS Training", "ITR"
+COMPANY, ABBR = "RB Test Company A", "RBTA"
+SAMPLE = {"H0015": "RB-ITEM-A", "H1029": "RB-ITEM-B", "NILE": "RB Test Nile", "SAFA": "RB Test Safa"}
+
+
+class Month(training.Month):
+	"""The ledger of the company Revenue Budget plans for in its own tests, on the accounts and centers of its plan."""
+
+	centers = {  # noqa: RUF012
+		"7101": "7101 - RB Herbs",
+		"1001": "1001 - RB Factory",
+		"3001": "3001 - RB Local Selling",
+		"2001": "2001 - RB Office",
+	}
+	accounts = {  # noqa: RUF012
+		"Labour": "RB Labor",
+		"Electricity": "RB Power",
+		"Depreciation": "RB Depreciation",
+		"Freight": "RB Freight",
+		"Commission": "RB Commission",
+		"loading": "RB Loaded on Stock",
+		"administration": "RB Administration",
+		"sales": "RB Sales",
+		"sold": "RB Goods Sold",
+	}
+
+	def name(self, code):
+		return SAMPLE[code]
 
 
 class TestPlanAndActual(FrappeTestCase):
@@ -33,13 +59,13 @@ class TestPlanAndActual(FrappeTestCase):
 		super().setUpClass()
 		if not planned or not planned.installed():
 			raise unittest.SkipTest("Needs Financial Budget and a Revenue Budget with read_approved_plan")
-		frappe.db.set_single_value("Accounts Settings", "acc_frozen_upto", "2026-11-30")
-		frappe.db.set_single_value("Financial Budget Settings", "separate_plan_approver", 0)
-		source = planned.TestJanuary
-		source.build()
-		_plan, cls.release = source.released(source)
+		planned.TestRelease.setUpClass()
+		plan = planned.TestRelease("test_the_plan_of_january")
+		plan.setUp()
+		plan.january()
+		_plan, cls.release = plan.released()
 		frappe.db.set_single_value("Accounts Settings", "acc_frozen_upto", None)
-		cls.month = training.Month(COMPANY, ABBR).build()
+		cls.month = Month(COMPANY, ABBR, "RB ").build()
 		cls.month.prove(*cls.month.entries.values())
 		frappe.get_doc("Allocation Run", start(cls.month.administer().name, **JAN)).submit()
 
@@ -86,7 +112,8 @@ class TestPlanAndActual(FrappeTestCase):
 			data = self.read(columns_by=first, then_by=second)
 			plan, actual = (self.cells(data, "OPERATING", side) for side in (PLAN, ACTUAL))
 			for cell, amount in PLANNED.items():
-				self.assertEqual((plan[cell[::turn]], actual[cell[::turn]]), (amount, PROFIT[cell]))
+				member = tuple(SAMPLE[code] for code in cell)[::turn]
+				self.assertEqual((plan[member], actual[member]), (amount, PROFIT[cell]))
 		data = self.read(view=BEFORE, columns_by="Cost Center")
 		center = self.month.center
 		for side, amounts in ((PLAN, (70000, -12000, -6000, 0)), (ACTUAL, (56000, -14000, -6000, 0))):
@@ -100,8 +127,8 @@ class TestPlanAndActual(FrappeTestCase):
 		data = self.read(view=DETAILED, columns_by="Item")
 		for item, parts in PARTS.items():
 			for name, amount in parts.items():
-				self.assertEqual(self.cells(data, f"COGS|{name}", PLAN)[(item,)], -amount)
-		for name, amount in (("Raw Material", -64000), ("Labour", -12000)):
+				self.assertEqual(self.cells(data, f"COGS|{name}", PLAN)[(SAMPLE[item],)], -amount)
+		for name, amount in (("RAW", -64000), ("LABOR", -12000)):
 			self.assertEqual(self.cells(data, f"COGS|{name}", ACTUAL)[()], amount)
 
 	def test_the_lines_of_the_financial_statement(self):
@@ -134,3 +161,42 @@ class TestPlanAndActual(FrappeTestCase):
 		data = statement.read(self.filters(from_date="2026-12-01", to_date="2027-01-31"))
 		self.assertIsNone(data.plan)
 		self.assertEqual(self.cells(data, "NET_RESULT", ACTUAL)[()], 36000)
+
+	def test_only_the_plan_has_what_only_the_plan_knows(self):
+		"""The channel, the brand and the groups come with the plan's own rows, so they can be compared too."""
+		data = self.read(columns_by="Sales Channel")
+		self.assertEqual(
+			(self.cells(data, "OPERATING", PLAN)[("LOCAL",)], self.cells(data, "OPERATING", PLAN)[()]),
+			(52000, 52000),
+		)
+		data = self.read(columns_by="Item Group")
+		(group,) = {frappe.db.get_value("Item", item, "item_group") for item in ("RB-ITEM-A", "RB-ITEM-B")}
+		self.assertEqual(
+			(self.cells(data, "OPERATING", PLAN)[(group,)], self.cells(data, "OPERATING", ACTUAL)[(group,)]),
+			(52000, 36000),
+		)
+
+	def test_the_books_do_not_know_of_the_comparison(self):
+		def books():
+			return [
+				frappe.db.sql(
+					f"""select name, modified, is_cancelled, {amounts} from `tab{doctype}`
+					where company = %s order by name""",
+					COMPANY,
+				)
+				for doctype, amounts in (
+					("GL Entry", "debit, credit, account, cost_center"),
+					(
+						"Stock Ledger Entry",
+						"actual_qty, stock_value_difference, valuation_rate, qty_after_transaction",
+					),
+				)
+			]
+
+		before = books()
+		self.assertTrue(all(before))
+		run = frappe.get_doc("Allocation Run", {"company": COMPANY, "docstatus": 1})
+		self.read(view=DETAILED, columns_by="Item", then_by="Customer")
+		run.cancel()
+		self.assertEqual(self.cells(self.read(columns_by="Cost Center"), "OPERATING", ACTUAL)[()], 36000)
+		self.assertEqual(books(), before)

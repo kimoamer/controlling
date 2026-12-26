@@ -35,21 +35,10 @@ COST = {
 	("H1029", "SAFA"): 17142.85,
 }
 PARTS = {
-	"H0015": {
-		"Raw Material": 38000,
-		"Packaging": 9000,
-		"Labour": 6600,
-		"Electricity": 4000,
-		"Depreciation": 2400,
-	},
-	"H1029": {
-		"Raw Material": 25000,
-		"Packaging": 6000,
-		"Labour": 4400,
-		"Electricity": 3000,
-		"Depreciation": 1600,
-	},
+	"H0015": {"RAW": 38000, "PACK": 9000, "LABOR": 6600, "POWER": 4000, "DEP": 2400},
+	"H1029": {"RAW": 25000, "PACK": 6000, "LABOR": 4400, "POWER": 3000, "DEP": 1600},
 }
+CONVERSION = {"LABOR": "Labour", "POWER": "Electricity", "DEP": "Depreciation"}
 PLANNED = {
 	("H0015", "NILE"): 20279.41,
 	("H0015", "SAFA"): 8691.18,
@@ -81,25 +70,25 @@ def plan_rows(month, view, channel="LOCAL"):
 			customer=month.name(customer) if customer else None,
 			sales_channel=channel if customer else None,
 			signed_base_amount=amount,
-			coverage="Complete",
+			coverage="COMPLETE",
 			**more,
 		)
 		rows.append(row)
 
 	for cell, (qty, price, *_costs) in CELLS.items():
-		add(f"G{cell}", "GROSS_SALES", "sales", "7101", qty * price, *cell, qty=qty)
+		add(f"G{cell}", "SALES_GROSS", "sales", "7101", qty * price, *cell)
+		add(f"Q{cell}", "SALES_QTY", "sales", "7101", None, *cell, "DRIVER", qty=qty)
 		add(f"D{cell}", "LINE_DISCOUNT", "sales", "7101", -qty * (price - 20), *cell)
-	for name in PARTS["H0015"]:
-		if name in ("Labour", "Electricity", "Depreciation"):
-			amount = sum(parts[name] for parts in PARTS.values())
-			add(f"C{name}", "CONVERSION", name, "1001", -amount)
-			add(f"L{name}", "LOADING_CREDIT", "loading", "1001", amount)
+	for name, account in CONVERSION.items():
+		amount = sum(parts[name] for parts in PARTS.values())
+		add(f"C{name}", "FACTORY_EXPENSE", account, "1001", -amount, component=f"{name}_EXPENSE")
+		add(f"L{name}", "ABSORPTION", "loading", "1001", amount, component=f"{name}_ABSORBED")
 	for item, parts in PARTS.items():
 		add(f"S{item}", "COGS", "sold", "7101", -sum(parts.values()), item)
 		for name, amount in parts.items():
 			add(
 				f"S{item}{name}",
-				"COGS",
+				"COGS_COMPONENT",
 				"sold",
 				"7101",
 				-amount,
@@ -111,16 +100,17 @@ def plan_rows(month, view, channel="LOCAL"):
 			)
 		for cell, amount in COST.items():
 			if cell[0] == item:
-				add(f"S{cell}", "COGS", "sold", "7101", -amount, *cell, "ATTRIBUTION", f"S{item}")
+				add(f"S{cell}", "COGS_SALE", "sold", "7101", -amount, *cell, "ATTRIBUTION", f"S{item}")
 	for column, name, center, event in (
-		(2, "Freight", "3001", "SELLING"),
-		(3, "Commission", "3001", "SELLING"),
+		(2, "Freight", "3001", "SELLING_EXPENSE"),
+		(3, "Commission", "3001", "SELLING_EXPENSE"),
 		(4, "administration", "2001", "ADMINISTRATION"),
 	):
-		component = {"component": name} if event == "SELLING" else {}
+		component = {"component": name.upper()} if event == "SELLING_EXPENSE" else {}
+		share = "SELLING_SHARE" if component else event
 		add(name, event, name, center, -flt(sum(cell[column] for cell in CELLS.values()), 2), **component)
 		for cell, costs in CELLS.items():
-			add(f"{name}{cell}", event, name, center, -costs[column], *cell, "ATTRIBUTION", name, **component)
+			add(f"{name}{cell}", share, name, center, -costs[column], *cell, "ATTRIBUTION", name, **component)
 	if view == epm_v1.ORIGINAL:
 		return rows
 	divided = {row["parent_key"] for row in rows if row["layer"] == "ATTRIBUTION"}
@@ -143,7 +133,7 @@ class TestStatement(FrappeTestCase):
 	def setUp(self):
 		frappe.db.savepoint("statement_case")
 		self.change = lambda rows: rows
-		self.answer = {"status": "Complete", "issues": [], "release_id": "TEST-RELEASE"}
+		self.answer = {"status": "COMPLETE", "issues": [], "release_id": "TEST-RELEASE"}
 
 		def released(company, from_date, to_date, release=None, view=None, **book):
 			return {**self.answer, "rows": self.change(plan_rows(self.month, view))}, None
@@ -307,15 +297,11 @@ class TestStatement(FrappeTestCase):
 		for item, parts in PARTS.items():
 			for name, amount in parts.items():
 				self.assertEqual(self.cells(data, f"COGS|{name}", PLAN)[(item,)], -amount)
-		made = {
-			"Raw Material": 40000,
-			"Packaging": 10000,
-			"Labour": 7500,
-			"Electricity": 5000,
-			"Depreciation": 2500,
-		}
+		made = {"RAW": 40000, "PACK": 10000, "LABOR": 7500, "POWER": 5000, "DEP": 2500}
 		for name, amount in made.items():
 			self.assertEqual(self.cells(data, f"COGS|{name}", ACTUAL)[("H0015",)], -amount)
+		labels = {line.code: line.label for line in data.lines if line.kind == "part"}
+		self.assertEqual((labels["COGS|RAW"], labels["COGS|DEP"]), ("Raw Material", "Depreciation"))
 		data = self.read(view=DETAILED, columns_by="Item", then_by="Customer")
 		cost = next(line for line in data.lines if line.code == "COGS")
 		for member in data.members:
@@ -338,9 +324,9 @@ class TestStatement(FrappeTestCase):
 
 	def test_a_plan_that_changed_is_not_compared(self):
 		self.answer = {
-			"status": "Conflict",
+			"status": "CONFLICT",
 			"release_id": "X",
-			"issues": [{"code": "LIMITS_CHANGED", "severity": "Error", "message": "Budgets changed"}],
+			"issues": [{"code": "LIMITS_CHANGED", "severity": "ERROR", "message": "Budgets changed"}],
 		}
 		data = self.read()
 		self.assertIsNone(data.plan)

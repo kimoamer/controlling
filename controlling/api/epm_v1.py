@@ -6,12 +6,17 @@ nothing, and needs neither Financial Budget nor Revenue Budget: without a statem
 Rows carry the effect on profit: income is positive, cost is negative.
 
 - POSTING: a ledger entry, or the part of it that belongs to one row of its own document, for ERPNext merges the
-  rows of an invoice that share an account and a cost center. All of them add up to the ledger.
+  rows of an invoice that share an account and a cost center. A sale is its price before discount and its discount,
+  as the plan has it, whose sum is the ledger's. All postings add up to the ledger.
 - ATTRIBUTION: whose a posting is, by a link to a sale or by an applied run. Never add it to its posting.
-- COMPONENT: the parts of a posting's own amount, such as the price before discount.
+- COMPONENT: what the goods sold were made of, adding up to their posting.
+- DRIVER: the quantity of a sale. It has no amount and is never added to money.
 
 In the view ORIGINAL the postings are the result and the others explain them. In the view AFTER every posting that
-was divided is replaced by its shares and by what is left of it, once; one that was not divided stays as it is."""
+was divided is replaced by its shares and by what is left of it, once; one that was not divided stays as it is.
+
+The names of events, components, statuses and severities are those Revenue Budget uses for the plan. OTHER and
+SALES_OTHER are of the ledger alone: what no setting describes, and sales posted without the row of an invoice."""
 
 import hashlib
 from collections import defaultdict
@@ -27,7 +32,8 @@ from controlling.permissions import permitted
 
 SCHEMA = "epm.v1"
 ORIGINAL, AFTER = VIEWS = ("ORIGINAL", "AFTER")
-POSTING, ATTRIBUTION, COMPONENT = "POSTING", "ATTRIBUTION", "COMPONENT"
+POSTING, ATTRIBUTION, COMPONENT, DRIVER = "POSTING", "ATTRIBUTION", "COMPONENT", "DRIVER"
+ERROR, WARNING = "ERROR", "WARNING"
 ENVELOPE = (
 	"schema_version",
 	"company",
@@ -93,22 +99,39 @@ ROW = (
 NOTES = ("reason",)  # written in the language of the reader, so not in the fingerprint
 OF_SALE = ("sales_channel", "item_code", "item_group", "brand", "customer", "customer_group", "territory")
 EVENTS = {
-	profitability.SALES: "SALES",
+	profitability.SALES: "SALES_OTHER",
 	profitability.COGS: "COGS",
-	profitability.FREIGHT: "SELLING",
-	profitability.COMMISSION: "SELLING",
-	profitability.SERVICE: "SELLING",
-	profitability.OTHER: "OTHER",
+	profitability.FREIGHT: "SELLING_EXPENSE",
+	profitability.COMMISSION: "SELLING_EXPENSE",
+	profitability.SERVICE: "SELLING_EXPENSE",
+	profitability.OTHER: "ADMINISTRATION",
+}
+OF_SHARE = {
+	"COGS": "COGS_SALE",
+	"SELLING_EXPENSE": "SELLING_SHARE",
+}  # the others keep the name of their posting
+CODES = {  # what a component is called here: in every app
+	cogs.RAW: "RAW",
+	"Packaging": "PACK",
+	"Labour": "LABOR",
+	"Electricity": "POWER",
+	"Depreciation": "DEP",
+	cogs.PURCHASED: "PURCHASED",
+	cogs.UNIDENTIFIED: "UNIDENTIFIED",
+	profitability.SERVICE: "SERVICE",
+	profitability.OTHER: None,
+	profitability.SALES: None,
+	profitability.COGS: None,
 }
 # coverage of a row
 COMPLETE, NOT_ATTRIBUTED, DIVIDED, UNALLOCATED, BY_VALUE, NO_ITEM, UNIDENTIFIED = (
-	"Complete",
-	"Not Attributed",
-	"Divided",
-	"Unallocated",
-	"By Net Amount",
-	"Customer Only",
-	"Not Identified",
+	"COMPLETE",
+	"NOT_ATTRIBUTED",
+	"DIVIDED",
+	"UNALLOCATED",
+	"BY_NET_AMOUNT",
+	"NO_ITEM",
+	"UNIDENTIFIED",
 )
 COVERAGE = {
 	profitability.VALUE: BY_VALUE,
@@ -133,8 +156,8 @@ def read_actual(
 	run_ids: None for every applied run the user may read; a list for those only, each of which must be an applied
 	run of the company inside the period. An empty list is no run at all.
 
-	status: Complete, or Incomplete when part of what was asked is hidden or cannot be proven, and `issues` says
-	which. `allocations` lists what each run took from an account and a cost center beside what it gave of it."""
+	status: COMPLETE, EMPTY when nothing was posted, or PARTIAL when part of what was asked is hidden or cannot be
+	proven, and `issues` says which. `allocations` lists what each run took from an account and a cost center beside what it gave of it."""
 	if view not in VIEWS:
 		frappe.throw(_("Unknown view {0}").format(view))
 	period_start, period_end = getdate(period_start), getdate(period_end)
@@ -157,7 +180,7 @@ def read_actual(
 		manifest={"runs": reader.runs},
 		policy_id=", ".join(sorted({run["cycle"] for run in reader.runs})) or None,
 		mapping_revision=reader.data.mapping_version,
-		status="Incomplete" if any(i["severity"] == "Error" for i in reader.issues) else "Complete",
+		status=reader.status(),
 		rows=rows,
 		issues=reader.issues,
 		allocations=reader.allocations,
@@ -199,6 +222,13 @@ def fingerprint(head, rows):
 	return hashlib.sha256(frappe.as_json([head, body], indent=None).encode()).hexdigest()
 
 
+def code(component):
+	"""The name of a component in the contract, the same in every language."""
+	if not component:
+		return None
+	return CODES[component] if component in CODES else frappe.scrub(component).upper()
+
+
 class Actual:
 	def __init__(self, company, start, end, finance_book, include_default, components=False):
 		self.components = components
@@ -218,13 +248,18 @@ class Actual:
 		)
 		self.rows, self.after, self.issues, self.runs, self.allocations = [], [], [], [], []
 
-	def issue(self, code, severity, message, source=None):
+	def status(self):
+		if any(issue["severity"] == ERROR for issue in self.issues):
+			return "PARTIAL"
+		return "COMPLETE" if self.rows else "EMPTY"
+
+	def issue(self, name, severity, message, ref=None):
 		self.issues.append(
 			{
-				"code": code,
+				"code": name,
 				"severity": severity,
 				"period_start": cstr(self.filters.from_date),
-				"source": source,
+				"ref": ref,
 				"message": message,
 			}
 		)
@@ -275,7 +310,7 @@ class Actual:
 			if others := sorted(seen.keys() - run_ids):
 				self.issue(
 					"PARTIAL_RUNS",
-					"Warning",
+					"WARNING",
 					_("Only some of the applied runs were asked for. Left out: {0}").format(
 						", ".join(others)
 					),
@@ -326,9 +361,10 @@ class Actual:
 		for part in own:
 			if self.sees(part):
 				row = self.row(line, f"{key}|{part.row.name}", -part.amount, part)
-				self.rows.append(row)
-				self.after.append(dict(row, receiving_cost_center=line.cost_center))
-				self.add_price(row, part)
+				for one in self.split_price(row, part):
+					self.rows.append(one)
+					self.after.append(dict(one, receiving_cost_center=line.cost_center))
+				self.add_quantity(row, part)
 				self.add_components(row, part)
 		rest = [part for part in parts if part not in own]
 		if not rest and not taken:
@@ -353,6 +389,7 @@ class Actual:
 			center = sale_center(part.row)
 			row.update(
 				layer=ATTRIBUTION,
+				event=OF_SHARE.get(row["event"], row["event"]),
 				parent_key=key,
 				root_key=key,
 				receiving_cost_center=center or line.cost_center,
@@ -360,6 +397,7 @@ class Actual:
 			)
 			self.rows.append(row)
 			self.after.append(row)
+			self.add_quantity(row, part)
 		left = [part for part in rest if not part.row]
 		if left:
 			amount = -sum(part.amount for part in left)
@@ -406,7 +444,7 @@ class Actual:
 			exchange_rate=flt(line.transaction_exchange_rate) or None if foreign else 1.0,
 			signed_base_amount=amount,
 			statement_line=line.statement_line,
-			component=part.component if part else None,
+			component=code(part.component if part else account.loading_component or account.component),
 			coverage=NOT_ATTRIBUTED,
 		)
 		if part and part.row:
@@ -418,43 +456,68 @@ class Actual:
 				product_cost_center=sale_center(sale),
 				coverage=COVERAGE.get(part.method, COMPLETE),
 			)
-			if part.qty:  # once for each row of a sale, whatever costs are joined to it
-				row.update(qty=part.qty, uom=part.stock_uom)
 		return row
 
 	def event(self, line, account, part=None):
 		if line.name in self.loading:
-			return "LOADING_CREDIT"
+			return "ABSORPTION"
 		if account.loading_component and not (part and part.row):
-			return "CONVERSION"
+			return "FACTORY_EXPENSE"
 		component = part.component if part else account.component
 		if component == profitability.SALES and line.name in self.agreed:
 			return "COMMERCIAL_DISCOUNT"
+		if component == profitability.SALES and part and part.row:
+			return "SALES_RETURN" if part.row.is_return or part.amount > 0 else "SALES_GROSS"
 		if component:
 			return EVENTS[component]
-		return "SALES" if account.root_type == "Income" and line.voucher_type == "Sales Invoice" else "OTHER"
+		return (
+			"SALES_OTHER"
+			if account.root_type == "Income" and line.voucher_type == "Sales Invoice"
+			else "OTHER"
+		)
 
-	def add_price(self, posting, part):
-		"""The price before discount and the discount, of a net sale."""
-		if not part.qty or not flt(part.discount, self.digits):
+	def split_price(self, sale, part):
+		"""The price before discount and the discount of a sale. A return takes back its net price, as in the plan."""
+		discount = self.money(part.discount) if part.qty and sale["event"] == "SALES_GROSS" else 0.0
+		if not discount:
+			return [sale]
+		key = f"{sale['source_key']}|LINE_DISCOUNT"
+		gross = self.money(sale["signed_base_amount"] + discount)
+		home = (
+			sale["source_currency"] == self.data.currency
+		)  # the ledger has the net amount alone in another one
+		return [
+			dict(sale, signed_base_amount=gross, source_amount=gross if home else None),
+			dict(
+				sale,
+				source_key=key,
+				event="LINE_DISCOUNT",
+				signed_base_amount=-discount,
+				source_amount=-discount if home else None,
+			),
+		]
+
+	def add_quantity(self, sale, part):
+		"""The quantity of a sale, once, whatever costs are joined to it."""
+		if not part.qty:
 			return
-		discount = self.money(part.discount)
-		for event, amount in (
-			("GROSS_SALES", posting["signed_base_amount"] + discount),
-			("LINE_DISCOUNT", -discount),
-		):
-			self.rows.append(
-				dict(
-					posting,
-					source_key=f"{posting['source_key']}|{event}",
-					parent_key=posting["source_key"],
-					layer=COMPONENT,
-					event=event,
-					signed_base_amount=self.money(amount),
-					source_amount=None,
-					qty=None,
-				)
-			)
+		row = dict(
+			sale,
+			source_key=f"{sale['source_key']}|SALES_QTY",
+			parent_key=None,
+			root_key=sale["source_key"],
+			layer=DRIVER,
+			event="SALES_QTY",
+			account=None,
+			qty=part.qty,
+			uom=part.stock_uom,
+			source_amount=None,
+			signed_base_amount=None,
+			statement_line=None,
+			coverage=COMPLETE,
+		)
+		self.rows.append(row)
+		self.after.append(row)
 
 	def trace_goods(self, parts):
 		self.goods = None
@@ -466,7 +529,7 @@ class Actual:
 		except cogs.TooMany:
 			self.issue(
 				"NOT_TRACED",
-				"Warning",
+				"WARNING",
 				_(
 					"The stock ledger of these items is too long to follow, so the cost of goods sold is not explained"
 				),
@@ -497,10 +560,11 @@ class Actual:
 			self.rows.append(
 				dict(
 					posting,
-					source_key=f"{posting['source_key']}|{name}",
+					source_key=f"{posting['source_key']}|{code(name)}",
 					parent_key=posting["source_key"],
 					layer=COMPONENT,
-					component=name,
+					event="COGS_COMPONENT",
+					component=code(name),
 					signed_base_amount=amount,
 					source_amount=amount,
 					qty=None,
@@ -559,10 +623,11 @@ class Actual:
 			row.update({field: part[field] for field in OF_SALE})
 			row.update(
 				layer=ATTRIBUTION,
+				event=OF_SHARE.get(row["event"], row["event"]),
 				parent_key=pool,
 				root_key=pool,
 				allocation_ref=run,
-				component=part.component,
+				component=code(part.component) or row["component"],
 				product_cost_center=product,
 				receiving_cost_center=part.cost_center
 				if part.holder_type == COST_CENTER
@@ -597,15 +662,15 @@ class Actual:
 		if restricted:  # totals would tell what the user may not see
 			self.issue(
 				"RESTRICTED",
-				"Error",
+				"ERROR",
 				_("Your user permissions limit this result; it is not the whole company."),
 			)
 		else:
 			self.reconcile(pools)
-		for code, severity, names, message in (
+		for name, severity, names, message in (
 			(
 				"CHANGED_RUNS",
-				"Error",
+				"ERROR",
 				data.changed_runs,
 				_(
 					"These runs were omitted because their ledger entries changed. Reverse and repeat them. {0}"
@@ -613,25 +678,25 @@ class Actual:
 			),
 			(
 				"CONFLICTING_RUNS",
-				"Error",
+				"ERROR",
 				found.conflicts,
 				_("Runs omitted because they overlap direct sales costs. Review and reverse if needed: {0}."),
 			),
 			(
 				"CUT_RUNS",
-				"Warning",
+				"WARNING",
 				found.cut_runs,
 				_("Not included, their period is only partly inside this one: {0}."),
 			),
 			(
 				"OTHER_BOOK",
-				"Warning",
+				"WARNING",
 				found.other_book,
 				_("Runs left out because they allocated entries of a finance book not shown here: {0}."),
 			),
 		):
 			if names:
-				self.issue(code, severity, message.format(", ".join(names)))
+				self.issue(name, severity, message.format(", ".join(names)))
 		self.explain_mapping()
 		self.explain_channels()
 
@@ -653,7 +718,7 @@ class Actual:
 			if difference:
 				self.issue(
 					"UNEXPLAINED",
-					"Error",
+					"ERROR",
 					_("{0} took {1} from {2} on {3} and gave {4}").format(
 						run, pool["taken"] / unit, account, center, pool["given"] / unit
 					),
@@ -663,7 +728,7 @@ class Actual:
 	def explain_mapping(self):
 		if not self.data.mapped:
 			return self.issue(
-				"NO_MAPPING", "Warning", _("Statement lines are blank: {0}").format(self.data.mapping_note)
+				"NO_MAPPING", "WARNING", _("Statement lines are blank: {0}").format(self.data.mapping_note)
 			)
 		missing = {
 			line.account for line in self.data.lines if {"MAP_MISSING", "MAP_CONFLICT"} & set(line.reasons)
@@ -671,7 +736,7 @@ class Actual:
 		if missing:
 			self.issue(
 				"UNMAPPED",
-				"Warning",
+				"WARNING",
 				_("Accounts without one statement line, shown as unclassified: {0}").format(
 					", ".join(sorted(missing))
 				),
@@ -689,7 +754,7 @@ class Actual:
 		if known.named < known.rows:
 			self.issue(
 				"CHANNEL_MISSING",
-				"Warning",
+				"WARNING",
 				_("{0} of {1} sales rows name their channel, {2}% of the net value").format(
 					known.named,
 					known.rows,
