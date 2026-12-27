@@ -2,10 +2,11 @@
 of them sold at 20. The difference of 160 belongs to the goods: 96 to those sold and 64 to the 40 left."""
 
 import unittest
+from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import flt
+from frappe.utils import flt, now_datetime
 
 from controlling import (
 	allocation,
@@ -81,6 +82,64 @@ class TestPosting(SettlementCase):
 		self.assertEqual(bundles, (("Inward", factory.company, 1), ("Outward", factory.company, 1)))
 		doc = factory.reverse(doc)
 		self.assertEqual((doc.status, factory.stock()), ("Reversed", (40, 496)), doc.findings)
+
+	def meanwhile(self, action, *args):
+		"""Somebody else does it to the end while the transaction of this test goes on. What it reads stays as it was."""
+		frappe.db.get_value("Company", {}, "name")  # it begins with its first reading
+		mine = frappe.local.db
+		frappe.local.db = other = frappe.database.get_db(
+			host=frappe.conf.db_host,
+			port=frappe.conf.db_port,
+			user=frappe.conf.db_name,
+			password=frappe.conf.db_password,
+			cur_db_name=frappe.conf.db_name,
+		)
+		try:
+			action(*args)
+			other.commit()
+		finally:
+			other.close()
+			frappe.local.db = mine
+
+	def test_goods_that_leave_while_their_value_changes(self):
+		"""ERPNext 15.62.0 takes the value of batches, and the rate of a transfer, from what the entry read when it began. And
+		it looks for the ledger line before among those of an earlier time, also if the entry had to wait for them."""
+		for batches, move in ((False, "sell"), (True, "sell"), (False, "transfer")):
+			for back in (False, True):
+				with self.subTest(batches=batches, move=move, back=back):
+					factory = Factory(batches=batches)
+					batch = f"{factory.abbr}-1" if batches else None
+					factory.example(batches={batch: 100} if batch else None)
+					doc = factory.settle(post=back)
+					before, after = (560, 496) if back else (496, 560)
+					self.assertEqual(factory.stock(), (40, before))
+
+					def leave(factory=factory, batch=batch, move=move):
+						if move == "sell":
+							return factory.sell(10, day="2026-04-10", batch=batch)
+						row = {"item_code": factory.item, "qty": 10, "cost_center": factory.n("Main")}
+						row.update(s_warehouse=factory.n("Goods A"), t_warehouse=factory.n("Goods B"))
+						return factory.stock_entry("Material Transfer", "2026-04-10", "12:00:00", [row])
+
+					waited = str(now_datetime())
+					self.meanwhile(factory.reverse if back else factory.post, doc)
+					with patch("frappe.model.document.now", return_value=waited):
+						self.refused(leave, doc.documents[0].document, "submit it again")
+					self.assertEqual(factory.stock(), (40, after))
+					entry = leave()
+					self.assertEqual(factory.stock(), (30, after * 3 / 4))
+					if move == "transfer":
+						self.assertEqual(factory.stock("Goods B"), (10, after / 4), entry.name)
+					frappe.db.rollback()
+
+	def test_an_entry_that_began_before_the_settlement_was_complete(self):
+		factory = Factory().example()
+		doc = factory.settle(post=False)
+		self.meanwhile(factory.post, doc)
+		factory.spend(50, day=25)
+		frappe.db.commit()
+		doc.reload()
+		self.assertEqual(doc.status, "Needs Review")
 
 	def test_another_revision_of_what_was_taken_back(self):
 		"""Amended as the page does it: it brings the documents of the first one, and the policy that was replaced meanwhile."""

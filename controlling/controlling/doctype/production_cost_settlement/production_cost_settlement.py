@@ -9,7 +9,6 @@ from controlling import monthly, settled, settlement
 from controlling import settlement_posting as posting
 from controlling.settlement import CLAIM, KEY_FIGURE, POLICY, SETTLEMENT
 
-DRAFT, BLOCKED, PREVIEW = "Draft", "Blocked", "Preview Only"
 BASIS = ("expense_account", "cost_center", "stock_entry", "item_code", "batch_no", "stock_entry_row", "value")
 # what only the server writes: a saved page never brings it
 OWN = (
@@ -87,12 +86,14 @@ class ProductionCostSettlement(Document):
 		for table in ("receipts", "balances", "documents"):
 			self.set(table, [])
 		if not self.sources:  # nothing was read yet: Get Sources lists the costs of the policy
-			self.status = DRAFT
+			self.status = posting.DRAFT
 			self.problems = self.closed = self.notes = None
 			return None
 		figures = settlement.compute(self)
 		self.show(figures)
-		self.status = BLOCKED if figures.problems else PREVIEW if figures.closed else posting.READY
+		self.status = (
+			posting.BLOCKED if figures.problems else posting.PREVIEW if figures.closed else posting.READY
+		)
 		return figures
 
 	def show(self, figures):

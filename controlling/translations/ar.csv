@@ -1176,6 +1176,8 @@ The batches of an item in a warehouse have one average value. Batches with a val
 The books agree with the settlement,الدفاتر مطابقة للتسوية
 "The books changed since the approval, so nothing more is posted. {0}",تغيرت الدفاتر بعد الاعتماد، فلن يُرحَّل شيء آخر. {0}
 The books changed since: {0}. Open Compare With the Books.,تغيرت الدفاتر بعدها: {0}. افتح «مقارنة بالدفاتر».
+"{0} changed the value of {1} in {2} while this entry was being stored, and it would leave at the value from before. Nothing of it was kept: submit it again.","{0} غيّر قيمة {1} في {2} أثناء حفظ هذا القيد، وكان سيخرج بالقيمة السابقة. لم يُحفظ منه شيء، اعتمده مرة أخرى."
+The value of the goods has just changed,تغيّرت قيمة البضاعة الآن
 The books differ from the settlement,الدفاتر مختلفة عن التسوية
 The books or the decisions changed since this settlement was sent for review. Save it again and review the new figures.,تغيرت الدفاتر أو القرارات بعد إرسال هذه التسوية للمراجعة. احفظها مرة أخرى وراجع الأرقام الجديدة.
 The books still differ,ما زالت الدفاتر مختلفة

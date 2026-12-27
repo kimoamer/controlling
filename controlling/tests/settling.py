@@ -332,7 +332,7 @@ class Factory:
 		frappe.db.commit()
 		return self
 
-	def settle(self, period_cost=0, approve=True):
+	def settle(self, period_cost=0, approve=True, post=True):
 		frappe.set_user(MAKER)
 		doc = self.document("Production Cost Settlement", submit=False, from_date=self.day(1))
 		doc.get_sources()
@@ -344,11 +344,15 @@ class Factory:
 			frappe.db.commit()
 			doc = self.submit(doc)
 			frappe.db.commit()
-			frappe.set_user(CHECKER)
-			settlement_posting.post(doc.name)
-			frappe.set_user("Administrator")
-			doc.reload()
+			if post:
+				self.post(doc)
 		return doc
+
+	def post(self, doc):
+		frappe.set_user(CHECKER)
+		settlement_posting.post(doc.name)
+		frappe.set_user("Administrator")
+		doc.reload()
 
 	def reverse(self, doc):
 		frappe.set_user(CHECKER)

@@ -28,6 +28,9 @@ from controlling.settlement import (
 )
 
 (
+	DRAFT,
+	BLOCKED,
+	PREVIEW,
 	READY,
 	REVIEW,
 	APPROVED,
@@ -41,6 +44,9 @@ from controlling.settlement import (
 	NOT_REVERSED,
 	REVERSED,
 ) = (
+	"Draft",
+	"Blocked",
+	"Preview Only",
 	"Ready",
 	"Under Review",
 	"Approved",
@@ -55,6 +61,8 @@ from controlling.settlement import (
 	"Reversed",
 )
 TO_POST = (APPROVED, POSTING, WAITING, FAILED, PARTLY)
+# what may still give goods another value, as somebody sees it who began before it did
+BEFORE_POSTING = (DRAFT, BLOCKED, PREVIEW, READY, REVIEW, *TO_POST)
 TO_REVERSE = (COMPLETED, CHANGED, WAITING, FAILED, PARTLY, APPROVED, NOT_REVERSED)
 TRIES = 5  # of what met somebody else's lock, a little later each time
 SHOWN = 200
@@ -778,43 +786,102 @@ def follow_up():
 
 def ledger_changed(doc, method=None):
 	"""GL Entry and Stock Ledger Entry: a new entry, or the cancellation of one, on what a completed settlement rests on.
-	Goods that move after the closing are ordinary: they leave at the new value."""
+	Goods that move after the closing are ordinary: they leave at the new value.
+
+	The entry may have begun before the settlement was posted, and then it goes on seeing it as it was. So what decides is
+	read as it is now, with a lock, and only for an entry that concerns a settlement."""
 	if frappe.flags.posting_settlement or not getdate(doc.posting_date):
 		return
-	# read without waiting: while it is being posted, the worker itself finds what changed
-	found = frappe.db.get_value(
+	if doc.doctype == "Stock Ledger Entry":
+		refuse_old_value(doc)
+	month = frappe.get_all(
 		SETTLEMENT,
 		{
 			"company": doc.company,
-			"docstatus": 1,
-			"status": COMPLETED,
+			"docstatus": ("<", 2),
 			"from_date": ("<=", doc.posting_date),
 			"to_date": (">=", doc.posting_date),
 		},
+		pluck="name",
 	)
-	if not found:
+	if not month:
 		return
-	month = frappe._dict(company=doc.company, from_date=doc.posting_date)
+	of = frappe._dict(company=doc.company, from_date=doc.posting_date)
 	if doc.doctype == "GL Entry":
-		key = settlement.source_key(month, doc.account, doc.cost_center)
+		key = settlement.source_key(of, doc.account, doc.cost_center)
 		made = False
 	else:
-		key = settlement.balance_key(month, doc.item_code, doc.warehouse)
+		key = settlement.balance_key(of, doc.item_code, doc.warehouse)
 		# goods nobody made before: they take a share of the month's cost as well
 		made = (
 			doc.voucher_type == "Stock Entry"
 			and frappe.db.get_value("Stock Entry", doc.voucher_no, "purpose") == "Manufacture"
 		)
-	if not made and not frappe.db.exists(CLAIM, {"active_key": key, "parent": found}):
+	try:
+		held = frappe.db.sql_list(
+			f"select parent from `tab{CLAIM}` where active_key = %s lock in share mode nowait", key
+		)
+	except frappe.QueryTimeoutError:
+		# it is being posted or taken back right now. The worker reads the entries of what it holds after this one is
+		# stored, and finds it by itself
 		return
-	if frappe.db.exists(DOCUMENT, {"parent": found, "document": doc.voucher_no}):
-		return
-	needs_review(
-		found,
-		_("{0} {1} of {2}").format(
-			_(doc.voucher_type), doc.voucher_no, frappe.format(doc.posting_date, "Date")
-		),
+	for name, status in frappe.db.sql(
+		f"select name, status from `tab{SETTLEMENT}` where name in %s and docstatus = 1 lock in share mode",
+		(month if made else held or [""],),
+	):
+		if status == COMPLETED and not frappe.db.exists(
+			DOCUMENT, {"parent": name, "document": doc.voucher_no}
+		):
+			needs_review(
+				name,
+				_("{0} {1} of {2}").format(
+					_(doc.voucher_type), doc.voucher_no, frappe.format(doc.posting_date, "Date")
+				),
+			)
+
+
+def refuse_old_value(line):
+	"""An entry that began before a settlement gave the goods another value, or took that back, and is stored after it. ERPNext
+	15.62.0 works out the value of batches and the rate of a transfer from what the entry read when it began, and looks for
+	the ledger line before it among those of an earlier time. The goods would leave at the value from before, and nothing
+	would work it out again. So it is refused, before anything of its document is kept."""
+	months = frappe.get_all(
+		SETTLEMENT,
+		{"company": line.company, "docstatus": ("<", 2), "to_date": ("<=", line.posting_date)},
+		["to_date", "status"],
 	)
+	if not months:
+		return
+	valued = f"""select voucher_no, creation from `tabStock Ledger Entry` where item_code = %s and warehouse = %s
+		and is_cancelled = 0 and voucher_type = '{RECONCILIATION}' and voucher_no != %s and posting_date in %s
+		and posting_datetime <= %s"""
+	of = (
+		line.item_code,
+		line.warehouse,
+		line.voucher_no,
+		[month.to_date for month in months],
+		line.posting_datetime,
+	)
+	began_with = dict(frappe.db.sql(valued, of))
+	changed = set()
+	if began_with:
+		changed = began_with.keys() - frappe.db.sql_list(
+			f"select name from `tab{RECONCILIATION}` where name in %s and docstatus = 1 lock in share mode",
+			(list(began_with),),
+		)
+	# who sees a settlement as posted began after its documents, so an ordinary entry stops here
+	if any(month.status in BEFORE_POSTING for month in months):
+		# the lines ERPNext locks a moment later, when it looks for the one before
+		for name, creation in frappe.db.sql(f"{valued} for update", of):
+			if name not in began_with or creation >= get_datetime(line.creation):
+				changed.add(name)
+	if changed:
+		frappe.throw(
+			_(
+				"{0} changed the value of {1} in {2} while this entry was being stored, and it would leave at the value from before. Nothing of it was kept: submit it again."
+			).format(settlement.names(changed), line.item_code, line.warehouse),
+			title=_("The value of the goods has just changed"),
+		)
 
 
 def needs_review(name, text):

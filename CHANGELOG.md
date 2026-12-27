@@ -28,6 +28,8 @@ Versions follow [Semantic Versioning](https://semver.org). See [docs/integration
   refuse it and name the settlement, and a settlement refuses a cost one of them, or the *Temporary Allocation* of Financial
   Budget, already divided. What it left as cost of the period is free only after *Release Cost of the Period*.
 - An hourly job looks at settlements that wait for ERPNext's own *Repost Item Valuation*. It posts nothing.
+- A sale or a stock entry that is being stored while a settlement changes the value of its goods is refused and can be
+  submitted again. ERPNext 15.62.0 would let the goods leave at the value from before.
 
 Without an approved settlement no figure of an earlier version changes. No patch is needed; a migration adds the documents.
 

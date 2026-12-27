@@ -340,6 +340,9 @@ of the actual cost belongs to it, and how much of that did it already get. The d
    each document, locks the company, the settlement, the entries of its costs and the stock ledger of its goods, works all of
    it out again and refuses a difference. Every document is one transaction with its name on the settlement, so a lost answer
    or a stopped worker never posts it twice.
+   A sale or a stock entry that began before the goods got another value, or lost it by a reversal, and is stored after
+   that is refused as a whole and can be submitted again: ERPNext 15.62.0 would let the goods leave at the value from
+   before.
 9. **One owner of a cost.** The key of every cost and stock is unique while a settlement holds it. Allocations, links to
    sales, retained cost and *Temporary Allocation* are refused on it, and stop it where they came first. Nothing is
    cancelled for the user: the message names the document and what to do. The cost of the period is free for an allocation
