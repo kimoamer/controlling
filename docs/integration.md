@@ -44,6 +44,12 @@ what is available.
 | 0.13.0 | Issue `ZERO_COST` of `read_actual` | Entries of the stock ledger with a quantity out and no value, of a stock that had one | The answer is `PARTIAL`, the documents are named |
 | 0.13.0 | `controlling.api.allocated_v1.read_allocated` (`controlling.allocated.v1`) | Applied runs and *Sales Cost Links* | The cost already given, for Financial Budget's check of its Temporary Allocation |
 | 0.13.0 | Issue `DOUBLE_ALLOCATION` of `read_actual(view="AFTER")` | `given_twice` | Cost that the Temporary Allocation splits as well; the answer is `PARTIAL` |
+| 0.13.0 | Company · `controlling_classification_mode` | Set by who may approve a version: Legacy (the default), Compare or Active | Whether the readers use the account's own value or the approved rules |
+| 0.13.0 | Account · `controlling_classification_rules` (rows of *Controlling Classification Rule*) | Written by who may prepare a version, on the account or from the version | What a cost is on a cost center from a month on. In preparation: no reader uses it |
+| 0.13.0 | Controlling Classification Version | The rules and the own values of the company's accounts, approved by another person | The rules in force. The last approved version, and nothing else, is read when the company is Active |
+| 0.13.0 | Allocation Run · `classification` (hidden) | Calculated | What the run read for each account, cost center and month it decided about; it stays so until the run is reversed |
+| 0.13.0 | Report *Cost Classification* | `coverage.read`, the rules in force or those in preparation | What each cost is, what it was, by which rule and why |
+| 0.13.0 | `read_actual`: `classification_version` | The version in force | Empty unless the company is Active |
 | 0.12.0 | Report *Advanced Profitability Statement* · *Classification* | `read_classification` of Financial Budget (`epm.classification.v1`) when it is installed | Plan and actual on the lines of the release, or both on those of today |
 | later, only if the report proves the need | Derivation Rule | Lines with `CC_DEFAULT` or `CC_MISSING` | Proposed cost center |
 | in Financial Budget | Plan Version | Run results by contract | Plan and its release |
@@ -224,6 +230,36 @@ items and their documents, and the reports say that the result is not the whole 
 
 Not in 0.2.0: filtering a source by item, rate times quantity, meter differences, reciprocal allocation,
 allocation of plans, and journal entries from a run.
+
+## How a cost is classified
+
+Three things are said of a cost: its *Profitability Component*, its *Cost Behavior*, and as what it goes on goods. Until
+0.13.0 each account said them, for all its cost centers and for ever. A company may now decide them by cost center and
+month. Nothing changes for a company that does not (*Cost Classification* = Legacy).
+
+1. A rule is a row on an account: for one cost center, a group of them or all, from the first day of a month to the
+   last day of another. It says any of the three, or *Never on Goods*, or a code and a label of the finance team's own.
+   What it leaves blank it does not say.
+2. For each of the three by itself the search starts on the account of the ledger line: the rule of the line's cost
+   center, of the nearest group around it, of every cost center, then the account's own value. Then the same on the
+   account above, and so on. A general value of the account is before a rule of its parent for this very cost center.
+   *Never on Goods* ends the search of what goes on goods, not the others.
+3. The cost center is the one the cost was posted on. What a run moves stays what it was where it came from.
+4. Two rules of one place and one month that say different things have no order: the version cannot be approved. The same
+   rule twice counts once and is named; a new one is refused.
+5. The rows on the accounts are in preparation. A *Controlling Classification Version* copies all of them, with the
+   accounts' own values, and shows what is new and what is gone. Another person approves it, under the lock of the
+   company and only if nothing changed since. The last one approved is in force; a draft changes nothing. Whoever may
+   prepare a version may change the rules from there, without the right to change the chart of accounts. While a company
+   is Active, a change of an account's own value waits for a version too.
+6. *Compare* changes no result. Open *Cost Classification* to see each cost by the rules beside what it is now, with the
+   rule that counts, those it hides, and the statement line of Financial Budget when that is installed. The statement
+   line comes from the *Financial Statement Mapping* alone and never from these rules.
+7. An applied run keeps what it read. Its accounts and cost centers stay so in its months, in every report, until it is
+   reversed. A run made before 0.13.0 keeps the account's own values. A run over several months whose classification
+   changes inside them is blocked: its lines are dated at the end.
+8. ERPNext copies a new account of a parent company to its children with all its rows. The rules are left out of the
+   copy: they name cost centers of one company.
 
 ## How the sheet of a month works
 

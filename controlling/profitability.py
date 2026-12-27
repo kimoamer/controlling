@@ -16,7 +16,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, today
 
-from controlling import channels, coverage, management_lines
+from controlling import channels, classification, coverage, management_lines
 from controlling.allocation import COST_CENTER, apportion
 from controlling.permissions import permitted
 
@@ -325,7 +325,8 @@ class Attribution:
 
 	def __init__(self, company, currency):
 		self.company = company
-		self.accounts = coverage.get_accounts(company)
+		self.policy = classification.Policy(company)
+		self.accounts = self.policy.accounts
 		precision = frappe.get_precision("GL Entry", "debit", currency=currency)
 		self.precision = 2 if precision is None else precision
 		self.basis = frappe.get_cached_value("Company", company, "controlling_service_basis") or "Weight"
@@ -398,7 +399,7 @@ class Attribution:
 		out = []
 		for link, reference, part in cost_parts(line, self.units, self.links, self.references):
 			if link:
-				out += self.divide(link.target_type, link.target, part, self.accounts[line.account].component)
+				out += self.divide(link.target_type, link.target, part, self.policy.of_line(line).component)
 			else:
 				rows = self.rows.get((INVOICE, reference.reference_name), [])
 				exact = [r for r in rows if r.name == reference.reference_detail_no]
@@ -435,7 +436,7 @@ class Attribution:
 		return [row for name in sorted(documents) for row in self.rows.get((kind, name), [])]
 
 	def component(self, line, method=None):
-		account = self.accounts[line.account]
+		account = self.policy.of_line(line)
 		if account.component:
 			return account.component
 		rows = self.rows.get((line.voucher_type, line.voucher_no), [])
@@ -732,7 +733,7 @@ class SalesOfPeriod:
 		for link in self.source_links:
 			if getdate(link.posting_date) > self.as_of or link.account not in engine.accounts:
 				continue
-			kind = engine.accounts[link.account].component
+			kind = engine.policy.of_line(link).component
 			if kind not in (COMMISSION, FREIGHT):
 				continue
 			# a credit note or a reversal releases what it takes back
@@ -868,10 +869,14 @@ def read_links(names, target_type=None):
 	where = "l.target_type = %(type)s and l.target" if target_type else "l.source_row"
 	return frappe.db.sql(
 		f"""select l.name, l.source_type, l.source, l.source_row, l.target_type, l.target, l.share, l.covers,
-			l.account, l.amount, coalesce(pi.posting_date, je.posting_date) posting_date
+			l.account, l.amount, coalesce(pi.posting_date, je.posting_date) posting_date,
+			coalesce(pii.cost_center, ptc.cost_center, jea.cost_center) cost_center
 		from `tab{LINK}` l
 		left join `tabPurchase Invoice` pi on l.source_type = 'Purchase Invoice' and pi.name = l.source
 		left join `tabJournal Entry` je on l.source_type = 'Journal Entry' and je.name = l.source
+		left join `tabPurchase Invoice Item` pii on pii.name = l.source_row and pii.parent = pi.name
+		left join `tabPurchase Taxes and Charges` ptc on ptc.name = l.source_row and ptc.parent = pi.name
+		left join `tabJournal Entry Account` jea on jea.name = l.source_row and jea.parent = je.name
 		where coalesce(pi.docstatus, je.docstatus) = 1 and {where} in %(names)s order by l.name""",
 		{"type": target_type, "names": names},
 		as_dict=True,

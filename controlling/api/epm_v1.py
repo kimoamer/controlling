@@ -27,7 +27,16 @@ import frappe
 from frappe import _
 from frappe.utils import cint, cstr, flt, formatdate, getdate
 
-from controlling import capabilities, channels, cogs, coverage, production, profitability, stock
+from controlling import (
+	capabilities,
+	channels,
+	classification,
+	cogs,
+	coverage,
+	production,
+	profitability,
+	stock,
+)
 from controlling.allocation import COST_CENTER, apportion
 from controlling.permissions import permitted
 
@@ -50,6 +59,7 @@ ENVELOPE = (
 	"manifest",
 	"policy_id",
 	"mapping_revision",
+	"classification_version",
 	"fingerprint",
 	"status",
 	"rows",
@@ -197,6 +207,7 @@ def read_actual(
 		manifest={"runs": reader.runs},
 		policy_id=", ".join(sorted({run["cycle"] for run in reader.runs})) or None,
 		mapping_revision=reader.data.mapping_version,
+		classification_version=reader.policy.version,
 		status=reader.status(issues),
 		rows=rows,
 		issues=issues,
@@ -355,7 +366,7 @@ class Actual:
 		self.data = data = coverage.read(self.filters)
 		found = self.found = profitability.posted(self.filters, data)
 		self.allowed = permitted()
-		self.accounts = coverage.get_accounts(self.filters.company)
+		self.policy = classification.Policy(self.filters.company)
 		self.loading = production.loading_credits(data.lines)
 		self.loaded = self.loaded_parts(data.lines)
 		self.statement = {(line.account, line.cost_center): line.statement_line for line in data.lines}
@@ -461,7 +472,7 @@ class Actual:
 		return ", ".join(sorted(set(cstr(line.runs).split(",")) - {""})) or None
 
 	def row(self, line, key, amount, part=None):
-		account = self.accounts[line.account]
+		account = self.policy.of_line(line)
 		amount = self.money(amount)
 		row = dict.fromkeys(ROW)
 		foreign = line.transaction_currency and line.transaction_currency != self.data.currency

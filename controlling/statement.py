@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_years, cint, flt, formatdate, getdate
 
-from controlling import capabilities, coverage, profitability, stock
+from controlling import capabilities, classification, profitability, stock
 from controlling.api import epm_v1
 
 BEFORE, AFTER, DETAILED = "Original Cost Centers", "After Allocation", "Detailed Cost Breakdown"
@@ -177,7 +177,8 @@ class Statement:
 
 	def run(self):
 		f = self.filters
-		self.accounts = coverage.get_accounts(f.company)
+		self.policy = classification.Policy(f.company)
+		self.accounts = self.policy.accounts
 		self.groups = dict(
 			frappe.get_all(
 				"Cost Center", {"company": f.company}, ["name", "parent_cost_center"], as_list=True, limit=0
@@ -435,18 +436,21 @@ class Statement:
 			return self.definition.unclassified[
 				"Income" if account and account.root_type == "Income" else "Expense"
 			]
-		line = self.class_of(row.account, row.original_cost_center)
+		line = self.class_of(
+			row.account, row.original_cost_center, row.period_start or self.filters.from_date
+		)
 		if line != SALES:
 			return line
 		if row.event in OF_SALE:
 			return OF_SALE[row.event]
 		return COMMERCIAL if row.account in self.commercial else OTHER_SALES
 
-	def class_of(self, account, center):
-		known = self.classes.get((account, center))
+	def class_of(self, account, center, when):
+		key = account, center, str(when)[:7]
+		known = self.classes.get(key)
 		if known:
 			return known
-		details = self.accounts.get(account) or frappe._dict()
+		details = self.policy.of(account, center, when) if account in self.accounts else frappe._dict()
 		line = OF_COMPONENT.get(details.component)
 		for side in (PLAN, ACTUAL):
 			cells, accounts = self.known[side]
@@ -465,7 +469,7 @@ class Statement:
 			)
 			if line in (OTHER_INCOME, OTHER_EXPENSE):
 				self.unsaid.add(account)
-		self.classes[account, center] = line
+		self.classes[key] = line
 		return line
 
 	# the members

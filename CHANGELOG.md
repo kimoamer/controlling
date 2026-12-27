@@ -7,6 +7,13 @@ Versions follow [Semantic Versioning](https://semver.org). See [docs/integration
 ### Added
 - *Monthly Cost Allocation*: the approval keeps the key and the values of every ledger entry of the sheet's sources
   (*Ledger at the Approval*, a hidden field).
+- **What a cost is, by its cost center and month** (CO-03, CO-04). *Classification Rules* on an account, a *Controlling
+  Classification Version* that another person approves, the setting *Cost Classification* of the company (Legacy, Compare
+  or Active; Legacy unless changed) and the report *Cost Classification*. In a company that is Active the statement, the
+  sales, the capacity, the evidence of loading, the sheet, the runs and `epm.v1` read the version in force, by the cost
+  center the cost was posted on. An applied run keeps what it read. See "How a cost is classified" in
+  [docs/integration.md](docs/integration.md). In a company that is not Active no figure and no preview changes.
+- `read_actual` names the version it read in `classification_version`, a new key at the end of the head.
 - `controlling.api.allocated_v1.read_allocated`, for an app that divides the same ledger: which cost an applied run or a
   *Sales Cost Link* already gave, by account, cost center and date. Whoever may not read the document gets neither its
   name nor its amount.
@@ -31,6 +38,10 @@ Versions follow [Semantic Versioning](https://semver.org). See [docs/integration
   are listed with their voucher and the difference, also when they add up to nothing. Nothing is applied from there. A
   setting, a link to a sale or evidence that changed is told apart from the ledger. A sheet approved by an earlier version
   kept no list: it says so and is never called unchanged.
+
+### Changed
+- A migration adds the fields that are missing and no longer puts back the label, the options or the place a site gave
+  to one of ours. A field of the same name that is not ours is left as it is and logged.
 
 ## 0.12.0 - 2026-12-27
 

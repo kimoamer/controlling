@@ -20,7 +20,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, date_diff, flt, getdate
 
-from controlling import coverage, loading, profitability
+from controlling import classification, coverage, loading, profitability
 from controlling.permissions import permitted
 
 PRODUCED, OPEN = "Produced in the Period", "Open at Period End"
@@ -859,7 +859,7 @@ def add_actual(centers, filters):
 			"mapping": 0,
 		}
 	)
-	accounts = coverage.get_accounts(filters.company)
+	policy = classification.Policy(filters.company)
 	# what production loaded on the goods is the other side of these costs, not a smaller cost
 	stock = {line.voucher_no for line in data.lines if line.voucher_type == "Stock Entry"}
 	made = {
@@ -873,7 +873,7 @@ def add_actual(centers, filters):
 	moves, cut, conflicts = profitability.reviewed_moves(data, period)
 	lines = [line for line in data.lines if line.voucher_type != "Stock Entry" or line.voucher_no not in made]
 	for line in [*lines, *moves]:
-		account = accounts[line.account]
+		account = policy.of_line(line)
 		if account.root_type == "Expense" and line.cost_center in centers:
 			kind = {FIXED: "actual_fixed", VARIABLE: "actual_variable"}.get(account.behavior, "unclassified")
 			centers[line.cost_center][kind] += flt(line.amount)

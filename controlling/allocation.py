@@ -16,7 +16,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, get_last_day, getdate
 
-from controlling import capabilities, channels, coverage, drivers
+from controlling import capabilities, channels, classification, coverage, drivers
 
 COST_CENTER = "Cost Center"
 LEDGER, EARLIER, BOTH = "Ledger", "Earlier Segments", "Ledger and Earlier Segments"
@@ -123,7 +123,8 @@ def compute(cycle, from_date, to_date, lock=False, read_again=False):
 	# Resolve sales commitments once per preview, after verifying the company's scope.
 	from controlling import loading, management_lines, production, profitability
 
-	calc = Calculation(cycle, from_date, to_date, data, lock)
+	policy = classification.Policy(cycle.company, lock)
+	calc = Calculation(cycle, from_date, to_date, data, lock, policy)
 	reserved = profitability.reserved_costs(data.lines, calc.units)
 	products = any(s.target_type != COST_CENTER for s in cycle.segments)
 	prior = set()
@@ -133,13 +134,11 @@ def compute(cycle, from_date, to_date, lock=False, read_again=False):
 		unread = loading.unread(data.lines, cycle.company, from_date, to_date)
 		# a cost nobody proved is on the goods all the same
 		loaded = production.loading_credits(data.lines).union(*(row.credits for row in unread))
-		accounts = coverage.get_accounts(cycle.company)
-		components = {name: account.loading_component for name, account in accounts.items()}
 
 	def calculate(calc, saved):
 		calc.reserved, calc.prior = reserved, prior
 		if products:
-			calc.credits, calc.components, calc.unread = loaded, components, unread
+			calc.credits, calc.unread = loaded, unread
 			rows = production.loading_rows(data.lines, cycle.company, saved)
 			named = production.named_accounts({row[0] for row in rows}, cycle.company) if rows else {}
 			calc.read_loading(rows, named)
@@ -153,7 +152,9 @@ def compute(cycle, from_date, to_date, lock=False, read_again=False):
 	then, now = {**recorded, **applied}, {**today, **applied}
 	out = calculate(calc, now if read_again else then)
 	if changes:
-		other = calculate(Calculation(cycle, from_date, to_date, data, lock), then if read_again else now)
+		other = calculate(
+			Calculation(cycle, from_date, to_date, data, lock, policy), then if read_again else now
+		)
 		out.review += explain_changes(changes, out, other, read_again)
 	if products:
 		out.review += calc.unproven_readings(data.reversed_runs or (), then)
@@ -165,6 +166,8 @@ def compute(cycle, from_date, to_date, lock=False, read_again=False):
 			out.loading_met = calc.met_by_voucher(calc.loading_read, out.loading_accounts)
 		out.loading_dates = {row[0]: str(calc.dates[row[0]]) for row in out.loading_met}
 		out.loading_received = calc.received_holds()
+		decided = {(line.account, line.origin_cost_center) for line in out.lines + out.holds}
+		out.classification = classification.record(policy, decided, from_date, to_date)
 	return out
 
 
@@ -238,7 +241,7 @@ def explain_changes(changes, out, other, read_again):
 
 
 class Calculation:
-	def __init__(self, cycle, from_date, to_date, data, lock=False):
+	def __init__(self, cycle, from_date, to_date, data, lock=False, policy=None):
 		self.cycle, self.from_date, self.to_date, self.data = cycle, from_date, to_date, data
 		self.precision = coverage.currency_precision(data.currency)
 		self.unit = 10**self.precision
@@ -278,7 +281,8 @@ class Calculation:
 		self.loading, self.loading_unknown, self.loading_nowhere = {}, {}, 0
 		# (department, or None where it is not known, month) of loading whose component or department nobody says
 		self.vague = set()
-		self.components = {}  # account: the workstation rate component it pays for
+		# what an account is on a cost center in a month
+		self.policy = policy or classification.Policy(cycle.company, lock)
 		self.credits = set()  # GL Entry: the ledger's credit for operating cost loaded on goods
 		self.unread = []  # rows of loading.unread: cost on goods that nobody can say the origin of
 		self.by_name = {line.name: line for line in data.lines}
@@ -317,11 +321,16 @@ class Calculation:
 		one = coverage.month(self.from_date) == coverage.month(self.to_date)
 		return center if one else f"{month}, {center}"
 
+	def component(self, account, center, when):
+		"""The workstation rate component the cost of the account on this center pays for."""
+		return self.policy.of(account, center, when).loading_component
+
 	def group(self, key):
 		"""(account, center, origin, month) of a pool key."""
 		return (*key[1:4], coverage.month(self.by_name[key[0]].posting_date) if key[0] else key[5])
 
 	def run(self):
+		self.check_classification()
 		if any(s.target_type != COST_CENTER for s in self.cycle.segments):
 			self.plan_loading()
 		for segment in sorted(self.cycle.segments, key=lambda s: s.sequence):
@@ -357,6 +366,35 @@ class Calculation:
 			out.problems.append(self.why_nothing())
 		return out
 
+	def origins(self):
+		"""(account, cost center) of the ledger's cost that a step of the cycle asks for."""
+		return {
+			(line.account, line.cost_center)
+			for line in self.data.lines
+			if any(s.take_from in (LEDGER, BOTH) and self.covers(s, line) for s in self.cycle.segments)
+		}
+
+	def classified(self):
+		return classification.cells(self.policy, self.origins(), self.from_date, self.to_date)
+
+	def check_classification(self):
+		"""What a run gives is dated at its end, so a cost is one thing over the whole period of the run."""
+		if not self.policy.active or coverage.month(self.from_date) == coverage.month(self.to_date):
+			return
+		values = defaultdict(set)
+		for account, center, _month, *said in self.classified():
+			values[account, center].add(tuple(said))
+		changed = sorted(
+			f"{account}, {center}" for (account, center), said in values.items() if len(said) > 1
+		)
+		if changed:
+			more = [_("{0} more").format(len(changed) - SHOWN)] if len(changed) > SHOWN else []
+			self.out.problems.append(
+				_(
+					"The classification of these costs changes inside the period, so allocate its months one by one: {0}."
+				).format("; ".join([*changed[:SHOWN], *more]))
+			)
+
 	def fingerprint(self):
 		out = self.out
 		return hashlib.sha256(
@@ -372,6 +410,8 @@ class Calculation:
 					out.temporary_allocation,
 					# only when there are any: a preview made before they existed keeps its fingerprint
 					*([out.customer_shares] if out.customer_shares else []),
+					# the rules this preview read, in a company that has them
+					*([self.classified()] if self.policy.active else []),
 				],
 				sort_keys=True,
 				default=str,
@@ -1041,7 +1081,7 @@ class Calculation:
 			cost[origin] += units
 			key = (line.name, line.account, line.cost_center, line.cost_center)
 			lines[origin][key] = units
-			component = self.components.get(line.account)
+			component = self.component(line.account, line.cost_center, month)
 			if component and any(
 				start <= getdate(line.posting_date) <= end
 				for start, end in self.answered.get((line.cost_center, component, month), ())
@@ -1094,7 +1134,7 @@ class Calculation:
 			accounts = [a for (c, a, m), units in cost.items() if (c, m) == (center, month) and units > 0]
 			by_component = defaultdict(list)
 			for account in accounts:
-				by_component[self.components.get(account)].append(account)
+				by_component[self.component(account, center, month)].append(account)
 			unclassified = sorted(by_component.pop(None, []))
 			spare = defaultdict(int)  # component: loading of the department no account absorbed
 			on_goods = defaultdict(int)  # account: units of its cost already met
@@ -1140,7 +1180,11 @@ class Calculation:
 				if loading:
 					loaded_on += names
 				if unnamed > loaded:
-					of = {a for a, c in self.components.items() if c == component}
+					of = {
+						a
+						for c, a, m in list(apart)
+						if (c, m) == (center, month) and self.component(a, center, month) == component
+					}
 					excess += max(0, unnamed - loaded - sum(apart[center, a, month] for a in of))
 					review.append(
 						_(
@@ -1272,7 +1316,7 @@ class Calculation:
 			months[coverage.month(row.posting_date)].append(row)
 		room = defaultdict(int)
 		for line in self.data.lines if months else ():
-			if self.components.get(line.account):
+			if self.component(line.account, line.cost_center, line.posting_date):
 				room[coverage.month(line.posting_date)] += self.units(line.amount)
 		for row in self.loading_read or ():
 			room[coverage.month(self.dates[row[0]])] -= self.units(row[3])
@@ -1281,7 +1325,9 @@ class Calculation:
 			for (center, account, of), units in cost.items():
 				units -= sum(self.reservation[center, account, of].values())
 				if of == month and units > 0:
-					(classified if self.components.get(account) else others)[center, account, month] = units
+					(classified if self.component(account, center, of) else others)[
+						center, account, month
+					] = units
 			whole = sum(self.units(row.left) for row in rows)
 			short = max(whole - max(room[month], 0), 0)
 			held = {**classified, **apportion(min(short, sum(others.values())), others)}

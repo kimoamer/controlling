@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, cstr, flt
 
-from controlling import allocation, coverage, production
+from controlling import allocation, classification, coverage, production
 
 VERSION = 1
 SHOWN = 200  # entries listed; the counts and the difference are of all of them
@@ -36,9 +36,6 @@ NAMES = {"account": "Account", "cost_center": "Cost Center"}
 SETTINGS = {
 	"root_type": "Root Type",
 	"required": "Cost Center Policy",
-	"component": "Profitability Component",
-	"behavior": "Cost Behavior",
-	"loading_component": "Loaded Through Operation Rates As",
 	"is_group": "Is Group",
 	"disabled": "Disabled",
 	"unassigned": "Treatment in Ledger Coverage",
@@ -51,7 +48,7 @@ def take(doc, sheet):
 
 
 def read(doc, sheet):
-	"""{book, sources, entries, reading, settings, loading} of the sources of the sheet as they are now."""
+	"""{book, sources, entries, reading, settings, classified, loading} of the sources of the sheet as they are now."""
 	sources = {(row.expense_account, row.source_cost_center) for row in doc.details}
 	lines = [line for line in sheet.lines if in_sources(line, sources)]
 	return {
@@ -60,6 +57,12 @@ def read(doc, sheet):
 		"entries": {line.name: values(line, sheet.units) for line in lines},
 		"reading": {line.name: state for line in lines if (state := reading(line, sheet))},
 		"settings": settings(doc.company, lines, sources),
+		"classified": classification.cells(
+			classification.Policy(doc.company),
+			sources | {(line.account, line.cost_center) for line in lines},
+			doc.from_date,
+			doc.to_date,
+		),
 		"loading": loading(doc, sheet, sources),
 	}
 
@@ -224,6 +227,8 @@ def rename(then, now):
 		for source in then["sources"]:
 			source[side] = names.get(source[side], source[side])
 		then["settings"][field] = {names.get(k, k): v for k, v in then["settings"][field].items()}
+		for cell in then["classified"]:
+			cell[side] = names.get(cell[side], cell[side])
 		for part in then["loading"]:
 			at_part = 2 if field == "account" else 0
 			part[at_part] = names.get(part[at_part], part[at_part])
@@ -255,6 +260,7 @@ def changed_rules(then, now, sheet):
 							name, _(SETTINGS[field]), said(old.get(field)), said(new.get(field))
 						)
 					)
+	out += changed_classification(then["classified"], now["classified"], said)
 	for name in sorted(then["entries"].keys() & now["entries"].keys()):
 		old, new = (part["reading"].get(name) or [[], "", 0] for part in (then, now))
 		entry = dict(zip(VALUES, now["entries"][name], strict=True))
@@ -282,3 +288,26 @@ def changed_rules(then, now, sheet):
 				)
 			)
 	return out
+
+
+def changed_classification(then, now, said):
+	"""One line for each account and kind of value, with the cost centers when they do not all change alike."""
+	old, new = ({tuple(cell[:3]): cell[3:] for cell in side} for side in (then, now))
+	found, centers = defaultdict(set), defaultdict(set)
+	for (account, center, month), values in old.items():
+		centers[account].add(center)
+		today = new.get((account, center, month))
+		for before, after, (_field, _own, label) in zip(
+			values, today or values, classification.AXES.values(), strict=True
+		):
+			if (before or None) != (after or None):
+				found[account, label, before or "", after or ""].add(center)
+	return [
+		_("{0}, {1}: {2} at the approval, {3} now").format(
+			account if changed == centers[account] else f"{account}, {', '.join(sorted(map(cstr, changed)))}",
+			_(label),
+			said(before),
+			said(after),
+		)
+		for (account, label, before, after), changed in sorted(found.items())
+	]

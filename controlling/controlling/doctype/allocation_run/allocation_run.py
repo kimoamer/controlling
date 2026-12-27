@@ -31,6 +31,7 @@ class AllocationRun(Document):
 			self.check_approval(result)
 			self.status = "In Effect"
 			self.lines = result.lines + result.holds
+			self.classification = result.classification
 			self.loading_met = json.dumps(
 				{
 					"met": result.loading_met,
@@ -45,7 +46,7 @@ class AllocationRun(Document):
 		self.set("shares", result.shares)
 		self.set("customer_shares", result.customer_shares)
 		self.moved = result.moved
-		self.loading_met = None
+		self.loading_met = self.classification = None
 		self.review_notes = "\n".join(result.review)
 		self.temporary_allocation = result.temporary_allocation
 		self.problems = "\n".join(result.problems)

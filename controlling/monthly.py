@@ -16,7 +16,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, cstr, flt, getdate, now_datetime
 
-from controlling import allocation, coverage, profitability, rules
+from controlling import allocation, classification, coverage, profitability, rules
 from controlling.allocation import COST_CENTER, DRIVER, EQUAL, LEDGER, apportion
 
 SHEET = "Monthly Cost Allocation"
@@ -526,6 +526,14 @@ class Sheet:
 				).format(", ".join(missing[:20]) + (" …" if len(missing) > 20 else ""))
 			)
 
+	def classified(self):
+		"""What the rules in force say of the sources, in a company that has them."""
+		policy = classification.Policy(self.doc.company)
+		if not policy.active:
+			return []
+		sources = {(part.account, part.center) for part in self.parts}
+		return [classification.cells(policy, sources, self.doc.from_date, self.doc.to_date)]
+
 	def fingerprint(self):
 		return digest(
 			[
@@ -546,6 +554,7 @@ class Sheet:
 						(line.account, line.cost_center) == (part.account, part.center) for part in self.parts
 					)
 				),
+				*self.classified(),
 			]
 		)
 

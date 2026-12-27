@@ -3,7 +3,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt, getdate
 
-from controlling import coverage, loading, rules
+from controlling import classification, coverage, loading, rules
 
 
 class LoadingEvidence(Document):
@@ -20,7 +20,7 @@ class LoadingEvidence(Document):
 			frappe.get_cached_value("Company", self.company, "default_currency")
 		)
 		found = {row.cost_row: row for row in loading.cost_rows(self.company, self.from_date, self.to_date)}
-		accounts, seen, given = coverage.get_accounts(self.company), set(), {}
+		policy, seen, given = classification.Policy(self.company, lock=self._action == "submit"), set(), {}
 		for row in self.rows:
 			where = _("Row {0}").format(row.idx)
 			cost = found.get(row.cost_row)
@@ -34,20 +34,25 @@ class LoadingEvidence(Document):
 						where
 					)
 				)
-			account = accounts.get(row.expense_account)
+			account = policy.accounts.get(row.expense_account)
 			if not account or account.root_type != "Expense" or row.expense_account == cost.loading_account:
 				frappe.throw(
 					_(
 						"{0}: choose the expense account the cost was first posted on, not the one credited"
 					).format(where)
 				)
-			if not account.loading_component:
+			rules.check_target("Cost Center", row.cost_center, self.company, where)
+			component = policy.of(row.expense_account, row.cost_center, cost.posting_date).loading_component
+			if not component:
 				frappe.throw(
-					_("{0}: set Loaded Through Operation Rates As on the account {1}").format(
+					_(
+						"{0}: no approved classification rule says as what {1} of {2} goes on goods in this month"
+					).format(where, row.expense_account, row.cost_center)
+					if policy.active
+					else _("{0}: set Loaded Through Operation Rates As on the account {1}").format(
 						where, row.expense_account
 					)
 				)
-			rules.check_target("Cost Center", row.cost_center, self.company, where)
 			row.amount = flt(row.amount, digits)
 			if row.amount <= 0:
 				frappe.throw(_("{0}: the amount must be more than zero").format(where))
@@ -61,7 +66,7 @@ class LoadingEvidence(Document):
 					"loading_account": cost.loading_account,
 					"item_code": cost.item_code,
 					"batch_no": cost.batch_no,
-					"component": account.loading_component,
+					"component": component,
 				}
 			)
 		for name, amount in given.items():
