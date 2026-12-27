@@ -96,6 +96,7 @@ OF_EVENT = {
 	"COGS_SALE": COGS,
 	"FACTORY_EXPENSE": FACTORY,
 	"ABSORPTION": FACTORY,
+	"SETTLEMENT": FACTORY,
 	"ADMINISTRATION": ADMINISTRATION,
 }
 OF_COST = {
@@ -116,6 +117,7 @@ STOCK = (  # code, label, the event of the contract that has it
 	("STOCK_OPENING", "Opening Stock", "OPENING_STOCK"),
 	("STOCK_PRODUCTION", "Production", "PRODUCTION"),
 	("STOCK_SOLD", "Goods Sold", None),
+	("STOCK_SETTLED", "Settled Production Cost", "STOCK_SETTLEMENT"),
 	("STOCK_OTHER", "Purchases and Other Movements", None),
 	("STOCK_CLOSING", "Closing Stock", "CLOSING_STOCK"),
 )
@@ -657,6 +659,7 @@ class Statement:
 				row[name] = row.get(name) or (next(iter(known)) if len(known) == 1 else None)
 			if "period" in self.dimensions:
 				row.period = self.period(row)
+		settled = any(row.event == "STOCK_SETTLEMENT" for row in self.stock_rows)
 		self.stock = [Line("STOCK", _("Stock of the Items"), kind="heading")]
 		for suffix, kind, measure in (("", "stock", "source_amount"), ("_QTY", "stock_quantity", "qty")):
 			lines = {
@@ -664,6 +667,7 @@ class Statement:
 					f"{code}{suffix}", _(label) if kind == "stock" else _("{0}, Quantity").format(_(label))
 				)
 				for code, label, _event in STOCK
+				if code != "STOCK_SETTLED" or (settled and kind == "stock")
 			}
 			for member in self.members:
 				sides = {side: self.stock_of(side, member, measure) for side in (PLAN, ACTUAL)}
@@ -703,6 +707,8 @@ class Statement:
 		for row in rows:
 			if row.event == "PRODUCTION":
 				out["STOCK_PRODUCTION"] += flt(row[measure])
+			elif row.event == "STOCK_SETTLEMENT":
+				out["STOCK_SETTLED"] += flt(row[measure])
 			else:
 				ends[row.event, row.item_code][getdate(row.period_start)] = flt(row[measure])
 		for (event, _item), months in ends.items():
@@ -716,9 +722,14 @@ class Statement:
 				continue
 			if measure == "qty" and row.line == QUANTITY:
 				out["STOCK_SOLD"] -= row.amount
-			elif measure != "qty" and row.event in ("COGS", "COGS_SALE"):
+			elif (
+				measure != "qty"
+				and row.event in ("COGS", "COGS_SALE")
+				# the share of the goods sold in a settlement was a cost of the month: it was never in the stock
+				and not (row.component or "").endswith("_SETTLEMENT")
+			):
 				out["STOCK_SOLD"] += row.amount
-		known = ("STOCK_OPENING", "STOCK_PRODUCTION", "STOCK_SOLD")
+		known = ("STOCK_OPENING", "STOCK_PRODUCTION", "STOCK_SOLD", "STOCK_SETTLED")
 		out["STOCK_OTHER"] = out["STOCK_CLOSING"] - sum(out[code] for code in known)
 		return {code: flt(amount, digits) + 0.0 for code, amount in out.items()}
 
@@ -884,7 +895,11 @@ def first(names, shown=10):
 
 def part_name(code):
 	"""What a component is called in the language of the reader."""
-	for end, text in (("_EXPENSE", _("{0}, Expense")), ("_ABSORBED", _("{0}, Loaded on Goods"))):
+	for end, text in (
+		("_EXPENSE", _("{0}, Expense")),
+		("_ABSORBED", _("{0}, Loaded on Goods")),
+		("_SETTLEMENT", _("{0}, Settled")),
+	):
 		if code.endswith(end):
 			kind = code.removesuffix(end)
 			return text.format(_("Not Identified") if kind == NOT_DETAILED else part_name(kind))

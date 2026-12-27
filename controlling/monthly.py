@@ -153,13 +153,16 @@ class Sheet:
 						)
 					},
 					"gl_entry": line.name,
-					"moved": flt(line.amount - line.open, self.digits),
+					"moved": flt(line.amount - line.open - line.settled, self.digits),
 					"linked": self.money(linked),
+					"settled": flt(line.settled, self.digits),
 					"open_amount": self.money(self.units(line.open) - linked),
 					"status": "Held for Review"
 					if held
 					else "Divided in the Ledger"
 					if line.proof == coverage.SPLIT
+					else "Settled"
+					if line.settlement and not self.units(line.open + line.consumed)
 					else "Allocated"
 					if not self.units(line.open)
 					else "Linked to a Sale"
@@ -376,8 +379,23 @@ class Sheet:
 						if pool.loaded or pool.held
 						else ""
 					)
+					+ self.where(key)
 				)
 		return len(self.problems) == before
+
+	def where(self, key):
+		"""What a settlement holds of a source, and which, for whoever is told that it is not free."""
+		held = [
+			line
+			for line in self.lines
+			if line.settlement and (line.account, line.cost_center) == tuple(key[:2])
+		]
+		if not held:
+			return ""
+		return " " + _("({0} settled by {1})").format(
+			self.money(sum(self.units(line.settled) for line in held)),
+			", ".join(sorted({line.settlement for line in held})),
+		)
 
 	def compute(self, keys, decisions):
 		"""The run's own figures of these sources: [(account, center, to items, with what the ledger divided)]."""
@@ -465,7 +483,7 @@ class Sheet:
 		given = self.shares_of(key, rows, eligible) if eligible else None
 		if not eligible:
 			self.problems.append(
-				_("{0}: nothing in the period is open to share").format(", ".join(key))
+				_("{0}: nothing in the period is open to share").format(", ".join(key)) + self.where(key)
 				if pool.ledger
 				else _("{0}: the ledger has no such cost in the period").format(", ".join(key))
 			)
@@ -571,7 +589,7 @@ class Sheet:
 	def add_check(self, key, pool, given, treatment):
 		ledger, moved, eligible = pool.ledger, pool.consumed, self.money(pool.pool_units)
 		linked, loaded, held = pool.direct, pool.loaded, pool.held
-		kept = flt(pool.kept_on_purpose)
+		kept, settled = flt(pool.kept_on_purpose), flt(pool.settled)
 		self.checks.append(
 			{
 				"account": key[0],
@@ -582,8 +600,11 @@ class Sheet:
 				"linked": linked,
 				"loaded": loaded,
 				"held": held,
+				"settled": settled,
 				"retained": kept,
-				"other": flt(ledger - moved - linked - loaded - held - kept - eligible, self.digits),
+				"other": flt(
+					ledger - moved - linked - settled - loaded - held - kept - eligible, self.digits
+				),
 				"eligible": eligible,
 				"given": self.money(given),
 				"remaining": self.money(pool.pool_units - given),

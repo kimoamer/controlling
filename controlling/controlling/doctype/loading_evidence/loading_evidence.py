@@ -3,7 +3,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt, getdate
 
-from controlling import classification, coverage, loading, rules
+from controlling import classification, coverage, loading, rules, settled
 
 
 class LoadingEvidence(Document):
@@ -101,6 +101,12 @@ class LoadingEvidence(Document):
 			frappe.throw(
 				_("Applied runs held cost because of this evidence. Reverse them first: {0}").format(
 					", ".join(sorted(used))
+				)
+			)
+		if found := settled.of_entries(self.company, names, lock=True):
+			frappe.throw(
+				_("Settled goods rest on this evidence. Reverse the settlement first: {0}").format(
+					", ".join(found)
 				)
 			)
 

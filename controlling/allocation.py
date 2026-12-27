@@ -131,19 +131,21 @@ def compute(cycle, from_date, to_date, lock=False, read_again=False, decisions=N
 	if decisions is None:
 		decisions = retained.in_force(cycle.company, from_date, to_date, lock)
 	products = any(s.target_type != COST_CENTER for s in cycle.segments)
+	# what a settlement valued is on the goods at the cost of the month: no other cost answers for that loading
+	lines = [line for line in data.lines if not (line.settlement and line.voucher_type == "Stock Entry")]
 	prior = set()
 	if data.history or any(line.runs for line in data.lines):
 		prior = management_lines.used_by_cycle(cycle.name, from_date, to_date, lock)
 	if products:
-		unread = loading.unread(data.lines, cycle.company, from_date, to_date)
+		unread = loading.unread(lines, cycle.company, from_date, to_date)
 		# a cost nobody proved is on the goods all the same
-		loaded = production.loading_credits(data.lines).union(*(row.credits for row in unread))
+		loaded = production.loading_credits(lines).union(*(row.credits for row in unread))
 
 	def calculate(calc, saved):
 		calc.reserved, calc.prior, calc.decisions = reserved, prior, decisions
 		if products:
 			calc.credits, calc.unread = loaded, unread
-			rows = production.loading_rows(data.lines, cycle.company, saved)
+			rows = production.loading_rows(lines, cycle.company, saved)
 			named = production.named_accounts({row[0] for row in rows}, cycle.company) if rows else {}
 			calc.read_loading(rows, named)
 		return calc.run()
@@ -151,7 +153,7 @@ def compute(cycle, from_date, to_date, lock=False, read_again=False, decisions=N
 	applied = readings(reversed(data.history.runs if data.history else ()))
 	recorded = readings(data.reversed_runs or ()) if products else {}
 	recorded = {voucher: rows for voucher, rows in recorded.items() if voucher not in applied}
-	changes = production.reading_changes(data.lines, cycle.company, recorded) if recorded else {}
+	changes = production.reading_changes(lines, cycle.company, recorded) if recorded else {}
 	today = {voucher: rows for voucher, rows in recorded.items() if voucher not in changes}
 	then, now = {**recorded, **applied}, {**today, **applied}
 	out = calculate(calc, now if read_again else then)
@@ -299,6 +301,7 @@ class Calculation:
 		}
 		# holder: {(account, center, origin, month of the ledger line): units}
 		self.received = defaultdict(lambda: defaultdict(int))
+		self.settlements = set()  # the Production Cost Settlements that hold cost the steps take from
 		self.temporary = capabilities.temporary_allocation(cycle.company, from_date, to_date, lock)
 		self.sales = None  # sales invoice rows of the period, read when a step divides items among customers
 		self.out = frappe._dict(
@@ -353,6 +356,8 @@ class Calculation:
 							"{0}, {1}: {2} goods already carry went with the cost to centers no later step takes on to products. It was not left out of any product."
 						).format(self.where(center, month), account, self.money(sum(holds.values())))
 					)
+		if self.settlements:
+			out.review.append(self.explain_settled())
 		out.moved = self.money(sum(self.taken.values()))
 		out.temporary_allocation = self.temporary.reference
 		if self.temporary.problem and any(s.temporary for s in out.segments):
@@ -497,8 +502,12 @@ class Calculation:
 				amount = self.units(line.amount)
 				key = (line.name, line.account, line.cost_center, line.cost_center)
 				left = self.units(line.open) - self.taken[line.name] - self.kept[key]
+				settled = self.units(line.settled)
 				totals["ledger"] += amount
-				totals["consumed"] += amount - left
+				totals["consumed"] += amount - left - settled
+				if line.settlement:
+					totals["settled"] = totals.get("settled", 0) + settled
+					self.settlements.add(line.settlement)
 				if self.temporary.covers(line):
 					totals["temporary"] += left
 				elif HELD & set(line.reasons):
@@ -625,6 +634,11 @@ class Calculation:
 				decision,
 				gone,
 			)
+
+	def explain_settled(self):
+		return _(
+			"{0} gave cost of these sources to the goods it was spent on, so it is not allocated again. Of a cost it kept for the period, what was released there may be."
+		).format(", ".join(sorted(self.settlements)))
 
 	def covers(self, segment, line):
 		return self.within(COST_CENTER, segment.source, line.cost_center) and (
@@ -988,7 +1002,7 @@ class Calculation:
 			if not runs or not steps or line.name in self.held_before:
 				continue
 			amount = self.units(line.amount) - self.reserved.get(line.name, 0)
-			moved = self.units(line.amount) - self.units(line.open)
+			moved = self.units(line.amount) - self.units(line.open) - self.units(line.settled)
 			if amount <= 0 or moved == amount:
 				continue
 			# a run over more than this period may have held the line for loading this period does not show
@@ -1605,6 +1619,8 @@ class Calculation:
 			return _("The share of the source is smaller than the smallest unit of the currency.")
 		if any(s.pool_lines and not s.pool_units for s in segments):
 			return _("The source lines add up to zero in this period.")
+		if self.settlements:
+			return self.explain_settled()
 		if any(s.temporary or s.loaded or s.held or s.direct or s.kept_on_purpose for s in segments):
 			return _("Every amount of the sources is held, direct or split elsewhere; see the steps.")
 		if runs:

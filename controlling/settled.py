@@ -5,14 +5,31 @@ balance of stock. It reads the lines kept with the settlement; the calculation i
 A settlement counts from its approval until it is reversed, whatever came of its documents meanwhile: a cost that waits
 for them is not given to anybody else."""
 
+from collections import defaultdict
 from fractions import Fraction
 
 import frappe
 from frappe.utils import flt, getdate
 
 from controlling import coverage, settlement, variance
-from controlling.settlement import CLAIM, EXPENSE, LINE, LOADING, MOVEMENT, SALE, SETTLEMENT, SOURCE, STOCK
+from controlling.settlement import (
+	CLAIM,
+	DOCUMENT,
+	EXPENSE,
+	JOURNAL,
+	LINE,
+	LOADING,
+	MOVEMENT,
+	POLICY,
+	RECONCILIATION,
+	SALE,
+	SETTLEMENT,
+	SOURCE,
+	STOCK,
+)
 
+PART = " Settlement"  # at the end of the name of a part of a cost
+DONE = ("Completed", "Needs Review")  # all its documents are posted, whatever was found since
 FIELDS = (
 	"kind",
 	"posting_date",
@@ -32,6 +49,11 @@ FIELDS = (
 	"customer",
 	"sales_channel",
 )
+
+
+def part_of(component):
+	"""The part of the cost of goods that came with a settlement: of the gas, say, what the rate did not put on them."""
+	return f"{component}{PART}"
 
 
 def insert(doc, figures):
@@ -268,6 +290,166 @@ def settled_by(company, account, cost_center, date, lock=False):
 		(settlement.source_key(month, account, cost_center),),
 	)
 	return found[0][0] if found else None
+
+
+def of_entries(company, entries, lock=False):
+	"""The settlements in effect that valued what these stock entries made."""
+	if not entries:
+		return []
+	# whoever approves a settlement holds the company, so neither is decided while the other is
+	if lock:
+		frappe.db.get_value("Company", company, "name", for_update=True)
+	return frappe.db.sql_list(
+		f"""select distinct l.settlement from `tab{LINE}` l where l.company = %s and l.kind = %s and l.voucher_no in %s
+			and l.settlement in (select parent from `tab{CLAIM}` where active_key is not null)
+		order by l.settlement{" lock in share mode" if lock else ""}""",
+		(company, LOADING, tuple(entries)),
+	)
+
+
+def own_accounts(company):
+	"""{(voucher type, voucher): the account its share of the goods sold was reclassified to, or None}, of every document a
+	settlement posted."""
+	policies = dict(
+		frappe.db.sql(
+			f"""select s.name, p.sold_account from `tab{SETTLEMENT}` s join `tab{POLICY}` p on p.name = s.policy
+			where s.company = %s and p.reclassify_sold = 1""",
+			company,
+		)
+	)
+	return {
+		voucher: policies.get(name) if voucher[0] == JOURNAL else None
+		for voucher, name in settlement.vouchers_of(company).items()
+	}
+
+
+def sold(company, from_date, to_date, lines):
+	"""{GL Entry: [{settlement, component, voucher_type, voucher_no, row, amount}]}: which sale the difference on these
+	entries belongs to. The financial statement keeps it where it was posted: on the account the difference of the goods
+	sold was reclassified to, else on the cost itself, less what was put on goods.
+
+	Of the settlements whose documents are posted and whose month is wholly in the period."""
+	names = [
+		name
+		for name, (start, end) in in_effect(company, from_date, to_date).items()
+		if getdate(from_date) <= start and end <= getdate(to_date)
+	]
+	done = names and frappe.get_all(
+		SETTLEMENT, {"name": ("in", names), "status": ("in", DONE)}, ["name", "policy"], order_by="name"
+	)
+	if not done:
+		return {}
+	names = [row.name for row in done]
+	by_voucher, by_name = defaultdict(list), {line.name: line for line in lines}
+	for line in lines:
+		by_voucher[line.voucher_type, line.voucher_no].append(line)
+	journals = dict(
+		frappe.get_all(
+			DOCUMENT,
+			{"parent": ("in", names), "document_type": JOURNAL, "document": ("is", "set")},
+			["parent", "document"],
+			as_list=True,
+		)
+	)
+	taken, sales = defaultdict(list), defaultdict(list)
+	for row in frappe.db.sql(
+		f"""select settlement, kind, expense_account, cost_center, component, ledger_entry, released, settled amount,
+			voucher_type, voucher_no, voucher_detail_no from `tab{LINE}`
+		where settlement in %s and kind in %s order by posting_date, voucher_no, name""",
+		(names, (EXPENSE, SALE)),
+		as_dict=True,
+	):
+		key = row.settlement, row.expense_account, row.cost_center
+		(sales if row.kind == SALE else taken)[key].append(row)
+	out = defaultdict(list)
+	for name, policy in ((row.name, row.policy) for row in done):
+		keys = sorted(key for key in sales if key[0] == name)
+		if journal := journals.get(name):
+			account = frappe.db.get_value(POLICY, policy, "sold_account")
+			entries = [line for line in by_voucher[JOURNAL, journal] if line.account == account]
+			groups = [
+				([row for key in keys for row in sales[key]], [(line, line.amount) for line in entries])
+			]
+		else:
+			groups = [
+				(
+					sales[key],
+					[
+						(by_name[row.ledger_entry], by_name[row.ledger_entry].amount - flt(row.released))
+						for row in taken[key]
+						if row.ledger_entry in by_name
+					],
+				)
+				for key in keys
+			]
+		for rows, entries in groups:
+			for entry, row, amount in filled(rows, entries):
+				out[entry.name].append(
+					frappe._dict(
+						settlement=name,
+						component=row.component,
+						voucher_type=row.voucher_type,
+						voucher_no=row.voucher_no,
+						row=row.voucher_detail_no,
+						amount=amount,
+					)
+				)
+	return out
+
+
+def filled(rows, entries):
+	"""[(entry, row, amount)]: the amounts of the rows, placed on the entries one after another as far as each goes."""
+	room = [[entry, amount] for entry, amount in entries if amount > 0] or [[e, a] for e, a in entries[:1]]
+	out = []
+	for row in rows if room else ():
+		left = flt(row.amount, 9)
+		while abs(left) > 1e-9:
+			entry, free = room[0]
+			part = left if left < 0 or len(room) == 1 else min(left, free)
+			if part:
+				out.append((entry, row, part))
+			room[0][1] = free - part
+			left = flt(left - part, 9)
+			if len(room) > 1 and room[0][1] <= 1e-9:
+				room.pop(0)
+	return out
+
+
+def behind(company, documents):
+	"""{voucher type: names} of all that holds the difference of the goods these documents sold."""
+	if not documents:
+		return {}
+	names = frappe.db.sql_list(
+		f"""select distinct l.settlement from `tab{LINE}` l join `tab{SETTLEMENT}` s on s.name = l.settlement
+		where l.company = %s and l.kind = %s and l.voucher_no in %s and s.docstatus = 1 and s.status in %s""",
+		(company, SALE, tuple(documents), DONE),
+	)
+	out = defaultdict(set)
+	if not names:
+		return out
+	for kind, name in frappe.db.sql(
+		f"""select voucher_type, voucher_no from `tab{LINE}` where settlement in %s and kind = %s
+		union select document_type, document from `tab{DOCUMENT}` where parent in %s and document_type = %s
+			and ifnull(document, '') != ''""",
+		(names, EXPENSE, names, JOURNAL),
+	):
+		out[kind].add(name)
+	return out
+
+
+def on_stock(reconciliations):
+	"""{(reconciliation, item, warehouse): {component: amount}} of those a settlement posted."""
+	if not reconciliations:
+		return {}
+	out = defaultdict(lambda: defaultdict(float))
+	for voucher, item, warehouse, component, amount in frappe.db.sql(
+		f"""select voucher_no, item_code, warehouse, component, sum(settled) from `tab{LINE}`
+		where kind = %s and voucher_type = %s and voucher_no in %s
+		group by voucher_no, item_code, warehouse, component""",
+		(STOCK, RECONCILIATION, tuple(reconciliations)),
+	):
+		out[voucher, item, warehouse][component] += flt(amount)
+	return {key: dict(parts) for key, parts in out.items()}
 
 
 def by_day(company, from_date, to_date, centers=None, lock=False):
