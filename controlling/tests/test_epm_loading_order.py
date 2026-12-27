@@ -17,13 +17,20 @@ from unittest.mock import patch
 import frappe
 
 from controlling.tests import test_epm_guards as g
+from controlling.tests.test_epm_review import unproven
 
 
 class TestEPMLoadingOrder(TestCase):
+	"""In a month that is not proven whole; see the class below for one that is."""
+
+	proven = False
+
 	def preview(self, wages, other, order):
 		case = g.TestLoadedCostAcrossSteps()
 		try:
 			case.setUp()
+			if not self.proven:
+				unproven(case)
 			case.fx.components = {"Wages": wages, "Other": other}
 			case.fx.gl.lines = [
 				g.entry("GL-W", 1000, account="Wages", report_type=g.coverage.PL),
@@ -81,3 +88,16 @@ class TestEPMLoadingOrder(TestCase):
 
 	def test_one_component_variance_stays_pending_across_steps(self):
 		self.check_orders("Labour", "Labour", (400, 1400, 0))
+
+
+class TestProvenMonth(TestCase):
+	"""Since 0.12.0: every cost on goods of the month is proven, so what is left of a loaded cost is allocated."""
+
+	def test_the_rest_of_a_loaded_cost_is_free(self):
+		case = TestEPMLoadingOrder()
+		case.proven = True
+		case.check_orders("Labour", "Rent", (400, 0, 1400))
+		case.check_orders("Labour", None, (400, 0, 1400))
+		case.check_orders("Labour", "Labour", (400, 0, 1400))
+		# whose cost the 400 is, is still not known where no account has the component
+		case.check_orders(None, None, (0, 400, 1400))

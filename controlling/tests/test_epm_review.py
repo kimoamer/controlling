@@ -103,6 +103,14 @@ def to(sequence, target, target_type=ITEM, value=1):
 	return D(sequence=sequence, target=target, target_type=target_type, value=value, fixed_amount=0)
 
 
+def unproven(case):
+	"""Since 0.12.0 the rest of a loaded cost is free in a month whose cost on goods is all proven. In any other month it
+	waits, as it did before in every month: a test of what waits, or of what a run held, is about such a month."""
+	change = patch.object(allocation.Calculation, "proven", return_value=False)
+	change.start()
+	case.addCleanup(change.stop)
+
+
 class Review(TestCase):
 	period = g.START, g.END
 

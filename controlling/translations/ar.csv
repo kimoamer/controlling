@@ -800,5 +800,9 @@ Coverage,التغطية
 Source Key,مفتاح المصدر
 Parent Key,مفتاح الأصل
 "{0}, {1}: approved evidence says {2} of this account is on goods, {3} more than its cost of the month. Reconcile the evidence with the ledger.",{0}، {1}: دليل التحميل المعتمد يقول إن {2} من هذا الحساب محمّلة على البضاعة، بزيادة {3} عن تكلفته في الشهر. طابق الدليل مع الأستاذ.
-"{0}: {1} held for review, since evidence puts more on goods than the ledger's cost of the accounts it names.",{0}: {1} محتجزة للمراجعة، لأن دليل التحميل يضع على البضاعة أكثر من تكلفة الحسابات التي يسميها في الأستاذ.
+"{0}: {1} held for review, since goods carry more than the ledger's cost of the accounts it came from.",{0}: {1} محتجزة للمراجعة، لأن البضاعة تحمل أكثر من تكلفة الحسابات التي جاء منها التحميل في الأستاذ.
+"{0}, {1}: {2} in the ledger, {3} of it already in the value of goods. Every cost on goods of the month is proven, so the rest, {4}, is an expense of the month and may be allocated.",{0}، {1}: {2} في الأستاذ، منها {3} محمّلة بالفعل على قيمة البضاعة. كل تكلفة على بضاعة الشهر مثبتة، لذلك فالباقي {4} مصروف للشهر ويمكن توزيعه.
+"Goods made after {0} may carry cost that it gave to the products. Reverse it and run the period again.",قد تحمل البضاعة المصنّعة بعد {0} تكلفة وزّعها على المنتجات بالفعل. اعكسه ثم شغّل الفترة من جديد.
+Loading Without Cost,تحميل بلا تكلفة مقابلة
+"{0}, {1}: {2} came after an applied run met the loading of its period. Every cost on goods of the month is proven, so it is allocated.",{0}، {1}: {2} وصلت بعد تشغيل مطبّق غطّى تحميل فترته. كل تكلفة على بضاعة الشهر مثبتة، لذلك تُوزَّع.
 "{0}, {1}: approved evidence says {2} of this account is on goods already.",{0}، {1}: دليل التحميل المعتمد يقول إن {2} من هذا الحساب محمّلة على البضاعة بالفعل.

@@ -16,6 +16,14 @@ is refreshed before it is approved when its figures are others now.
 - An applied run records which account it held that loading on. A run approved before does not say, and none is made up
   for it: see rule 25 in [docs/integration.md](docs/integration.md).
 
+### Changed
+- *Allocation Run*: what is left of a cost loaded on goods is allocated once every cost on goods of its month is proven,
+  by ERPNext's marks or *Loading Evidence*, and the run has the whole month. 240 of 400 on the goods leaves 160 for the
+  products instead of holding it. In any other month it waits for review as before. **This changes the figures of new
+  runs** on every version of ERPNext, for cycles that give such an account to products: rule 26 in
+  [docs/integration.md](docs/integration.md) says what is proven and how to keep idle cost off the products.
+- Starting a period that is applied already says so when goods made since then carry cost that nothing answers for.
+
 ## 0.11.2 - 2026-12-27
 
 No new field or document, and nothing is posted.

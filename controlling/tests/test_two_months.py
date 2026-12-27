@@ -13,6 +13,7 @@ from frappe.utils import flt
 
 from controlling import management_lines
 from controlling.tests import demo, orders, sales
+from controlling.tests.test_epm_review import unproven
 
 NOV = {"from_date": "2026-11-01", "to_date": "2026-11-30"}
 DEC = {"from_date": "2026-12-01", "to_date": "2026-12-21"}
@@ -23,6 +24,9 @@ HOLDS = ("loaded", "pending_review", "unclassified_held")
 
 
 class TestTwoMonths(FrappeTestCase):
+	"""Of months that are not proven whole, where what is left of a loaded cost is held for review and recorded. The same in
+	a proven month: test_loading_compatibility.TestTheRest and test_epm_holds.TestProvenMonths."""
+
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -41,6 +45,7 @@ class TestTwoMonths(FrappeTestCase):
 	def setUp(self):
 		frappe.db.savepoint("two_months")
 		self.addCleanup(frappe.db.rollback, save_point="two_months")
+		unproven(self)
 
 	def produce(self, month, hours, rate=10, sold=True, day=2):
 		"""Ten made, sold in the month; the operation loads hours x rate."""

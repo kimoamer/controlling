@@ -561,30 +561,43 @@ class TestLoadedCostAcrossSteps(TestCase):
 		)
 		policy.targets.append(D(sequence=2, target_type="Item", target="SKU-C", value=100, fixed_amount=0))
 
+	def months(self):
+		"""What waits of the 20,000 no operation loaded: all of it, or nothing in a month whose cost on goods is all
+		proven (0.12.0)."""
+		for proven, held in ((False, 20000), (True, 0)):
+			with (
+				self.subTest(proven=proven),
+				patch.object(allocation.Calculation, "proven", return_value=proven),
+			):
+				yield held
+
 	def test_control_single_step_with_other_cost(self):
 		self.fx.gl.lines.append(entry("R", 30000, account="Rent"))
-		result = self.preview(self.policy())
-		step = result.segments[0]
-		self.assertEqual((step.loaded, step.held, result.moved), (80000, 20000, 30000))
-		self.assertEqual({r.gl_entry for r in result.lines if r.gl_entry}, {"R"})
+		for held in self.months():
+			result = self.preview(self.policy())
+			step = result.segments[0]
+			self.assertEqual((step.loaded, step.held, result.moved), (80000, held, 50000 - held))
+			self.assertEqual({r.gl_entry for r in result.lines if r.gl_entry}, {"R"} if held else {"R", "W"})
 
 	def test_same_cost_revisited_by_second_step(self):
 		policy = self.policy()
 		self.item_step(policy)
-		result = self.preview(policy)
-		self.assertEqual((result.segments[0].loaded, result.segments[0].held), (80000, 20000))
-		self.assertEqual(result.segments[1].allocated, 0)
+		for held in self.months():
+			result = self.preview(policy)
+			self.assertEqual((result.segments[0].loaded, result.segments[0].held), (80000, held))
+			self.assertEqual(result.segments[1].allocated, 0)
 
 	def test_department_then_item_keeps_the_origin(self):
 		policy = self.policy("Cost Center")
 		policy.targets = [D(sequence=1, target_type="Cost Center", target="A", value=100, fixed_amount=0)]
 		self.item_step(policy, "A", allocation.EARLIER)
-		result = self.preview(policy)
-		# the move to A is a management transfer, allowed; the item step finds what goods already carry
-		self.assertEqual(result.segments[0].allocated, 100000)
-		self.assertEqual((result.segments[1].loaded, result.segments[1].held), (80000, 20000))
-		self.assertEqual(result.segments[1].allocated, 0)
-		self.assertEqual(result.moved, 100000)  # shown once, not 200,000
+		for held in self.months():
+			result = self.preview(policy)
+			# the move to A is a management transfer, allowed; the item step finds what goods already carry
+			self.assertEqual(result.segments[0].allocated, 100000)
+			self.assertEqual((result.segments[1].loaded, result.segments[1].held), (80000, held))
+			self.assertEqual(result.segments[1].allocated, 20000 - held)
+			self.assertEqual(result.moved, 100000)  # shown once, not 200,000
 
 	def test_unclassified_account_is_held_and_named(self):
 		self.fx.components["Wages"] = None

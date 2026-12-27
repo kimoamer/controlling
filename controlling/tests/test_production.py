@@ -427,10 +427,11 @@ class TestProduction(FrappeTestCase):
 		merge, products = run.segments[0], run.segments[2]
 		# the transfer between departments is allowed in full: 1,300 and 500 reach Processing
 		self.assertEqual((merge.allocated, run.segments[1].allocated), (1300, 500))
-		# at the items: 400 of Preparation's salaries is in the goods, 600 waits; Packing's and the rent go on
-		self.assertEqual((products.loaded, products.held, products.allocated), (400, 600, 800))
+		# at the items: 400 of Preparation's salaries is in the goods and stays there; the other 600, Packing's and the
+		# rent go on, since the only entry of the month is proven
+		self.assertEqual((products.loaded, products.held, products.allocated), (400, 0, 1400))
 		items = {s.target: s.amount for s in run.shares if s.sequence == 3}
-		self.assertEqual(sorted(items.values()), [400, 400])
+		self.assertEqual(sorted(items.values()), [700, 700])
 		self.assertTrue(any("Preparation" in note and "600" in note for note in run.review_notes.split("\n")))
 
 		# a part sold or kept in stock changes nothing: the loading is already in the goods' value either way
@@ -450,7 +451,7 @@ class TestProduction(FrappeTestCase):
 				}
 			],
 		)
-		self.assertEqual(self.preview().segments[2].allocated, 800)
+		self.assertEqual(self.preview().segments[2].allocated, 1400)
 
 		books = self.books()
 		run.reload()
@@ -466,11 +467,14 @@ class TestProduction(FrappeTestCase):
 		for sequence in (1, 2, 3):
 			self.assertEqual(sum(line.amount for line in lines if line.sequence == sequence), 0)
 		to_items = [line for line in lines if line.holder_type == "Item"]
-		self.assertEqual(sum(line.amount for line in to_items), 800)
+		self.assertEqual(sum(line.amount for line in to_items), 1400)
 		by_origin = defaultdict(float)
 		for line in to_items:
 			by_origin[line.origin_cost_center.split(" - ")[0], line.account.split(" - ")[0]] += line.amount
-		self.assertEqual(dict(by_origin), {("Packing", "Salary"): 500, ("Preparation", "Office Rent"): 300})
+		self.assertEqual(
+			dict(by_origin),
+			{("Packing", "Salary"): 500, ("Preparation", "Office Rent"): 300, ("Preparation", "Salary"): 600},
+		)
 		# each ledger line is taken at most once, at its source
 		for gl, moved in frappe.db.sql(
 			"""select gl_entry, sum(-amount) from `tabManagement Accounting Line Item`
@@ -483,7 +487,7 @@ class TestProduction(FrappeTestCase):
 		run.reload().cancel()
 		self.assertEqual(self.books(), books)
 		again = self.preview()
-		self.assertEqual((again.segments[2].loaded, again.segments[2].held, again.moved), (400, 600, 1800))
+		self.assertEqual((again.segments[2].loaded, again.segments[2].held, again.moved), (400, 0, 1800))
 
 	def test_classification_changed_between_preview_and_approval(self):
 		self.through_a_department()
@@ -530,8 +534,8 @@ class TestProduction(FrappeTestCase):
 			return tuple(sum(s.get(f) for s in doc.segments) for f in fields), doc
 
 		for salary, expected in (
-			# labour is classified: it meets the loading, rent has no part in it and moves
-			("Labour", (400, 600, 0, 300, 300)),
+			# labour is classified: it meets the loading, and what is left of it moves, as does the rent
+			("Labour", (400, 0, 0, 900, 900)),
 			# nothing is classified: the 400 is held once, shared by cost, never per step; on the salaries alone where
 			# a paper names them
 			(None, (0, 0, 400, 900, 900)),
@@ -588,9 +592,9 @@ class TestProduction(FrappeTestCase):
 		step = run.segments[0]
 		self.assertEqual(
 			(step.ledger, step.loaded, step.pending_review, step.unclassified_held, step.allocated),
-			(1300, 400, 600, 0, 300),
+			(1300, 400, 0, 0, 900),
 		)
-		self.assertEqual((run.segments[1].allocated, run.moved), (200, 500))
+		self.assertEqual((run.segments[1].allocated, run.moved), (200, 1100))
 		run.submit()
 		self.assertEqual(self.books(), books)  # nothing posted, no stock moved
 		applied = frappe.get_all("Management Accounting Line Item", {"allocation_run": run.name}, ["amount"])
@@ -611,7 +615,7 @@ class TestProduction(FrappeTestCase):
 		again = frappe.get_doc(doctype="Allocation Run", cycle=policy.name, **APRIL).insert()
 		self.assertEqual(
 			[(s.loaded, s.pending_review, s.allocated) for s in again.segments],
-			[(400, 600, 300), (0, 0, 200)],
+			[(400, 0, 900), (0, 0, 200)],
 		)
 		self.assertEqual(again.fingerprint, run.fingerprint)
 		again.submit()
@@ -629,9 +633,9 @@ class TestProduction(FrappeTestCase):
 		)["result"]
 		item = next(frappe._dict(r) for r in rows if isinstance(r, dict) and r.get("key_1") == PRODUCT)
 		# the loading reaches the item once, in cost of goods sold (200 of it); the 200 in stock is no cost of
-		# the period; the 600 pending stays on Preparation, unattributed
-		self.assertEqual((flt(item.net), flt(item.cogs), flt(item.overhead)), (1000, 400, 500))
-		self.assertEqual(flt(item.profit), 100)
+		# the period; the 600 of wages that no operation took is overhead of the period
+		self.assertEqual((flt(item.net), flt(item.cogs), flt(item.overhead)), (1000, 400, 1100))
+		self.assertEqual(flt(item.profit), -500)
 
 	def test_credit_for_loading_never_reaches_products(self):
 		"""The ledger credits operating cost loaded on goods on the goods' center: that credit is the loading
@@ -650,7 +654,7 @@ class TestProduction(FrappeTestCase):
 			[(1, PRODUCT, {}), (2, PRODUCT, {})],
 		)
 		run = frappe.get_doc(doctype="Allocation Run", cycle=policy.name, **APRIL).insert()
-		self.assertEqual((run.segments[0].loaded, run.segments[0].allocated), (400, 0))
+		self.assertEqual((run.segments[0].loaded, run.segments[0].allocated), (400, 600))
 		credit = frappe.db.sql(
 			"""select sum(debit - credit) from `tabGL Entry` where company = %s and cost_center = 'Main - TPRD'
 			and voucher_type = 'Stock Entry' and is_cancelled = 0 and account = 'Expenses Included In Valuation - TPRD'""",

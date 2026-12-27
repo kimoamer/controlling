@@ -177,7 +177,7 @@ class TestJanuary(January):
 
 	def test_c01_loaded_once(self):
 		"""28,000 made, 300 of 400 sold: the 10,000 of operating cost is in the goods, and goes to no product
-		again. What no hour used, 600, stays a cost of the period on the factory's center."""
+		again. What no hour used, 600, is a cost of the period on the factory's center, until a policy gives it on."""
 		made = [(entry.fg_completed_qty, entry.total_incoming_value) for entry in self.entries]
 		self.assertEqual(made, [(200, 12000), (200, 16000)])
 		stock = frappe.db.sql(
@@ -198,7 +198,7 @@ class TestJanuary(January):
 		}
 		self.assertEqual(centers[self.full("Preparation")].result, 600)
 
-		# a policy that would give the factory's cost to the products finds it already in them
+		# a policy that would give the factory's cost to the products finds 10,000 already in them, and gives the 600
 		books = self.books()
 		run = self.preview(
 			demo.cycle(
@@ -217,9 +217,9 @@ class TestJanuary(January):
 		)
 		step = run.segments[0]
 		self.assertEqual(
-			(step.ledger, step.loaded, step.pending_review, step.allocated), (10600, 10000, 600, 0)
+			(step.ledger, step.loaded, step.pending_review, step.allocated), (10600, 10000, 0, 600)
 		)
-		self.assertEqual((run.status, run.moved), ("Blocked", 0))
+		self.assertEqual((run.status, run.moved), ("Preview", 600))
 		self.assertEqual(self.books(), books)
 
 	def test_c02_freight_links(self):
@@ -518,7 +518,8 @@ class TestAfterApproval(January):
 
 	def test_c05_manufacture_entry_cancelled(self):
 		"""Ten hours more: the goods carry 11,000, more than the 5,000 of wages and 2,000 of energy. The 700 over may
-		be the telephone's, so that much of its 1,000 waits, and 300 goes to the products."""
+		be the telephone's, so that much of its 1,000 waits. Its other 300 and the 300 of the factory's cost that the
+		goods do not carry go to the products."""
 		orders.needs_marks(self, "an entry with approved evidence cannot be cancelled")
 		entry = self.make(A, 40, hours=10, start="2026-01-10 08:00:00")
 		demo.journal(self.company, "2026-01-26", "Telephone Expenses", {"Preparation": 1000})
@@ -538,7 +539,7 @@ class TestAfterApproval(January):
 		run = self.preview(cycle).submit()
 		step = run.segments[0]
 		self.assertEqual(
-			(step.loaded, step.pending_review, step.unclassified_held, step.allocated), (10300, 300, 700, 300)
+			(step.loaded, step.pending_review, step.unclassified_held, step.allocated), (10300, 0, 700, 600)
 		)
 		entry.reload().cancel()
 		again = self.preview(cycle)
@@ -552,7 +553,7 @@ class TestAfterApproval(January):
 		again.refresh_preview()
 		step = again.segments[0]
 		self.assertEqual(
-			(step.loaded, step.pending_review, step.unclassified_held, step.allocated), (10000, 600, 0, 1000)
+			(step.loaded, step.pending_review, step.unclassified_held, step.allocated), (10000, 0, 0, 1600)
 		)
 
 	def test_c05_freight_linked_after_approval(self):

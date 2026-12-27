@@ -126,5 +126,10 @@ def start(cycle, from_date, to_date):
 		doc = frappe.get_doc("Allocation Cycle", cycle)
 		result = allocation.compute(doc, from_date, to_date)
 		if result.nothing_to_allocate:
+			if result.unanswered:
+				advice = _(
+					"Goods made after {0} may carry cost that it gave to the products. Reverse it and run the period again."
+				).format(applied)
+				frappe.msgprint([*result.unanswered, advice], title=_("Loading Without Cost"), as_list=True)
 			return applied
 	return run.insert().name

@@ -76,8 +76,10 @@ what is available.
    When nothing moves, the run says why: taken by an earlier run, below one coin, or sources adding up to zero.
 10. To products (any beneficiary that is not a cost center), a department's cost of one component (labour,
     say) is matched with what its operations loaded on goods for that component in the period. That part is
-    already in the value of goods, sold or in stock, and goes to no product again; the difference is held for
-    review, never allocated in silence. This is decided once, before the steps (0.6.2): cost any step may take
+    already in the value of goods, sold or in stock, and goes to no product again. The difference is allocated in a
+    month that is proven whole, and held for review in any other, never in silence: the review notes give the
+    cost, what the goods carry of it and the rest (0.12.0, see 26; until then it was held in every month).
+    This is decided once, before the steps (0.6.2): cost any step may take
     is summed by the department it was posted in, account and component, and what is reserved goes with the
     cost, wherever earlier steps move it (13).
     What one step leaves out stays out for the rest of the cycle. An account with no
@@ -179,6 +181,20 @@ what is available.
     loading: nothing of another account is held for it. The run records the account beside the loading it met. A run
     approved before kept only the component: what may still be open of one account is what is left had the run met all
     of it, and the remainder is shared by cost as before.
+
+26. A month is proven whole for a department when the run's period has all of its days, every operating cost put on
+    goods in it is marked by ERPNext with a known department and component or proven by *Loading Evidence*, and no
+    mark is a corrective cost without its operation (0.12.0). What is left of a loaded cost is then on no goods: idle
+    hours, a rate below the cost. It is an expense of the month, and a cycle that takes the account gives it to the
+    products. One entry nobody proved holds the rest again, for all departments; loading of an unknown component,
+    for its department. A part of a month always waits, since its other days may load more.
+    - Never more than the cost less all that goods carry: where goods carry more of one account or component than the
+      ledger has, the rest of the department's other loaded cost waits for as much, and the notes say so.
+    - To keep idle cost off the products, leave the account out of the cycle, or give it to a cost center.
+    - Prove and close production before the run. Goods made after it take cost the run already gave away. Starting the
+      period again names those entries; reverse the run and run the period again.
+    - Applied runs change nothing, and what a run of an earlier version held stays held until it is reversed. A preview
+      with other figures now is refused at approval, as after any other change, until it is refreshed.
 
 A user who cannot read the whole ledger of the company cannot run an allocation. Dividing among customers also needs
 every sales invoice of the period.

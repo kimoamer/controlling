@@ -14,7 +14,7 @@ from math import floor
 
 import frappe
 from frappe import _
-from frappe.utils import flt, getdate
+from frappe.utils import flt, get_last_day, getdate
 
 from controlling import capabilities, channels, coverage, drivers
 
@@ -276,6 +276,8 @@ class Calculation:
 		# operating cost already put on goods, by the month of its stock entry:
 		# {(department, component, month): units}, {(department, month): units}
 		self.loading, self.loading_unknown, self.loading_nowhere = {}, {}, 0
+		# (department, or None where it is not known, month) of loading whose component or department nobody says
+		self.vague = set()
 		self.components = {}  # account: the workstation rate component it pays for
 		self.credits = set()  # GL Entry: the ledger's credit for operating cost loaded on goods
 		self.unread = []  # rows of loading.unread: cost on goods that nobody can say the origin of
@@ -290,7 +292,14 @@ class Calculation:
 		self.temporary = capabilities.temporary_allocation(cycle.company, from_date, to_date)
 		self.sales = None  # sales invoice rows of the period, read when a step divides items among customers
 		self.out = frappe._dict(
-			segments=[], shares=[], customer_shares=[], lines=[], problems=[], review=[], holds=[]
+			segments=[],
+			shares=[],
+			customer_shares=[],
+			lines=[],
+			problems=[],
+			review=[],
+			holds=[],
+			unanswered=[],
 		)
 
 	def units(self, amount):
@@ -508,6 +517,9 @@ class Calculation:
 		from controlling import production
 
 		self.loading_read = rows
+		for voucher, center, component, _amount in rows or ():
+			if not center or not component:
+				self.vague.add((center or None, coverage.month(self.dates[voucher])))
 		if self.data.history:
 			rows = self.leave_out_met(rows)
 		months = defaultdict(list)
@@ -521,7 +533,10 @@ class Calculation:
 			for center, amount in unknown.items():
 				if self.units(amount) > 0:
 					self.loading_unknown[center, month] = self.units(amount)
+					self.vague.add((center, month))
 			self.loading_nowhere += self.units(nowhere)
+			if nowhere:
+				self.vague.add((None, month))
 		self.name_accounts(named or {})
 
 	def name_accounts(self, named):
@@ -792,7 +807,7 @@ class Calculation:
 			names = [f"{voucher} {self.money(-units)}" for units, voucher in sorted(entries)]
 			if len(names) > SHOWN:
 				names[SHOWN:] = [_("{0} more").format(len(names) - SHOWN)]
-			self.out.review.append(
+			self.out.unanswered.append(
 				_(
 					"{0}, {1}, {2}: {3} loaded on goods that no cost of the month answers for: {4}. It stays in its month for review, and no other month is held for it."
 				).format(
@@ -803,6 +818,7 @@ class Calculation:
 					", ".join(names),
 				)
 			)
+		self.out.review += self.out.unanswered
 
 	def unproven_readings(self, runs, recorded):
 		"""Notes on reversed runs that kept no reading of an entry of theirs that is still in the period."""
@@ -959,18 +975,32 @@ class Calculation:
 					).format(*origin[:2], self.money(units + free), line.voucher_no)
 				)
 
+	def proven(self, center, month):
+		"""Whether all that goods of the month took of the department's cost is known: the run has the whole month, every
+		cost on goods of the month is marked by ERPNext or proven by evidence, and the department's is of a known
+		component. Then what is left of the cost is on no goods, and is an expense of the month."""
+		first = getdate(f"{month}-01")
+		return (
+			getdate(self.from_date) <= first
+			and get_last_day(first) <= getdate(self.to_date)
+			and not self.vague & {(center, month), (None, month)}
+			and not any(coverage.month(row.posting_date) == month for row in self.unread)
+		)
+
 	def plan_loading(self):
 		"""Decide once, before any step, what of each department's cost goods already carry.
 
 		Ledger lines any step may take are summed by the department they were posted in (their origin), by their
-		calendar month, and by the component their account is loaded through (labour, say), whatever the order or the account filters
-		of the steps. Loading whose evidence names the account is met by that account alone, whatever component it
-		has now: what it has no cost for is of no other account. For each component the classified accounts together
-		meet the other loading: that much is confirmed loaded, the rest pending review. What loading no account absorbed,
-		and loading whose component is unknown, may be an account without a component: as much of those is
-		held as a separate, precautionary balance that never uses up confirmed loading. Each amount is shared
-		over the accounts by their cost, so the result is the same whichever step meets an account first.
-		In a month with cost on goods that nobody can say the origin of, the rest waits too, see hold_unread.
+		calendar month, and by the component their account is loaded through (labour, say), whatever the order or
+		the account filters of the steps. Loading whose evidence names the account is met by that account alone,
+		whatever component it has now: what it has no cost for is of no other account. For each component the
+		classified accounts together meet the other loading: that much is confirmed loaded. The rest is free where
+		the month is proven and pending review where it is not, see proven; in a proven month as much of it waits as
+		goods carry over the cost of the accounts it came from. What loading no account absorbed, and loading whose
+		component is unknown, may be an account without a component: as much of those is held as a separate,
+		precautionary balance that never uses up confirmed loading. Each amount is shared over the accounts by their
+		cost, so the result is the same whichever step meets an account first. In a month with cost on goods that
+		nobody can say the origin of, the rest waits too, see hold_unread.
 
 		Loading meets cost of the month of its stock entry only, whatever the period of the run: one approval of
 		two months holds what an approval of each would. What a month does not meet stays in it, see
@@ -994,7 +1024,7 @@ class Calculation:
 		apart = defaultdict(int)
 		for line in self.data.lines:
 			if not self.for_products(line):
-				if self.named and line.name not in self.credits:
+				if self.loading and line.name not in self.credits:
 					left = self.units(line.open) - self.reserved.get(line.name, 0)
 					apart[line.cost_center, line.account, coverage.month(line.posting_date)] += max(
 						0, left - self.held_before.get(line.name, 0)
@@ -1069,7 +1099,10 @@ class Calculation:
 			spare = defaultdict(int)  # component: loading of the department no account absorbed
 			on_goods = defaultdict(int)  # account: units of its cost already met
 			known = defaultdict(int)  # component: units of its loading whose account the evidence names
-			over = 0  # units the evidence names of accounts that have no such cost
+			# units on goods over the ledger's cost of the accounts they came from: named by evidence, and by component
+			over, excess = 0, 0
+			proven = (center, month) not in doubtful and self.proven(center, month)
+			loaded_on = []  # accounts of the components the department loaded
 			for (component, account), units in sorted(self.named[center, month].items()):
 				known[component] += units
 				total = cost.get((center, account, month), 0)
@@ -1104,7 +1137,11 @@ class Calculation:
 				loaded = min(sum(room.values()), unnamed)
 				spare[component] += unnamed - loaded
 				self.met[center, component, month] += loaded
+				if loading:
+					loaded_on += names
 				if unnamed > loaded:
+					of = {a for a, c in self.components.items() if c == component}
+					excess += max(0, unnamed - loaded - sum(apart[center, a, month] for a in of))
 					review.append(
 						_(
 							"{0}, {1}: {2} loaded on goods is more than the cost of its accounts that reaches them ({3}). The difference is not allocated; reconcile it with the Production Cost report."
@@ -1117,6 +1154,13 @@ class Calculation:
 						a: min(cost[center, a, month], sum(late[center, a, month].values())) for a in names
 					}
 					pending = {a: units for a, units in pending.items() if units > 0}
+					if pending and proven:
+						review.append(
+							_(
+								"{0}, {1}: {2} came after an applied run met the loading of its period. Every cost on goods of the month is proven, so it is allocated."
+							).format(where, _(component), self.money(sum(pending.values())))
+						)
+						continue
 					for account, units in pending.items():
 						self.reservation[center, account, month]["pending_review"] = units
 					if pending:
@@ -1129,6 +1173,19 @@ class Calculation:
 				if not total:
 					continue
 				share("loaded", loaded - sum(on_goods[a] for a in names), room)
+				if proven and total > loaded:
+					review.append(
+						_(
+							"{0}, {1}: {2} in the ledger, {3} of it already in the value of goods. Every cost on goods of the month is proven, so the rest, {4}, is an expense of the month and may be allocated."
+						).format(
+							where,
+							_(component),
+							self.money(total),
+							self.money(loaded),
+							self.money(total - loaded),
+						)
+					)
+					continue
 				for account in names:  # the rest of each account, not a second rounding of the same cost
 					holds = self.reservation[center, account, month]
 					holds["pending_review"] = cost[center, account, month] - holds["loaded"]
@@ -1155,6 +1212,7 @@ class Calculation:
 
 			room = {a: cost[center, a, month] - on_goods[a] for a in unclassified}
 			held = min(sum(room.values()), sum(spare.values()))
+			over += max(0, excess - held)
 			share("unclassified_held", held, room)
 			meet(held, sorted(spare, key=lambda c: (c is None, c or "")))
 			for account, units in sorted(self.reservation_of(center, unclassified, month).items()):
@@ -1179,14 +1237,20 @@ class Calculation:
 					).format(where, self.money(others))
 				)
 			# goods carry no more than was spent: as much other cost waits, and answers for no loading
-			free = {a: units - sum(self.reservation[center, a, month].values()) for a, units in room.items()}
-			wait = min(over, sum(free.values()))
-			share("pending_review", wait, free)
-			if wait:
+			waits = 0
+			for accounts in (loaded_on, unclassified):
+				free = {
+					a: cost[center, a, month] - sum(self.reservation[center, a, month].values())
+					for a in accounts
+				}
+				wait = min(over - waits, sum(free.values()))
+				share("pending_review", wait, free)
+				waits += wait
+			if waits:
 				review.append(
 					_(
-						"{0}: {1} held for review, since evidence puts more on goods than the ledger's cost of the accounts it names."
-					).format(where, self.money(wait))
+						"{0}: {1} held for review, since goods carry more than the ledger's cost of the accounts it came from."
+					).format(where, self.money(waits))
 				)
 		for center, month in sorted(self.named.keys() - months):
 			for (component, account), units in sorted(self.named[center, month].items()):

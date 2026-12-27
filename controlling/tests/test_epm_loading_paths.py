@@ -11,13 +11,16 @@ from unittest.mock import patch
 import frappe
 
 from controlling.tests import test_epm_guards as g
+from controlling.tests.test_epm_review import unproven
 
 
 class TestEPMLoadingPaths(TestCase):
-	def preview(self, lines, components, *, load=400, order="", pct_b=100, prior=False):
+	def preview(self, lines, components, *, load=400, order="", pct_b=100, prior=False, proven=True):
 		case = g.TestLoadedCostAcrossSteps()
 		try:
 			case.setUp()
+			if not proven:
+				unproven(case)
 			case.fx.gl.lines = lines
 			case.fx.components = components
 			case.fx.loading.return_value = ({("Pool", "Labour"): load}, {}, 0.0)
@@ -123,5 +126,10 @@ class TestEPMLoadingPaths(TestCase):
 
 	def test_no_penny_from_independent_rounding(self):
 		lines = [g.entry(n, 500, account=n, report_type=g.coverage.PL) for n in ("W1", "W2")]
-		s = self.preview(lines, {"W1": "Labour", "W2": "Labour"}, load=400.01).segments[0]
-		self.assertEqual((s.loaded, s.pending_review, s.pool, s.allocated), (400.01, 599.99, 0, 0))
+		# the rest waits, or is free where the month's cost on goods is all proven
+		for proven, rest in ((False, (599.99, 0, 0)), (True, (0, 599.99, 599.99))):
+			with self.subTest(proven=proven):
+				s = self.preview(
+					lines, {"W1": "Labour", "W2": "Labour"}, load=400.01, proven=proven
+				).segments[0]
+				self.assertEqual((s.loaded, s.pending_review, s.pool, s.allocated), (400.01, *rest))

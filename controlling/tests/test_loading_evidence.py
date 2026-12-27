@@ -268,12 +268,12 @@ class TestEvidence(EvidenceCase):
 		cycle = demo.cycle(COMPANY, f"{PREFIX}factory", [step], [(1, self.month.name("H0015"), {})])
 		return frappe.get_doc("Allocation Run", start(cycle.name, **JAN))
 
-	def test_only_the_rest_waits_for_review(self):
-		"""33,000 spent and 30,000 on the goods: 3,000 to look at, and nothing goes to a product twice."""
+	def test_only_the_rest_is_allocated(self):
+		"""33,000 spent and 30,000 on the goods: 3,000 is an expense of the month, and nothing goes to a product twice."""
 		self.month.journal("Labour", "1001", 3000)
 		self.prove()
 		(segment,) = self.factory().segments
-		self.assertEqual((segment.loaded, segment.pending_review, segment.pool), (30000, 3000, 0))
+		self.assertEqual((segment.loaded, segment.pending_review, segment.pool), (30000, 0, 3000))
 
 	def test_it_is_refused(self):
 		entry = self.month.entries["H0015"]

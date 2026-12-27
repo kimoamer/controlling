@@ -285,11 +285,17 @@ class TestTheExample(HandLoading):
 		held = cogs.trace(COMPANY, JAN[1], {ITEMS[0]}).stock[ITEMS[0], self.name("Finished Goods")]
 		self.assertEqual({k: flt(v, 2) for k, v in held.items()}, {"Raw Material": 200, "Electricity": 300})
 
-	def test_l02_the_rest_is_not_opened(self):
+	def test_l02_what_is_on_the_goods_is_not_opened(self):
+		"""The 600 goes to no product again. The other 400 waited until 0.12.0; the month is all proven, so it is free."""
 		entry = self.example()
 		self.prove((entry, 0, 600))
 		run = self.preview(self.cycle())
-		self.assertEqual(self.segment(run), (600, 400, 0, 0))
+		self.assertEqual(self.segment(run), (600, 0, 400, 400))
+		self.assertEqual(run.status, "Preview")
+		self.spend(600, date="2027-01-06")
+		self.make(600, date="2027-01-21")  # nobody proved this one
+		run.refresh_preview()
+		self.assertEqual(self.segment(run), (600, 1000, 0, 0))
 		self.assertEqual(run.status, "Blocked")  # nothing to move, by the rule of an empty run
 
 	def test_l02_the_credit_is_left_alone(self):
@@ -329,18 +335,15 @@ class TestTheExample(HandLoading):
 		self.assertTrue(before["GL Entry"] and before["Stock Ledger Entry"] and before["Bin"])
 		draft.submit()
 		run = self.preview(self.cycle(GROUP))
-		self.assertEqual(self.segment(run), (600, 400, 500, 500))
+		self.assertEqual(self.segment(run), (600, 0, 900, 900))
 		run.submit()
 		after = self.read(view=epm_v1.AFTER)
-		self.assertEqual(run.moved, 500)
-		self.assertEqual(
-			{
-				row["item_code"]: row["signed_base_amount"]
-				for row in after["rows"]
-				if row["allocation_ref"] == run.name and row["item_code"]
-			},
-			{ITEMS[0]: -300, ITEMS[1]: -200},
-		)
+		self.assertEqual(run.moved, 900)
+		given = dict.fromkeys(ITEMS[:2], 0)
+		for row in after["rows"]:
+			if row["allocation_ref"] == run.name and row["item_code"]:
+				given[row["item_code"]] += row["signed_base_amount"]
+		self.assertEqual(given, {ITEMS[0]: -540, ITEMS[1]: -360})
 		self.assertFalse([row for row in after["rows"] if row["layer"] == epm_v1.COMPONENT])
 		# the original tells the ledger, and after the run the same total with every coin in one place
 		self.assertEqual(sum(self.postings().values()), self.ledger())
@@ -390,7 +393,7 @@ class TestWhatIsProven(HandLoading):
 						self.prove(*given)
 					self.assertEqual(self.parts(), {"RAW": -200, "POWER": -300})
 					self.assertEqual(self.postings()["POWER_ABSORBED"], 600)
-					self.assertEqual(self.segment(self.preview(self.cycle())), (600, 400, 0, 0))
+					self.assertEqual(self.segment(self.preview(self.cycle())), (600, 0, 400, 400))
 
 	def test_l03_one_row_in_two_papers(self):
 		self.spend()
@@ -403,7 +406,7 @@ class TestWhatIsProven(HandLoading):
 			)
 		self.prove((entry, 0, 350))
 		self.assertEqual(self.parts(), {"RAW": -200, "POWER": -300})
-		self.assertEqual(self.segment(self.preview(self.cycle())), (600, 400, 0, 0))
+		self.assertEqual(self.segment(self.preview(self.cycle())), (600, 0, 400, 400))
 		self.assertRaisesRegex(
 			frappe.ValidationError, "is proven for a cost of", self.prove, (entry, 0, 0.01)
 		)
@@ -426,7 +429,7 @@ class TestWhatIsProven(HandLoading):
 		run.reload()
 		run.refresh_preview()
 		# all of it is known now: the wages of the department were never on these goods
-		self.assertEqual(self.segment(run), (600, 400, 700, 700))
+		self.assertEqual(self.segment(run), (600, 0, 1100, 1100))
 
 	def test_l05_nothing_approved(self):
 		"""No paper, a draft or a cancelled one: the 600 is nobody's, and nothing it may be of is opened."""
@@ -576,6 +579,180 @@ class TestTheAccountItNames(HandLoading):
 		self.assertEqual(run.reload().loading_met, kept)
 
 
+class TestTheRest(HandLoading):
+	"""What is left of a cost once every cost on goods of its month is proven is an expense of the month, and the steps
+	of the cycle may allocate it."""
+
+	def check(self, cycle, period=JAN, **parts):
+		self.assertEqual(
+			self.by_account(cycle, period), {globals()[name]: row for name, row in parts.items()}
+		)
+
+	def test_the_sheet_of_stock(self):
+		"""100 made of 1,000 of materials and a conversion cost of 400, of which 0, 240 or 400 is put on them; 60 sold.
+		Cost of the goods sold, the 40 kept and the cost of the period are 1,400 each time."""
+		for load, unit, sold, kept, free, effect in (
+			(0, 10, 600, 400, 400, 1000),
+			(240, 12.4, 744, 496, 160, 904),
+			(400, 14, 840, 560, 0, 840),
+		):
+			with self.apart(load=load):
+				self.spend(400)
+				entry = self.make(*([load] if load else []), materials=1000)
+				self.sell(60)
+				if load:
+					self.prove((entry, 0, load))
+				self.assertEqual(entry.items[1].valuation_rate, unit)
+				self.assertEqual(self.postings()["COGS"], -sold)
+				value = frappe.db.get_value(
+					"Bin", {"item_code": ITEMS[0], "warehouse": self.name("Finished Goods")}, "stock_value"
+				)
+				self.assertEqual(value, kept)
+				self.assertEqual(self.ledger(), 60 * 30 - effect)
+				before = self.books()
+				run = self.preview(self.cycle())
+				self.assertEqual(self.segment(run), (load, 0, free, free))
+				if free:
+					run.submit()
+					after = self.read(view=epm_v1.AFTER)["rows"]
+					given = [row for row in after if row["allocation_ref"] == run.name and row["item_code"]]
+					self.assertEqual(sum(row["signed_base_amount"] for row in given), -free)
+					total = sum(row["signed_base_amount"] or 0 for row in after)
+					self.assertEqual(flt(total, 2), self.ledger())
+				self.assertEqual(sold + kept + free, 1400)
+				self.assertEqual(self.books(), before)
+
+	def test_a_part_nobody_proved(self):
+		"""240 on the goods and 140 proven: the other 100 may be anything's, so the whole rest waits. The paper is not
+		taken over 240; with all of it proven 160 is free, and without the second paper it waits again."""
+		self.spend(400)
+		entry = self.make(240, materials=1000)
+		cycle = self.cycle()
+		self.prove((entry, 0, 140))
+		self.check(cycle, POWER=(140, 260, 0))
+		self.assertRaisesRegex(frappe.ValidationError, "is proven for a cost of", self.prove, (entry, 0, 101))
+		self.assertRaisesRegex(frappe.ValidationError, "is proven for a cost of", self.prove, (entry, 0, 241))
+		second = self.prove((entry, 0, 100))
+		self.check(cycle, POWER=(240, 0, 160))
+		second.cancel()
+		self.check(cycle, POWER=(140, 260, 0))
+		self.prove((entry, 0, 100))
+		self.check(cycle, POWER=(240, 0, 160))
+
+	def test_maintenance_and_gas(self):
+		self.spend(300, MAINTENANCE)
+		self.spend(100, GAS)
+		self.prove((self.make(80), 0, 80, GAS))
+		self.check(self.cycle(GROUP), MAINTENANCE=(0, 0, 300), GAS=(80, 0, 20))
+
+	def test_a_department_waits_for_its_own_doubt(self):
+		"""An entry of another department that nobody proved may be of any department's cost, so all of it waits."""
+		self.spend(400)
+		self.prove((self.make(240), 0, 240))
+		self.make(50, center=SELLING, date="2027-01-12")
+		self.check(self.cycle(), POWER=(240, 160, 0))
+
+	def test_part_of_a_month(self):
+		"""The other half may put more of the same cost on goods, so the rest of a part of a month waits."""
+		self.spend(400)
+		self.prove((self.make(240), 0, 240))
+		cycle = self.cycle()
+		self.check(cycle, (JAN[0], "2027-01-30"), POWER=(240, 160, 0))
+		self.check(cycle, ("2027-01-02", JAN[1]), POWER=(240, 160, 0))
+		self.spend(100, date="2027-02-02")
+		self.prove((self.make(30, date="2027-02-03"), 0, 30), period=FEB)
+		self.check(cycle, (JAN[0], "2027-02-10"), POWER=(270, 70, 160))
+		self.check(cycle, (JAN[0], FEB[1]), POWER=(270, 0, 230))
+
+	def test_more_on_goods_than_was_spent(self):
+		"""150 of power is on the goods and 100 is in the ledger: the 50 is somebody's, so as much of the wages' rest
+		waits. What reaches the products is the cost less all that is on the goods, never more."""
+		self.spend(100)
+		self.spend(500, WAGES)
+		entry = self.make(150, 200)
+		self.prove((entry, 0, 150), (entry, 1, 200, WAGES))
+		self.check(self.cycle(GROUP), POWER=(100, 0, 0), WAGES=(200, 50, 250))
+		self.assertEqual(100 + 500 - 150 - 200, 250)
+
+	def test_a_late_bill(self):
+		"""Power of 50 billed after the run: the goods of the month were all proven and met, so it is free, as it would
+		be had the run been made again. Before 0.12.0 it waited."""
+		self.spend(400)
+		self.prove((self.make(240), 0, 240))
+		cycle = self.cycle()
+		run = self.preview(cycle)
+		run.submit()
+		self.spend(50, date="2027-01-30")
+		late = self.preview(cycle)
+		self.assertEqual(self.segment(late), (0, 0, 50, 50))
+		late.submit()
+		late.cancel()
+		run.reload().cancel()
+		self.assertEqual(self.segment(self.preview(cycle)), (240, 0, 210, 210))
+
+	def test_goods_made_after_the_run(self):
+		"""The run gave 160 of the power to the products, then goods took 100 more of it: that would count twice. It is
+		said until the run is reversed, and the run made again gives 60."""
+		self.spend(400)
+		self.prove((self.make(240), 0, 240))
+		cycle = self.cycle()
+		run = self.preview(cycle)
+		run.submit()
+		entry = self.make(100, date="2027-01-25")
+		self.prove((entry, 0, 100))
+		frappe.clear_messages()
+		self.assertEqual(self.preview(cycle).name, run.name)
+		(said,) = frappe.get_message_log()
+		self.assertIn(f"{entry.name} 100", " ".join(said["message"]))
+		self.assertIn(run.name, " ".join(said["message"]))
+		run.reload().cancel()
+		self.assertEqual(self.segment(self.preview(cycle)), (340, 0, 60, 60))
+
+	def test_credits(self):
+		"""A supplier's credit of 100 on the power lowers its rest; one on another account goes where that one goes."""
+		with self.apart(account=POWER):
+			self.spend(400)
+			self.spend(-100, date="2027-01-15")
+			self.prove((self.make(240), 0, 240))
+			run = self.preview(self.cycle())
+			self.assertEqual(self.segment(run), (240, 0, 60, 60))
+		with self.apart(account=GAS):
+			self.spend(300, MAINTENANCE)
+			self.spend(-100, GAS)
+			self.prove((self.make(80), 0, 80, MAINTENANCE))
+			run = self.preview(self.cycle(GROUP))
+			self.assertEqual(self.segment(run), (80, 0, 120, 120))
+
+	def test_it_is_said(self):
+		self.spend(400)
+		self.prove((self.make(240), 0, 240))
+		run = self.preview(self.cycle())
+		self.assertIn("the rest, 160", run.review_notes)
+		self.assertFalse(run.problems)
+
+	def test_on_through_a_center(self):
+		"""The rest goes on with the cost: power to Selling, and from there to the products."""
+		self.spend(400)
+		self.prove((self.make(240), 0, 240))
+		cycle = demo.cycle(
+			self.company,
+			"_THL Power through a center",
+			[
+				{"source": MAKING, "account": POWER, "method": "Equal Parts"},
+				{
+					"source": SELLING,
+					"take_from": "Earlier Segments",
+					"method": "Equal Parts",
+					"target_type": "Item",
+				},
+			],
+			[(1, SELLING, {}), (2, ITEMS[0], {})],
+		)
+		run = self.preview(cycle)
+		self.assertEqual([row.allocated for row in run.segments], [400, 160])
+		self.assertEqual(run.segments[1].loaded, 240)
+
+
 class TestAcrossRuns(HandLoading):
 	"""L06"""
 
@@ -612,9 +789,9 @@ class TestAcrossRuns(HandLoading):
 		self.assertEqual(self.parts(), {"RAW": -200, "UNIDENTIFIED": -300})
 		self.prove((entry, 0, 600))
 		again.refresh_preview()
-		self.assertEqual(self.segment(again), (600, 400, 500, 500))
+		self.assertEqual(self.segment(again), (600, 0, 900, 900))
 		again.submit()
-		self.assertEqual(again.moved, 500)
+		self.assertEqual(again.moved, 900)
 		self.assertEqual(self.parts(), {"RAW": -200, "POWER": -300})
 		self.assertEqual(self.books(), before)
 
@@ -627,14 +804,16 @@ class TestAcrossRuns(HandLoading):
 		doc = self.prove((entry, 0, 600))
 		cycle = self.cycle(GROUP)
 		run = self.preview(cycle)
-		self.assertEqual(self.segment(run), (600, 400, 1200, 1200))  # power held; wages and insurance free
+		self.assertEqual(self.by_account(cycle)[POWER], (600, 0, 400))  # wages and insurance were on no goods
+		self.assertEqual(self.segment(run), (600, 0, 1600, 1600))
 		run.submit()
 		run.cancel()
 		doc.reload()
 		doc.cancel()
 		self.prove((entry, 0, 600, WAGES))
 		again = self.preview(cycle)
-		self.assertEqual(self.segment(again), (600, 100, 1500, 1500))  # wages held; power free
+		self.assertEqual(self.by_account(cycle)[WAGES], (600, 0, 100))  # and now the power was not
+		self.assertEqual(self.segment(again), (600, 0, 1600, 1600))
 
 	def test_two_months(self):
 		"""Made and proven in January, sold in February: the goods still know their power, and February's own
@@ -651,7 +830,7 @@ class TestAcrossRuns(HandLoading):
 		self.assertEqual(self.segment(february), (0, 0, 800, 800))
 		february.submit()
 		both = self.preview(cycle, (JAN[0], FEB[1]))
-		self.assertEqual(self.segment(both), (600, 400, 0, 0))
+		self.assertEqual(self.segment(both), (600, 0, 400, 400))
 
 	def test_two_companies(self):
 		other = "_Test Hand Loading B"
@@ -716,7 +895,7 @@ class TestColumns(HandLoading):
 				self.assertEqual(len(production.loading_credits(self.lines())), 1)
 				run = self.preview(cycle)
 				run.refresh_preview()
-				self.assertEqual(self.segment(run), (600, 400, 0, 0))
+				self.assertEqual(self.segment(run), (600, 0, 400, 400))
 
 	def test_no_missing_column_reaches_the_database(self):
 		"""The names of the columns this ERPNext does not have are in no statement sent."""

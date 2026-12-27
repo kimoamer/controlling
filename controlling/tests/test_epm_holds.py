@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from controlling import allocation, production
 from controlling.tests import test_epm_guards as g
-from controlling.tests.test_epm_review import CC, DEC, LOADING, NOV, D, Review, line, step, to
+from controlling.tests.test_epm_review import CC, DEC, LOADING, NOV, D, Review, line, step, to, unproven
 
 EARLIER = allocation.EARLIER
 
@@ -129,17 +129,20 @@ def operation(voucher, amount, center="Dept", rate=None, **rates):
 
 
 class AppliedRuns(Holds):
-	"""Stock entries read by production.loading_rows itself, and runs as Allocation Run stores them. The lines
+	"""Of months that are not proven whole, so what is left of a loaded cost is held. Stock entries read by production.loading_rows itself, and runs as Allocation Run stores them. The lines
 	are not cut to the period: a test gives the ledger it is to read."""
 
 	NOVEMBER = MappingProxyType({"start": NOV.replace(day=1), "end": NOV.replace(day=30)})
 	DECEMBER = MappingProxyType({"start": DEC.replace(day=1), "end": DEC.replace(day=31)})
 	BOTH = MappingProxyType({"start": NOV.replace(day=1), "end": DEC.replace(day=31)})
 	period = tuple(BOTH.values())
+	proven = False
 	PRODUCT = ([step(1, "Dept")], [to(1, "SKU")])
 
 	def setUp(self):
 		super().setUp()
+		if not self.proven:
+			unproven(self)
 		self.operations = []
 		for change in (
 			patch.object(
@@ -374,6 +377,136 @@ class TestAppliedRunHolds(AppliedRuns):
 				held = self.preview([step(1, "Dept", pct=pct)], [to(1, "SKU")], prior=prior).holds
 				held = sum(row.unclassified_held for row in held if row.gl_entry == "L-11")
 				self.assertEqual(held, 0 if note == "rebuilt" else 900)
+
+
+class TestProvenMonths(AppliedRuns):
+	"""Every cost on goods is marked, so what is left of a loaded cost is free (0.12.0): the same months as above."""
+
+	proven = True
+	WAGES = MappingProxyType({"Salaries": "Labour", "Rent": "Rent"})
+
+	def november(self):
+		return [line("W-11", 1000, "Salaries", "Dept"), line("R-11", 300, "Rent", "Dept")], [
+			("SE-11", "Labour", 400)
+		]
+
+	def test_wages_with_a_rest(self):
+		_alone, both, run = self.two_months(
+			self.november(), ([line("W-12", 1000, "Salaries", "Dept", DEC)], []), **self.WAGES
+		)
+		self.assertEqual((run.held, run.moved), ({"W-11": 400}, {"W-11": 600, "R-11": 300}))
+		self.assertEqual(self.totals(both), (0, 0, 0, 1000))
+
+	def test_late_wages(self):
+		lines, entries = self.november()
+		self.books(lines, entries, **self.WAGES)
+		run = self.approve(self.preview(*self.PRODUCT), **self.NOVEMBER)
+		prior = self.books([*lines, line("W-L", 500, "Salaries", "Dept")], entries, [run], **self.WAGES)
+		result = self.preview(*self.PRODUCT, prior=prior)
+		self.assertEqual((self.totals(result), result.unanswered), ((0, 0, 0, 500), []))
+		# with more made meanwhile, the late wages meet its loading first
+		prior = self.books(
+			[*lines, line("W-L", 500, "Salaries", "Dept")],
+			[*entries, ("SE-L", "Labour", 120)],
+			[run],
+			**self.WAGES,
+		)
+		self.assertEqual(self.totals(self.preview(*self.PRODUCT, prior=prior)), (120, 0, 0, 380))
+
+	def test_goods_made_after_the_run(self):
+		lines, entries = self.november()
+		self.books(lines, entries, **self.WAGES)
+		run = self.approve(self.preview(*self.PRODUCT), **self.NOVEMBER)
+		prior = self.books(lines, [*entries, ("SE-L", "Labour", 120)], [run], **self.WAGES)
+		result = self.preview(*self.PRODUCT, prior=prior)
+		self.assertTrue(result.nothing_to_allocate)
+		self.assertEqual(len(result.unanswered), 1)
+		self.assertIn("SE-L 120", result.unanswered[0])
+		self.books(lines, [*entries, ("SE-L", "Labour", 120)], **self.WAGES)  # reversed and run again
+		self.assertEqual(self.totals(self.preview(*self.PRODUCT)), (520, 0, 0, 780))
+
+	def test_a_run_of_an_earlier_version(self):
+		"""It held the rest for review. That is its decision, and stands until the run is reversed."""
+		lines, entries = self.november()
+		self.books(lines, entries, **self.WAGES)
+		with patch.object(allocation.Calculation, "proven", return_value=False):
+			run = self.approve(self.preview(*self.PRODUCT), **self.NOVEMBER)
+		self.assertEqual(run.held, {"W-11": 1000})
+		prior = self.books(lines, entries, [run], **self.WAGES)
+		result = self.preview(*self.PRODUCT, prior=prior)
+		self.assertEqual((result.nothing_to_allocate, result.unanswered), (True, []))
+		self.books(lines, entries, **self.WAGES)
+		self.assertEqual(self.totals(self.preview(*self.PRODUCT)), (400, 0, 0, 900))
+
+	def test_loading_no_cost_met_stays_open(self):
+		lines, entries = [line("W-11", 100, "Salaries", "Dept")], [("SE-11", "Labour", 400)]
+		self.books(lines, entries, **self.WAGES)
+		run = self.approve(self.preview(*self.PRODUCT), **self.NOVEMBER)
+		self.assertEqual(run.loading_met, [("SE-11", "Dept", "Labour", 100)])
+		prior = self.books([*lines, line("W-L", 1000, "Salaries", "Dept")], entries, [run], **self.WAGES)
+		self.assertEqual(self.totals(self.preview(*self.PRODUCT, prior=prior)), (300, 0, 0, 700))
+
+	def test_credits(self):
+		"""In the month, or after its run: the item ends with what one calculation of the whole month gives."""
+		for credit, change in ((-200, -200), (-700, -600), (-1000, -600)):
+			with self.subTest(credit=credit):
+				lines, entries = self.november()
+				self.books(lines, entries, **self.WAGES)
+				run = self.approve(self.preview(*self.PRODUCT), **self.NOVEMBER)
+				late = line("ADJ-L", credit, "Salaries", "Dept")
+				self.books([*lines, late], entries, **self.WAGES)
+				whole = self.items(self.preview(*self.PRODUCT)).get("SKU", 0)
+				prior = self.books([*lines, late], entries, [run], **self.WAGES)
+				self.assertEqual(self.items(self.preview(*self.PRODUCT, prior=prior)).get("SKU", 0), change)
+				self.assertEqual(whole, 900 + change)
+
+	def test_unknown_loading_holds_the_month(self):
+		"""An operation whose components nobody can say: nothing is free of the department, in its month only."""
+		lines, entries = self.november()
+		lines.append(line("W-12", 1000, "Salaries", "Dept", DEC))
+		self.books(lines, [*entries, ("SE-X", None, 50), ("SE-12", "Labour", 400)], **self.WAGES)
+		self.assertEqual(self.totals(self.preview(*self.PRODUCT)), (800, 600, 50, 850))
+
+	def test_any_month(self):
+		"""Loaded is the same as before. What is free is never more than the cost less all that goods carry, for
+		cost whose components were loaded, whatever the order of the steps."""
+		draw = random.Random(12)
+		accounts = {"Salaries": "Labour", "Power": "Electricity", "Other": None}
+		for case in range(80):
+			lines = [
+				line(f"L{i}", draw.randint(-2000, 99999) / 100, account, "Dept")
+				for i, account in enumerate(draw.choices(list(accounts), k=5))
+			]
+			entries = [
+				(f"SE{i}", draw.choice(("Labour", "Electricity")), draw.randint(1, 90000) / 100)
+				for i in range(3)
+			]
+			steps = [step(i, "Dept", account=a) for i, a in enumerate(accounts, 1)]
+			targets = [to(i, "SKU") for i in (1, 2, 3)]
+			with self.subTest(case=case):
+				self.books(lines, entries, **accounts)
+				with patch.object(allocation.Calculation, "proven", return_value=False):
+					before = [round(x, 2) for x in self.totals(self.preview(steps, targets))]
+				after = [round(x, 2) for x in self.totals(self.preview(steps, targets))]
+				backwards = [step(4 - s.sequence, "Dept", account=s.account) for s in steps]
+				again = self.totals(self.preview(backwards, targets))
+				self.assertEqual([round(x, 2) for x in again], after)
+				self.assertEqual((after[0], after[2]), (before[0], before[2]))
+				self.assertGreaterEqual(after[3], before[3])
+				self.assertAlmostEqual(sum(after), sum(before), places=2)
+				cost, carried = defaultdict(float), defaultdict(float)
+				for row in lines:
+					cost[accounts[row.account]] += row.amount
+				for _name, component, amount in entries:
+					carried[component] += amount
+				rest = sum(max(cost[c] - carried[c], 0) for c in carried)
+				excess = sum(max(carried[c] - max(cost[c], 0), 0) for c in carried)
+				alone = sum(max(cost[c], 0) for c in ("Labour", "Electricity") if c not in carried)
+				free = max(rest - max(excess - max(cost[None], 0), 0), 0)
+				other = max(max(cost[None], 0) - excess, 0)
+				credits = sum(min(cost[c], 0) for c in cost)
+				if not credits:
+					self.assertAlmostEqual(after[3], free + other + alone, places=2)
 
 
 class TestNetHolds(AppliedRuns):
