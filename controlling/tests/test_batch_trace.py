@@ -452,8 +452,8 @@ class TestOwnValue(Batches):
 			self.assertEqual((self.rounded(goods.parts), goods.made_by), (parts, {made.name}), title)
 
 	def test_b05_two_batches_move_in_one_row(self):
-		"""240 of A and 240 of B leave, and ERPNext brings the 50 in at 9.60 each. The ledger decides: a piece of either has
-		the mix of the row there, and nothing of the 480 becomes unknown."""
+		"""240 of A and 240 of B leave in one row. ERPNext 15.62 brings the 50 in at 9.60 each, 15.129 each batch at its
+		own 8 and 12. The ledger decides: a piece has the mix of the row, or its own, and nothing of the 480 becomes unknown."""
 		item = self.two(first=("A", 100, 800, 0), second=("B", 100, 600, 600), own_value=True)
 		self.move(item, [("A", 30), ("B", 20)])
 		stores = self.name("Stores")
@@ -461,10 +461,15 @@ class TestOwnValue(Batches):
 		self.assertEqual(self.rounded(found[item, stores]), {"Raw Material": 360, "Electricity": 120})
 		self.assertEqual(self.rounded(found[item, self.finished]), {"Raw Material": 1040, "Electricity": 480})
 		doc = self.sell(item, [("A", 10)], warehouse=stores)
-		self.assertEqual(self.entry(doc).stock_value_difference, -96)
+		by_ledger = {
+			-96: ({"Raw Material": 72, "Electricity": 24}, {made.name for made in self.made}),
+			-80: ({"Raw Material": 80}, {self.made[0].name}),
+		}
+		value = self.entry(doc).stock_value_difference
+		self.assertIn(value, by_ledger)
 		goods = self.goods(doc)
-		self.assertEqual(self.rounded(goods.parts), {"Raw Material": 72, "Electricity": 24})
-		self.assertEqual((self.titles(goods), goods.made_by), ({"A"}, {made.name for made in self.made}))
+		self.assertEqual((self.rounded(goods.parts), goods.made_by), by_ledger[value])
+		self.assertEqual(self.titles(goods), {"A"})
 
 	def test_b05_serial_numbers(self):
 		item = self.item(own_value=True, has_serial_no=1, serial_no_series=f"TBT{next(NUMBERS)}.####")
