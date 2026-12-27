@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
-## 0.13.0 - unreleased
+## 0.13.0 - 2026-12-27
 
 ### Added
 - *Monthly Cost Allocation*: the approval keeps the key and the values of every ledger entry of the sheet's sources
@@ -26,6 +26,8 @@ Versions follow [Semantic Versioning](https://semver.org). See [docs/integration
   name nor its amount.
 
 ### Fixed
+- An install asked `api.github.com` who owns ERPNext and stopped where that address is closed (INT-03, D-10). It names the
+  owner itself now.
 - **What a limited user could read** (CO-06). A user limited to some items saw the other items in the shares of runs, in the
   line items, in *Beneficiaries* and in the lines of *Cost Center and Statement Coverage*. The rows of a table inside a run,
   a cycle, a reading or a sheet could be asked for without the document, by a user limited to customers too. A prepared

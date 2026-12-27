@@ -5,7 +5,8 @@ app_description = "Cost center coverage, allocation and management accounting on
 app_email = "farisamer2040@gmail.com"
 app_license = "mit"
 
-required_apps = ["frappe", "erpnext"]
+# with its owner: for a name alone Frappe asks api.github.com whose it is, and an install without that address stops
+required_apps = ["frappe/erpnext"]
 
 after_install = "controlling.install.sync_custom_fields"
 after_migrate = "controlling.install.sync_custom_fields"
