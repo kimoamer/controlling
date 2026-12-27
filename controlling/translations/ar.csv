@@ -784,6 +784,10 @@ The stock is told for the company and for items. Its variance says only what is 
 Opening Stock,مخزون أول المدة
 Production,الإنتاج
 Goods Sold,المباع
+Goods,البضاعة
+Sold in the Month,بيعت في الشهر
+In the Closing Stock,في مخزون آخر المدة
+Bridge to the Ledger,ربط بالأستاذ
 Purchases and Other Movements,مشتريات وحركات أخرى
 Closing Stock,مخزون آخر المدة
 Preview Language,لغة المعاينة
@@ -1303,6 +1307,7 @@ more left the warehouse than it held,خرج من المستودع أكثر مم�
 "{0} took {1} out of {2} for {3}, and the average there gives {4}",أخرج {0} {1} من {2} بقيمة {3}، والمتوسط هناك يعطي {4}
 "{0} was approved once, so it is kept as a record",اعتُمدت {0} مرة، فتبقى محفوظة كسجل
 {0} was put in a queue instead of being posted,وُضع {0} في قائمة انتظار بدلًا من ترحيله
+ERPNext wrote a bundle of {0} for {1},كتب ERPNext حزمة تخص {0} وهي لشركة {1}
 {0} was replaced by a newer policy,حلت سياسة أحدث محل {0}
 {0} would post something else than the settlement says,سيرحّل {0} شيئًا غير ما تقوله التسوية
 {0} {1} is not in effect,{0} {1} غير سارٍ

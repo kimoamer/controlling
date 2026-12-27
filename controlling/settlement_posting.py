@@ -259,6 +259,9 @@ def post_stock(doc, row, figures):
 				reconcile_all_serial_batch=1,
 				use_serial_batch_fields=0,
 				serial_and_batch_bundle=bundle(doc, balance, when),
+				# ERPNext fills the one of what is there now by itself. Made by it, 15.62.0 leaves the company out, and
+				# it is refused or gets the default company of the site
+				current_serial_and_batch_bundle=bundle(doc, balance, when, out=True),
 			)
 		made.append("items", item)
 	made.insert()
@@ -267,14 +270,14 @@ def post_stock(doc, row, figures):
 	return made
 
 
-def bundle(doc, balance, when):
+def bundle(doc, balance, when, out=False):
 	made = frappe.new_doc("Serial and Batch Bundle")
 	made.update(
 		{
 			"item_code": balance.item_code,
 			"warehouse": balance.warehouse,
 			"company": doc.company,
-			"type_of_transaction": "Inward",
+			"type_of_transaction": "Outward" if out else "Inward",
 			"voucher_type": RECONCILIATION,
 			"posting_date": when.date(),
 			"posting_time": when.time(),
@@ -285,10 +288,10 @@ def bundle(doc, balance, when):
 			"entries",
 			{
 				"batch_no": batch,
-				"qty": float(qty),
+				"qty": -float(qty) if out else float(qty),
 				"warehouse": balance.warehouse,
-				"incoming_rate": balance.rate_after,
-				"is_outward": 0,
+				"incoming_rate": balance.rate_before if out else balance.rate_after,
+				"is_outward": int(out),
 			},
 		)
 	made.insert()
@@ -299,6 +302,14 @@ def check_stock(made, balances, figures):
 	"""What ERPNext wrote, read back before it is kept."""
 	if frappe.db.get_value(made.doctype, made.name, "docstatus") != 1:
 		raise Stopped(_("{0} was put in a queue instead of being posted").format(made.name))
+	if others := frappe.get_all(
+		"Serial and Batch Bundle",
+		{"voucher_no": made.name, "is_cancelled": 0, "company": ("!=", made.company)},
+		pluck="company",
+	):
+		raise Stopped(
+			_("ERPNext wrote a bundle of {0} for {1}").format(settlement.names(others), made.company)
+		)
 	for balance in balances:
 		place = {"item_code": balance.item_code, "warehouse": balance.warehouse}
 		(moved,) = frappe.db.sql(

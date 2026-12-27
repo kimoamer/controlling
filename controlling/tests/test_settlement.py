@@ -70,6 +70,15 @@ class TestPosting(SettlementCase):
 		doc = factory.settle()
 		self.assertEqual(doc.status, "Completed", doc.findings)
 		self.assertEqual((factory.stock(), factory.profit()), ((40, 560), 360))
+		# ERPNext 15.62.0 leaves the company out of the bundle of what is there, which then gets the default one of the site
+		bundles = frappe.get_all(
+			"Serial and Batch Bundle",
+			{"voucher_no": doc.documents[0].document},
+			["type_of_transaction", "company", "docstatus"],
+			order_by="type_of_transaction",
+			as_list=True,
+		)
+		self.assertEqual(bundles, (("Inward", factory.company, 1), ("Outward", factory.company, 1)))
 		doc = factory.reverse(doc)
 		self.assertEqual((doc.status, factory.stock()), ("Reversed", (40, 496)), doc.findings)
 
