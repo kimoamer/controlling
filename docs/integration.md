@@ -233,8 +233,12 @@ allocation of plans, and journal entries from a run.
    proves, and moves the difference from those that got too much.
 5. Approval submits the reading and the cycle with the approver's own rights, all or nothing. Cancelling the sheet
    cancels its own reading; a cycle or a rule others may use stays.
-6. The vouchers are kept as text: the sheet never keeps a document from being cancelled. *Reconcile Ledger* says when
-   the ledger moved.
+6. The vouchers are kept as text: the sheet never keeps a document from being cancelled.
+7. The approval keeps the key and the values of every entry of its sources: those on the center, and those a *Cost Center
+   Allocation* of it put on others. *Reconcile Ledger* reads the same sources again, in the finance book of the approval,
+   and compares the two sets of keys, then the values. What is left of an entry is not compared, since the sheet's own run
+   changes it. An entry that is gone was cancelled, or moved out of the sources, or cannot be told. What reads the same
+   entries differently, such as a setting of the account, a link to a sale or a *Loading Evidence*, is listed apart.
 
 ## How an amount finds its sale
 

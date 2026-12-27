@@ -83,7 +83,8 @@ class Sheet:
 
 	# the ledger
 
-	def read_ledger(self):
+	def read_ledger(self, book=None):
+		"""book: the finance book to read beside the entries of none, when it is not the default one of today."""
 		data = coverage.read(
 			{
 				"company": self.doc.company,
@@ -91,6 +92,7 @@ class Sheet:
 				"to_date": self.doc.to_date,
 				"statement": coverage.PL,
 				"mapping": 0,
+				**({} if book is None else {"finance_book": book, "include_default_book_entries": 0}),
 			}
 		)
 		if data.restricted:

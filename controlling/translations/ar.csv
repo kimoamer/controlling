@@ -607,9 +607,6 @@ Import Allocation,استيراد ملف التوزيع
 Divide in the Ledger,تقسيم في الأستاذ
 Prepare Analysis,تجهيز التحليل
 Reconcile Ledger,مطابقة الأستاذ
-Entries behind the applied run changed. Reverse the run and repeat it.,تغيرت قيود اعتمد عليها التشغيل النافذ. اعكس التشغيل وأعده.
-The ledger changed since the approval. Cancel this sheet and make a new revision.,تغير الأستاذ بعد الاعتماد. ألغِ هذا الكشف واعمل نسخة جديدة منه.
-The ledger is as it was approved.,الأستاذ كما كان وقت الاعتماد.
 Monthly Cost Allocation,التوزيع الشهري للتكاليف
 Ready,جاهز للتجهيز
 Prepared,مجهز للاعتماد
@@ -821,3 +818,33 @@ this version of Financial Budget does not keep the statement of a release,هذا
 Classification,التصنيف
 As Published,كما نُشر
 Current,الحالي
+"No longer in the ledger: reposted under another name, or deleted. It cannot be said which.",لم يعد في الأستاذ: أعيد ترحيله باسم آخر أو حُذف، ولا يمكن تحديد أيهما.
+Posted after the approval,رُحّل بعد الاعتماد
+not set,غير محدد
+The currency of {0} has other decimals than at the approval.,عدد الكسور العشرية لعملة {0} غير ما كان وقت الاعتماد.
+The default finance book of the company was {0} and is {1},كان دفتر الشركة الافتراضي {0} وهو الآن {1}
+"{0}: {1} at the approval, {2} now",{0}: كان {1} وقت الاعتماد وهو الآن {2}
+No longer in the sources of the sheet: {0},لم يعد ضمن مصادر الكشف: {0}
+"{0}: {1} of it was linked to a sale at the approval, {2} now",{0}: كان {1} منه مربوطًا ببيع وقت الاعتماد، والآن {2}
+"{0}: read as {1} at the approval, as {2} now",{0}: كان يُقرأ وقت الاعتماد «{1}» ويُقرأ الآن «{2}»
+"{0}: {1} of its cost was on goods at the approval, {2} now",{0}: كان {1} من تكلفته محمّلًا على البضاعة وقت الاعتماد، والآن {2}
+"{0}, {1}: {2} at the approval, {3} now",{0}، {1}: كان {2} وقت الاعتماد وهو الآن {3}
+proven,مثبت
+"Cancel this sheet, make a new revision and review its preview.",ألغِ هذا الكشف واعمل نسخة جديدة منه وراجع معاينتها.
+"This sheet was approved by a version that kept no list of its entries, so what was posted since cannot be said. To have it checked: {0}",اعتُمد هذا الكشف بإصدار لم يكن يحفظ قائمة قيوده، فلا يمكن معرفة ما رُحّل بعده. لفحصه: {0}
+"Reverse {0}, cancel this sheet, make a new revision and review its preview.",اعكس {0} وألغِ هذا الكشف واعمل نسخة جديدة منه وراجع معاينتها.
+New Entry,قيد جديد
+Changed Entry,قيد تغيّر
+Entry No Longer There,قيد لم يعد موجودًا
+The {0} entries of the sources are as they were approved.,قيود المصادر ({0}) كما كانت وقت الاعتماد.
+Entries that {0} moved changed or were cancelled.,تغيرت أو أُلغيت قيود نقلها {0}.
+Difference in the ledger,الفرق في الأستاذ
+Finding,النتيجة
+At the Approval,وقت الاعتماد
+The first {0} of {1} are listed; the difference is of them all.,المعروض أول {0} من {1}، والفرق محسوب عليها كلها.
+The entries are read differently now,القيود تُقرأ الآن بشكل مختلف
+Next Step,الخطوة التالية
+Changed since the approval,حدث تغيير بعد الاعتماد
+No change since the approval,لا تغيير بعد الاعتماد
+Cannot be compared,تتعذر المقارنة
+Ledger at the Approval,الأستاذ وقت الاعتماد

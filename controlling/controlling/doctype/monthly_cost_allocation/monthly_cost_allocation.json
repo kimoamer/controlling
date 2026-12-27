@@ -17,6 +17,7 @@
   "cb2",
   "approved_by",
   "fingerprint",
+  "ledger_baseline",
   "amended_from",
   "sb_problems",
   "problems",
@@ -129,6 +130,16 @@
    "label": "Fingerprint",
    "no_copy": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "ledger_baseline",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "Ledger at the Approval",
+   "no_copy": 1,
+   "print_hide": 1,
+   "read_only": 1,
+   "report_hide": 1
   },
   {
    "fieldname": "amended_from",
@@ -270,7 +281,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-26 12:00:00.000000",
+ "modified": "2026-12-27 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Monthly Cost Allocation",

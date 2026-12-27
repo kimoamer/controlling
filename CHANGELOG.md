@@ -2,6 +2,19 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.13.0 - unreleased
+
+### Added
+- *Monthly Cost Allocation*: the approval keeps the key and the values of every ledger entry of the sheet's sources
+  (*Ledger at the Approval*, a hidden field).
+
+### Fixed
+- *Reconcile Ledger* did not notice an entry posted after the run was applied: it looked only at the entries the run had
+  moved. It now reads the sources again and compares the keys first, then the values. New, changed and cancelled entries
+  are listed with their voucher and the difference, also when they add up to nothing. Nothing is applied from there. A
+  setting, a link to a sale or evidence that changed is told apart from the ledger. A sheet approved by an earlier version
+  kept no list: it says so and is never called unchanged.
+
 ## 0.12.0 - 2026-12-27
 
 No new field or document, and nothing is posted. Applied runs keep their figures; a preview made by an earlier version

@@ -62,6 +62,50 @@
 		}
 	};
 
+	// What the ledger holds now beside what the sheet was approved on. Nothing is applied from here.
+	const show_ledger = (out) => {
+		const text = (value) => frappe.utils.escape_html(String(value ?? ""));
+		const money = (value) => format_number(value, get_number_format(out.currency));
+		const kinds = { New: __("New Entry"), Changed: __("Changed Entry"), Gone: __("Entry No Longer There") };
+		const parts = [];
+		if (out.changed === false) {
+			parts.push(`<p>${__("The {0} entries of the sources are as they were approved.", [out.entries])}</p>`);
+		}
+		if (out.broken_run) {
+			parts.push(`<p>${__("Entries that {0} moved changed or were cancelled.", [text(out.broken_run)])}</p>`);
+		}
+		if (out.rows.length) {
+			const found = Object.entries(out.counts).filter(([, count]) => count)
+				.map(([kind, count]) => `${kinds[kind]}: ${count}`).join(" · ");
+			parts.push(`<p>${found}<br>${__("Difference in the ledger")}: <b dir="ltr">${money(out.difference)}</b></p>
+				<div style="overflow-x: auto"><table class="table table-bordered table-sm">
+				<thead><tr>${[__("Finding"), __("Voucher"), __("Posting Date"), __("Account"), __("Cost Center"),
+					__("At the Approval"), __("Now"), __("Details")].map((head) => `<th>${head}</th>`).join("")}</tr></thead>
+				<tbody>${out.rows.map((row) => `<tr><td>${kinds[row.kind]}</td>
+					<td>${frappe.utils.get_form_link(row.voucher_type, row.voucher_no, true)}</td>
+					<td>${frappe.datetime.str_to_user(row.posting_date)}</td><td>${text(row.account)}</td>
+					<td>${text(row.cost_center)}</td><td dir="ltr" class="text-right">${money(row.before)}</td>
+					<td dir="ltr" class="text-right">${money(row.after)}</td><td>${text(row.what)}</td></tr>`).join("")}</tbody></table></div>`);
+			const all = Object.values(out.counts).reduce((sum, count) => sum + count, 0);
+			if (all > out.rows.length) {
+				parts.push(`<p>${__("The first {0} of {1} are listed; the difference is of them all.", [out.rows.length, all])}</p>`);
+			}
+		}
+		if (out.rules.length) {
+			parts.push(`<p><b>${__("The entries are read differently now")}</b></p>
+				<ul>${out.rules.map((rule) => `<li>${text(rule)}</li>`).join("")}</ul>`);
+		}
+		if (out.next_step) parts.push(`<p><b>${__("Next Step")}</b>: ${text(out.next_step)}</p>`);
+		const title = out.changed ? __("Changed since the approval")
+			: out.changed === false ? __("No change since the approval") : __("Cannot be compared");
+		frappe.msgprint({
+			title,
+			message: parts.join(""),
+			indicator: out.changed ? "orange" : out.changed === false ? "green" : "gray",
+			wide: out.rows.length > 0,
+		});
+	};
+
 	frappe.ui.form.on(DOCTYPE, {
 		setup(frm) {
 			const company = () => ({ filters: { company: frm.doc.company } });
@@ -96,13 +140,7 @@
 				}
 			}
 			if (frm.doc.docstatus === 1) {
-				frm.add_custom_button(__("Reconcile Ledger"), async () => {
-					const out = await run(frm, "reconcile");
-					frappe.msgprint(out.changed
-						? (out.applied ? __("Entries behind the applied run changed. Reverse the run and repeat it.")
-							: __("The ledger changed since the approval. Cancel this sheet and make a new revision."))
-						: __("The ledger is as it was approved."));
-				});
+				frm.add_custom_button(__("Reconcile Ledger"), async () => show_ledger(await run(frm, "reconcile")));
 				if (frm.doc.status !== "Applied" && frappe.model.can_create("Allocation Run")) {
 					frm.add_custom_button(__("Preview"), async () => {
 						frappe.set_route("Form", "Allocation Run", await run(frm, "preview"));

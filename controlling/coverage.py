@@ -221,6 +221,7 @@ def read_ledger(filters, accounts):
 			gle.account,
 			gle.cost_center,
 			gle.project,
+			gle.finance_book,
 			gle.voucher_type,
 			gle.voucher_no,
 			gle.voucher_detail_no,

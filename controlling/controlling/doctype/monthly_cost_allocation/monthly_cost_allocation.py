@@ -4,7 +4,7 @@ from frappe.model import no_value_fields
 from frappe.model.document import Document
 from frappe.utils import cint, cstr, flt, get_datetime, getdate
 
-from controlling import monthly, rules
+from controlling import baseline, management_lines, monthly, rules
 from controlling.controlling.doctype.allocation_run.allocation_run import start
 
 
@@ -71,8 +71,11 @@ class MonthlyCostAllocation(Document):
 		if [(row.document_type, row.document) for row in self.documents] != before:
 			frappe.throw(_("The prepared documents changed. Prepare the analysis again."))
 		self.status, self.approved_by = "Approved", frappe.session.user
+		self.flags.ledger_baseline = baseline.take(self, sheet)
 
 	def on_submit(self):
+		# not a change to show in the history of the sheet: it is as long as the ledger of its sources
+		self.db_set("ledger_baseline", self.flags.ledger_baseline, update_modified=False)
 		for row in self.documents:
 			if row.document_type in (monthly.READING, monthly.CYCLE) and row.state == monthly.NEW:
 				doc = frappe.get_doc(row.document_type, row.document)
@@ -167,19 +170,43 @@ class MonthlyCostAllocation(Document):
 
 	@frappe.whitelist()
 	def reconcile(self):
-		"""Read the ledger again beside the sheet. {changed, checks}. An approved sheet keeps its figures."""
+		"""Read the ledger again beside the sheet, see controlling.baseline. An approved sheet keeps its figures, and
+		its run stays as it is. `changed` is None when nothing proves either answer."""
 		self.check_permission("read")
 		if self.docstatus == 0:
 			self.save()
 			return {"changed": False}
-		if self.status == "Applied":
-			from controlling import coverage
+		run = self.run()
+		applied = self.status == "Applied"
+		sheet = monthly.Sheet(self)
+		sheet.lines = sheet.read_ledger(self.finance_book or "")
+		broken = run in management_lines.changed_runs(self.company, self.from_date, self.to_date)
+		if self.ledger_baseline:
+			out = baseline.compare(self, sheet)
+			out["changed"] = out["changed"] or broken
+		else:
+			same = applied or monthly.calculate(self).fingerprint() == self.fingerprint
+			out = {"changed": True if broken or not same else None, "ledger": None, "rules": [], "rows": []}
+		out.update(baseline=bool(self.ledger_baseline), applied=applied, currency=self.currency)
+		out["broken_run"] = run if broken else None
+		out["next_step"] = self.next_step(out)
+		return out
 
-			data = coverage.read(
-				{"company": self.company, "from_date": self.from_date, "to_date": self.to_date, "mapping": 0}
+	def next_step(self, out):
+		if out["changed"] is False:
+			return None
+		again = (
+			_("Reverse {0}, cancel this sheet, make a new revision and review its preview.").format(
+				self.run()
 			)
-			return {"changed": self.run() in (data.changed_runs or ()), "applied": True}
-		return {"changed": monthly.calculate(self).fingerprint() != self.fingerprint}
+			if out["applied"]
+			else _("Cancel this sheet, make a new revision and review its preview.")
+		)
+		if out["changed"]:
+			return again
+		return _(
+			"This sheet was approved by a version that kept no list of its entries, so what was posted since cannot be said. To have it checked: {0}"
+		).format(again)
 
 	def check_draft(self):
 		if self.docstatus:
