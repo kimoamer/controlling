@@ -205,6 +205,8 @@
 
 	frappe.ui.form.on(DOCTYPE, {
 		setup(frm) {
+			// the field says its status in the words of the page, not in those another page has for the same English word
+			frappe.meta.get_docfield(DOCTYPE, "status").formatter = (value) => __(value, null, DOCTYPE);
 			const of_company = (more) => () => ({ filters: { company: frm.doc.company, is_group: 0, ...more } });
 			frm.set_query("policy", () => ({ filters: { company: frm.doc.company, docstatus: 1 } }));
 			for (const name of ["sources", "basis"]) {
