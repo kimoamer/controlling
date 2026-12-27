@@ -96,8 +96,13 @@ ROW = (
 	"stock_ledger_entry",
 	"manufacturing_document",
 	"batch_no",
+	"issued_batch_no",
+	"cost_source",
 )
 NOTES = ("reason",)  # written in the language of the reader, so not in the fingerprint
+# since 0.13.0, of a COMPONENT row: batch_no is the batch whose cost it is, these are the batches that left the stock and
+# whether the cost came from one source. In the fingerprint only where they say something: other answers keep theirs
+LATER = ("issued_batch_no", "cost_source")
 OF_SALE = ("sales_channel", "item_code", "item_group", "brand", "customer", "customer_group", "territory")
 EVENTS = {
 	profitability.SALES: "SALES_OTHER",
@@ -229,9 +234,13 @@ def read_both(
 
 def fingerprint(head, rows):
 	"""The same for the same rows in any order, and in any language."""
-	fields = [f for f in ROW if f not in NOTES]
+	fields = [f for f in ROW if f not in (*NOTES, *LATER)]
 	body = sorted(
-		[f"{row[f]:.9f}" if isinstance(row[f], float) else cstr(row[f]) for f in fields] for row in rows
+		[
+			*(f"{row[f]:.9f}" if isinstance(row[f], float) else cstr(row[f]) for f in fields),
+			*(f"{f}={row[f]}" for f in LATER if row.get(f)),
+		]
+		for row in rows
 	)
 	return hashlib.sha256(frappe.as_json([head, body], indent=None).encode()).hexdigest()
 
@@ -360,6 +369,7 @@ class Actual:
 				self.add_posting(line, direct.get(line.name, []), found.taken.get(line.name, 0.0))
 		self.add_shares(shared)
 		self.explain(shared)
+		self.explain_goods_at_nothing()
 
 	def units(self, amount):
 		return round(flt(amount, self.digits) * 10**self.digits)
@@ -641,8 +651,9 @@ class Actual:
 		if not self.components or part.component != profitability.COGS:
 			return
 		goods = (self.goods or {}).get(part.row.name) or frappe._dict(
-			parts={}, entries=[], made_by=(), batch=()
+			parts={}, entries=[], made_by=(), batch=(), of=()
 		)
+		source, batch, maker = cogs.source_of(goods)
 		weights = {
 			name: Fraction(str(round(abs(amount), 6)))
 			for name, amount in goods.parts.items()
@@ -653,11 +664,13 @@ class Actual:
 		units = self.units(part.amount)
 		known = min(abs(units), abs(self.units(value))) * (1 if units > 0 else -1)
 		shares = apportion(known, weights) if sum(weights.values()) else {}
-		shares[cogs.UNIDENTIFIED] = shares.get(cogs.UNIDENTIFIED, 0) + units - sum(shares.values())
+		beyond = units - sum(shares.values())  # posted for the row, and of no goods that left
+		shares[cogs.UNIDENTIFIED] = shares.get(cogs.UNIDENTIFIED, 0) + beyond
 		for name, share in sorted(shares.items()):
 			if not share:
 				continue
 			amount = self.money(-share / 10**self.digits)
+			sure = not (beyond and name == cogs.UNIDENTIFIED)
 			self.rows.append(
 				dict(
 					posting,
@@ -671,10 +684,10 @@ class Actual:
 					qty=None,
 					coverage=UNIDENTIFIED if name == cogs.UNIDENTIFIED else posting["coverage"],
 					stock_ledger_entry=", ".join(sorted(goods.entries)) or None,
-					manufacturing_document=next(iter(goods.made_by)) if len(goods.made_by) == 1 else None,
-					batch_no=next(iter(goods.batch))
-					if len(goods.batch) == 1 and not goods.unbatched
-					else None,
+					manufacturing_document=maker if sure else None,
+					batch_no=batch if sure else None,
+					issued_batch_no=", ".join(sorted(goods.batch)) or None,
+					cost_source=source if sure else cogs.UNPROVEN,
 				)
 			)
 
@@ -827,6 +840,12 @@ class Actual:
 					),
 					run,
 				)
+
+	def explain_goods_at_nothing(self):
+		"""The ledger agrees with itself, and still lacks the cost of goods that left at no value."""
+		message = profitability.goods_at_nothing(self.filters)
+		if message:
+			self.issue("ZERO_COST", ERROR, message)
 
 	def explain_mapping(self):
 		if not self.data.mapped:

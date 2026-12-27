@@ -848,3 +848,6 @@ Changed since the approval,حدث تغيير بعد الاعتماد
 No change since the approval,لا تغيير بعد الاعتماد
 Cannot be compared,تتعذر المقارنة
 Ledger at the Approval,الأستاذ وقت الاعتماد
+Goods left the stock at no value in the period. The cost of goods sold and the profit are not proven.,خرجت بضاعة من المخزون بقيمة صفر خلال الفترة، فتكلفة المبيعات والربح غير مثبتين.
+"Goods left the stock at no value and their stock ledger is too long to say whether that is right, so the cost of goods sold is not proven: {0}.",خرجت بضاعة من المخزون بقيمة صفر، وسجل مخزونها أطول من أن يُعرف منه هل هذا صحيح، فتكلفة المبيعات غير مثبتة: {0}.
+"Goods left at no value a stock that had one, so their cost is missing from the ledger and the profit is not proven: {0}. Cancel these documents and submit them again with the batch or the bundle named on the row.",خرجت بضاعة بقيمة صفر من مخزون له قيمة، فتكلفتها غير موجودة في الأستاذ والربح غير مثبت: {0}. ألغِ هذه المستندات وسجّلها من جديد مع كتابة رقم التشغيلة أو حزمتها على السطر.

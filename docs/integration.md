@@ -40,6 +40,8 @@ what is available.
 | 0.11.0 | `controlling.api.epm_v1.read_actual` | `coverage.read`, the runs in effect, the sales rows | Rows of the contract `epm.v1` |
 | 0.11.0 | `read_actual(stocks=1)` | The stock ledger: its last balance before each day, and what stock entries made | Rows `OPENING_STOCK`, `PRODUCTION`, `CLOSING_STOCK` without an effect on profit, for the whole company only |
 | 0.11.0 | Report *Advanced Profitability Statement* | `read_actual`, and `read_released_plan` of Financial Budget when it is installed | Plan, actual and variance |
+| 0.13.0 | `read_actual(components=1)`: `issued_batch_no`, `cost_source` | The stock ledger | `batch_no` and `manufacturing_document` name what the cost came from; `issued_batch_no` the batches that left; `cost_source` is `SINGLE`, `MIXED` (goods that share one value) or `UNPROVEN` |
+| 0.13.0 | Issue `ZERO_COST` of `read_actual` | Entries of the stock ledger with a quantity out and no value, of a stock that had one | The answer is `PARTIAL`, the documents are named |
 | 0.12.0 | Report *Advanced Profitability Statement* · *Classification* | `read_classification` of Financial Budget (`epm.classification.v1`) when it is installed | Plan and actual on the lines of the release, or both on those of today |
 | later, only if the report proves the need | Derivation Rule | Lines with `CC_DEFAULT` or `CC_MISSING` | Proposed cost center |
 | in Financial Budget | Plan Version | Run results by contract | Plan and its release |

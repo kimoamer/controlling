@@ -9,6 +9,13 @@ Versions follow [Semantic Versioning](https://semver.org). See [docs/integration
   (*Ledger at the Approval*, a hidden field).
 
 ### Fixed
+- The cost of goods sold named the batch on the delivery as its own, also when the goods share one value with other batches
+  of the stock. `batch_no` and `manufacturing_document` of a *COGS_COMPONENT* row are now those the cost came from, and
+  empty when it came from several. The amounts are the same. Two fields are added to the row, see
+  [docs/integration.md](docs/integration.md): `issued_batch_no`, the batches that left, and `cost_source`.
+- Goods that left at no value a stock that had one are named, and the answer is *PARTIAL* (`ZERO_COST`): in the actual of
+  the contract, *Sales Profitability* and the *Advanced Profitability Statement*. ERPNext v15.62.0 does so when it picks
+  the batch itself, since it values the entry before it makes the bundle. Nothing is put in place of the missing cost.
 - *Reconcile Ledger* did not notice an entry posted after the run was applied: it looked only at the entries the run had
   moved. It now reads the sources again and compares the keys first, then the values. New, changed and cancelled entries
   are listed with their voucher and the difference, also when they add up to nothing. Nothing is applied from there. A

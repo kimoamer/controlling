@@ -29,6 +29,7 @@ SALES, COGS, FREIGHT, COMMISSION, SERVICE, OTHER = (
 	"Overhead and Other",
 )
 POSTING, SALE = "Posting Period", "Sales of the Period"
+SHOWN = 20  # documents a note names
 INVOICE, DELIVERY, SHIPMENT = "Sales Invoice", "Delivery Note", "Shipment"
 LINK = "Sales Cost Link"
 # how an amount found its sale
@@ -66,7 +67,32 @@ def read(filters):
 		seen = [part for part in out.parts if visible(part, allowed)]
 		out.restricted = out.restricted or len(seen) != len(out.parts)
 		out.parts = seen
+	out.at_nothing = goods_at_nothing(filters)
 	return out
+
+
+def goods_at_nothing(filters):
+	"""Says which documents of the period took goods of some value out of the stock at none, or None. Their cost of goods
+	sold is in no ledger, so nothing that agrees with the ledger proves it."""
+	from controlling import cogs  # it reads production, which reads this module
+
+	found, checked = cogs.left_at_nothing(filters.company, filters.from_date, filters.to_date)
+	if not found:
+		return None
+	names = list(dict.fromkeys(f"{row.voucher_no} ({row.item_code})" for row in found))
+	if len(names) > SHOWN:
+		names[SHOWN:] = [_("{0} more").format(len(names) - SHOWN)]
+	if permitted():  # the names would tell of documents of others
+		return _(
+			"Goods left the stock at no value in the period. The cost of goods sold and the profit are not proven."
+		)
+	if not checked:
+		return _(
+			"Goods left the stock at no value and their stock ledger is too long to say whether that is right, so the cost of goods sold is not proven: {0}."
+		).format(", ".join(names))
+	return _(
+		"Goods left at no value a stock that had one, so their cost is missing from the ledger and the profit is not proven: {0}. Cancel these documents and submit them again with the batch or the bundle named on the row."
+	).format(", ".join(names))
 
 
 def posted(filters, data=None):
