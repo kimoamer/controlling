@@ -57,6 +57,7 @@ doc_events = {
 	},
 	"Company": {"validate": "controlling.classification.check_company"},
 	"Cost Center": {"after_rename": "controlling.classification.renamed"},
+	"Customer Group": {"after_rename": "controlling.management_lines.group_renamed"},
 	"Cost Center Allocation": {"before_submit": "controlling.monthly.before_split_rule"},
 	"Sales Order": {"before_submit": "controlling.channels.require"},
 	"User Permission": dict.fromkeys(

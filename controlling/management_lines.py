@@ -12,8 +12,14 @@ from controlling import permissions
 
 LINE = permissions.LINE
 HOLDS = ("loaded", "pending_review", "unclassified_held")
-# of the beneficiary, kept with the line: changing an item or a customer later does not change a closed month
+# of the beneficiary, kept with the line: changing an item or a customer later does not change a closed month. The group of a
+# customer is a text there, because ERPNext writes a new one into every document that links both
 CLASSES = ("item_group", "brand", "customer_group", "territory")
+
+
+def group_renamed(doc, method, old, new, merge=False):
+	"""A new name of the group is followed, as Frappe does in the links beside it."""
+	frappe.db.set_value(LINE, {"customer_group": old}, "customer_group", new, update_modified=False)
 
 
 def used_by_cycle(cycle, from_date, to_date, lock=False):

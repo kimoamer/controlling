@@ -26,6 +26,9 @@ Versions follow [Semantic Versioning](https://semver.org). See [docs/integration
   name nor its amount.
 
 ### Fixed
+- A new group on a customer's card changed *Customer Group* in the lines of runs that were applied long before (INT-02).
+  ERPNext writes it into every document that links both, so the lines keep it as text now. It still follows a new name of
+  the group. Lines that were changed before this version are not put back: nothing says what they had.
 - An install asked `api.github.com` who owns ERPNext and stopped where that address is closed (INT-03, D-10). It names the
   owner itself now.
 - **What a limited user could read** (CO-06). A user limited to some items saw the other items in the shares of runs, in the
