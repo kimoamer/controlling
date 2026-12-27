@@ -389,8 +389,8 @@ class Settlement:
 				self.problem(
 					"TEMPORARY",
 					_(
-						"{0} on {1} is divided by the Temporary Allocation of Financial Budget. Take it out of its rules first."
-					).format(*key),
+						"{0} on {1} is divided by the Temporary Allocation of Financial Budget ({2}). Take it out of its rules first."
+					).format(*key, json.loads(temporary.reference)["mapping"]),
 				)
 		self.check_claims([source_key(self.doc, *key) for key in self.sources])
 

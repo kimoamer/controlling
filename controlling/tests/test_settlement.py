@@ -1,6 +1,8 @@
 """Production Cost Settlement on documents of ERPNext: 400 of gas, 240 of it on 100 units made of materials of 1,000, and 60
 of them sold at 20. The difference of 160 belongs to the goods: 96 to those sold and 64 to the 40 left."""
 
+import unittest
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt
@@ -12,6 +14,7 @@ from controlling.controlling.report.cost_center_and_statement_coverage import (
 	cost_center_and_statement_coverage as coverage_report,
 )
 from controlling.controlling.report.sales_profitability import sales_profitability
+from controlling.controlling.report.settled_production_cost import settled_production_cost as settled_cost
 from controlling.tests.settling import CHECKER, MAKER, ROLES, Factory, problems, ready
 
 
@@ -447,3 +450,150 @@ class TestWhatGoodsCost(SettlementCase):
 			settled.settled_by(factory.company, factory.n("Gas Expense"), factory.n("Factory"), "2026-03-20"),
 			doc.name,
 		)
+
+
+class TestOtherAppsAndReports(SettlementCase):
+	def test_the_temporary_allocation_of_financial_budget(self):
+		"""One cost is settled or divided by the other app, whichever is there first."""
+		try:
+			from financial_budget.api import temporary_allocation_v1  # noqa: F401
+		except ImportError:
+			raise unittest.SkipTest("needs Financial Budget 0.11.0") from None
+		if "financial_budget" not in frappe.get_installed_apps():
+			raise unittest.SkipTest("needs Financial Budget 0.11.0")
+		factory = Factory().example()
+
+		def divide(on=1):
+			mapping.reload()
+			mapping.update(
+				{
+					"enable_temporary_allocation": on,
+					"allocation_from_date": factory.period["from_date"],
+					"allocation_to_date": factory.period["to_date"],
+					"allocate_actual": 1,
+					"allocate_budget": 0,
+				}
+			)
+			mapping.set("allocation_rules", [])
+			mapping.append(
+				"allocation_rules",
+				{
+					"source_cost_center": factory.n("Factory"),
+					"target_cost_center": factory.n("Kitchen"),
+					"allocation_percentage": 100,
+				},
+			)
+			mapping.save()
+			frappe.db.commit()
+
+		doc = factory.settle()
+		mapping = frappe.get_doc(
+			doctype="Financial Statement Mapping", company=factory.company, template="Manufacturing v1"
+		).insert()
+		frappe.db.commit()
+		self.refused(divide, doc.name)
+		factory.reverse(doc)
+		divide()
+		again = factory.settle(approve=False)
+		self.assertIn("TEMPORARY", problems(again))
+		self.assertIn(mapping.name, again.problems)
+		divide(on=0)
+		again.reload()
+		again.save()
+		self.assertEqual(again.problems, "")
+
+	def test_the_statement_and_its_stock(self):
+		from controlling import statement
+
+		for reclassify in (False, True):
+			with self.subTest(reclassify=reclassify):
+				factory = Factory().example(reclassify=reclassify)
+				filters = {
+					"company": factory.company,
+					**factory.period,
+					"lines": statement.MANAGEMENT,
+					"columns_by": "Customer",
+					"show_stock": 1,
+				}
+				self.assertNotIn("STOCK_SETTLED", {line.code for line in statement.read(filters).stock})
+				factory.settle()
+				# the ledger's own classification: the cost stays on the line of the account it is on
+				cost, factory = (-840, 0) if reclassify else (-744, -96)
+				wanted = [cost, factory, 360]
+				codes = (statement.COGS, statement.FACTORY, statement.NET_RESULT)
+				sale = ("_Settle Customer 1",)
+				for view in (statement.BEFORE, statement.AFTER, statement.DETAILED):
+					found = statement.read({**filters, "view": view})
+					lines = {line.code: line.cells for line in found.lines}
+
+					def cells(member, lines=lines):
+						return [flt(lines[code][member][statement.ACTUAL], 2) for code in codes]
+
+					self.assertEqual(cells(()), wanted)
+					if view != statement.BEFORE:  # and it is the customer's
+						self.assertEqual(cells(sale), wanted)
+					if view == statement.DETAILED:
+						parts = {
+							line.label: line.cells[sale][statement.ACTUAL]
+							for line in found.lines
+							if line.kind == "part" and line.cells[sale][statement.ACTUAL]
+						}
+						self.assertEqual(parts, {"Raw Material": -600, "Gas": -144, "Gas, Settled": -96})
+					stock = {
+						line.code: line.cells[()][statement.ACTUAL] for line in found.stock if line.cells
+					}
+					self.assertEqual(
+						{code: stock[code] for code in stock if not code.endswith("_QTY")},
+						{
+							"STOCK_OPENING": 0,
+							"STOCK_PRODUCTION": 1240,
+							"STOCK_SOLD": -744,
+							"STOCK_SETTLED": 64,
+							"STOCK_OTHER": 0,
+							"STOCK_CLOSING": 560,
+						},
+					)
+					self.assertEqual(stock["STOCK_PRODUCTION_QTY"], 100)
+
+	def test_from_the_first_cost_to_the_last(self):
+		for reclassify in (False, True):
+			with self.subTest(reclassify=reclassify):
+				factory = Factory().example(reclassify=reclassify)
+				filters = {"company": factory.company, **factory.period}
+				self.assertEqual(settled_cost.execute(filters)[1], [])
+				doc = factory.settle(period_cost=0 if reclassify else 60)
+				sold, stock = (96, 64) if reclassify else (60, 40)
+				rows = settled_cost.execute({**filters, "group_by": "Item, Warehouse, Customer, Voucher"})[1]
+				self.assertEqual(
+					[
+						(row["qty"], row["original"], row["settled"], row["cost"], row.get("customer"))
+						for row in rows[:-1]
+					],
+					[(60, 744, sold, 744 + sold, "_Settle Customer 1"), (40, 496, stock, 496 + stock, None)],
+				)
+				self.assertEqual(rows[0]["voucher_no"], factory.sale.name)
+				rows = settled_cost.execute({**filters, "view": settled_cost.LEDGER})[1]
+				self.assertFalse([row for row in rows if row.get("is_wrong")])
+				self.assertEqual(
+					[row["amount"] for row in rows if row.get("is_total")], [744, sold, 744 + sold]
+				)
+				self.assertEqual(flt(sum(row["amount"] for row in rows if row.get("indent")), 2), sold)
+				named = {row["voucher_no"] for row in rows if row["voucher_no"]}
+				self.assertEqual(
+					named, {factory.gas.name, factory.made.name, *(row.document for row in doc.documents)}
+				)
+
+	def test_a_user_of_some_customers_sees_none_of_it(self):
+		factory = Factory().example()
+		doc = factory.settle()
+		frappe.get_doc(
+			doctype="User Permission", user=MAKER, allow="Customer", for_value="_Settle Customer 2"
+		).insert()
+		frappe.set_user(MAKER)
+		self.assertEqual(frappe.get_list(doc.doctype), [])
+		self.assertEqual(frappe.get_list("Production Settlement Line"), [])
+		self.assertFalse(frappe.has_permission(doc.doctype, "read", doc.name))
+		with self.assertRaises(frappe.PermissionError):
+			settled_cost.execute({"company": factory.company, **factory.period})
+		with self.assertRaises(frappe.PermissionError):
+			frappe.get_doc(doc.doctype, doc.name).goods_sold()

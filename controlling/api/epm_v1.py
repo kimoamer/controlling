@@ -473,7 +473,17 @@ class Actual:
 			self.rows.append(row)
 			self.after.append(row)
 			self.add_quantity(row, part)
-			self.add_components(row, part)
+			if self.components and part.component == profitability.SETTLED:  # it is of one cost alone
+				self.rows.append(
+					dict(
+						row,
+						source_key=f"{row['source_key']}|{row['component']}",
+						parent_key=row["source_key"],
+						layer=COMPONENT,
+						event="COGS_COMPONENT",
+						cost_source=part.settlement,
+					)
+				)
 		left = [part for part in rest if not part.row]
 		if left:
 			amount = -sum(part.amount for part in left)
@@ -698,18 +708,7 @@ class Actual:
 
 	def add_components(self, posting, part):
 		"""What the goods of this entry were made of, adding up to the entry."""
-		if self.components and part.component == profitability.SETTLED:
-			self.rows.append(
-				dict(
-					posting,
-					source_key=f"{posting['source_key']}|{posting['component']}",
-					parent_key=posting["source_key"],
-					layer=COMPONENT,
-					event="COGS_COMPONENT",
-					cost_source=part.settlement,
-				)
-			)
-		if not self.components or part.component != profitability.COGS or part.method != profitability.ROW:
+		if not self.components or part.component != profitability.COGS:
 			return
 		goods = (self.goods or {}).get(part.row.name) or frappe._dict(
 			parts={}, entries=[], made_by=(), batch=(), of=()

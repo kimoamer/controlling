@@ -337,8 +337,8 @@ def visible(row, allowed):
 class Attribution:
 	"""Turns ledger lines into parts: an amount with its component and, when known, its sales row."""
 
-	def __init__(self, company, currency, period):
-		"""period: the dates the lines were read for."""
+	def __init__(self, company, currency, period=None):
+		"""period: the dates the lines were read for, to find what settlements say of them."""
 		self.company, self.period = company, period
 		self.policy = classification.Policy(company)
 		self.accounts = self.policy.accounts
@@ -399,7 +399,7 @@ class Attribution:
 		self.values = stock_values(vouchers)
 		self.links, self.references = cost_sources(lines)
 		wanted = {kind: set(vouchers.get(kind, ())) for kind in (INVOICE, DELIVERY, SHIPMENT)}
-		self.settled = settled.sold(self.company, *self.period, lines)
+		self.settled = settled.sold(self.company, *self.period, lines) if self.period else {}
 		for group in self.settled.values():
 			for given in group:
 				wanted[given.voucher_type].add(given.voucher_no)

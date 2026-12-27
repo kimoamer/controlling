@@ -91,6 +91,7 @@ class Trace:
 		self.at_nothing = []  # entries that took goods of some value out of a stock at none
 		self.moved = defaultdict(dict)
 		self.used = defaultdict(lambda: defaultdict(float))  # stock entry or work order: materials used
+		self.valued = {}  # what settlements added to a stock, see difference()
 
 	def run(self):
 		if self.followed:
