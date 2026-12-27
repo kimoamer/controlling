@@ -21,6 +21,9 @@ _NAMING = (
 	"Monthly Cost Allocation",
 	"Management Accounting Line Item",
 	"Sales Cost Link",
+	"Production Cost Settlement",
+	"Production Settlement Policy",
+	"Production Settlement Line",
 )
 # and tables, whose rows can be asked for without their document
 _TABLES = (
@@ -37,6 +40,13 @@ _TABLES = (
 	"Monthly Allocation Document",
 	"Monthly Allocation Check",
 	"Controlling Classification Rule",
+	"Production Settlement Policy Source",
+	"Production Settlement Source",
+	"Production Settlement Basis",
+	"Production Settlement Receipt",
+	"Production Settlement Balance",
+	"Production Settlement Document",
+	"Production Settlement Claim",
 )
 permission_query_conditions = dict.fromkeys(_NAMING + _TABLES, "controlling.permissions.query_conditions")
 has_permission = {
@@ -63,6 +73,16 @@ doc_events = {
 	"User Permission": dict.fromkeys(
 		("after_insert", "on_update", "on_trash"), "controlling.permissions.limits_changed"
 	),
+	# what a settlement of production cost rests on, and the documents it posted
+	"GL Entry": {"on_submit": "controlling.settlement_posting.ledger_changed"},
+	"Stock Ledger Entry": {"on_submit": "controlling.settlement_posting.ledger_changed"},
+	**{
+		doctype: {
+			"before_cancel": "controlling.settlement_posting.before_cancel_document",
+			"on_cancel": "controlling.settlement_posting.on_cancel_document",
+		}
+		for doctype in ("Stock Reconciliation", "Journal Entry")
+	},
 	**{
 		doctype: {
 			"validate": "controlling.channels.fill_returns",
@@ -71,6 +91,9 @@ doc_events = {
 		for doctype in ("Delivery Note", "Sales Invoice")
 	},
 }
+
+# goes on only where a settlement waits for ERPNext's own work on the value of stock
+scheduler_events = {"hourly": ["controlling.settlement_posting.follow_up"]}
 
 # Where a ledger line's document rows are. Any app adds its own vouchers with the same hook.
 # `doctype` is the child table, or the voucher itself when the account is on its header.

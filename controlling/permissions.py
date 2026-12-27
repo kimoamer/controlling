@@ -39,6 +39,17 @@ TABLES = {
 	"Monthly Allocation Check": ("Monthly Cost Allocation",),
 	"Controlling Classification Rule": ("Controlling Classification Version", "Account"),
 }
+# of the goods, the customers and the ledger of a whole company, in tables, notes and messages: a part of it cannot be shown
+WHOLE = ("Production Cost Settlement", "Production Settlement Policy", "Production Settlement Line")
+TABLES.update(
+	{
+		"Production Settlement Policy Source": (WHOLE[1],),
+		**{
+			f"Production Settlement {name}": (WHOLE[0],)
+			for name in ("Source", "Basis", "Receipt", "Balance", "Document", "Claim")
+		},
+	}
+)
 DOCUMENTS = {"Sales Invoice": "customer", "Delivery Note": "customer", "Shipment": "delivery_customer"}
 # {master: ((what limits it, its column),)}
 MASTERS = {
@@ -185,9 +196,19 @@ def is_hidden_voucher(own):
 			where p.party_type = 'Customer' and {is_hidden(own, "p.party")}))"""
 
 
+def limits_of_whole(user=None):
+	"""What the user is limited to that a settlement of production cost names. Company is not of it: a settlement is of one."""
+	found = get_user_permissions(user or frappe.session.user)
+	kinds = {*OF_SALES, "Warehouse", "Batch", "Account", "Cost Center"}
+	used = (*WHOLE, "GL Entry", "Stock Ledger Entry", "Stock Reconciliation")
+	return sorted({kind for kind in kinds if names(found, kind, *used)} | {*unnamed(user)})
+
+
 def query_conditions(user=None, doctype=None):
 	if doctype in TABLES:
 		return rows_of_documents(user, doctype)
+	if doctype in WHOLE:
+		return "1=0" if limits_of_whole(user) else ""
 	limits = Limits(user, doctype)
 	if not limits.own:
 		return ""
