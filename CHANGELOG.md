@@ -26,6 +26,9 @@ Versions follow [Semantic Versioning](https://semver.org). See [docs/integration
   name nor its amount.
 
 ### Fixed
+- **A factory cost of the plan that was given to items only in part** (FB-03, D-11). While the plan says that a part is
+  neither given nor kept on purpose, the *Advanced Profitability Statement* shows no planned cost and no planned profit for
+  an item, a customer or a channel it could belong to. The undecided part and the whole company stay.
 - An *Allocation Run* locked itself before its company, so of two people who approved at the same moment one could get a
   deadlock instead of an answer. It takes the company first, like every other approval.
 - **One cost divided in both apps** (INT-01, D-19). A run left out what the Temporary Allocation of Financial Budget

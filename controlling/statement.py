@@ -120,6 +120,7 @@ STOCK = (  # code, label, the event of the contract that has it
 	("STOCK_CLOSING", "Closing Stock", "CLOSING_STOCK"),
 )
 OF_ITEM = ("item_code", "item_group", "brand", "product_cost_center")  # dimensions a stock can be told by
+UNDECIDED = "UNALLOCATED"  # of a cost the plan started to give to items: what nobody has said yet
 OPENING = "OPENING"  # stock of an earlier time whose parts the plan does not know
 BRIDGED = tuple(code for code, _label, parts in BRIDGE if not parts)
 
@@ -561,6 +562,7 @@ class Statement:
 		opened = defaultdict(lambda: {side: defaultdict(float) for side in SIDES})
 		# line: planned members with a value the plan does not say; None for one of the members asked for
 		self.partly = defaultdict(set)
+		self.undecided = defaultdict(set)  # line: where a cost of the plan was given to items only in part
 		bridged = self.filters.view != BEFORE and set(self.by) & set(CENTERS) and not self.definition
 		units = defaultdict(set)
 		opened_lines = {row.line for row in self.entries if row.parts}
@@ -571,11 +573,15 @@ class Statement:
 				# the plan does not say whether it is of the member asked for, so it is not in that member's sums
 				for code in (row.line, *BRIDGED):
 					self.partly[code].add(None)
+				if self.is_undecided(row):
+					self.undecided[row.line].add(None)
 				continue
 			for key in keys:
 				sums[row.side][row.line][key] += row.amount
 				if row.side == PLAN and None in key:
 					self.partly[row.line].add(key)
+					if self.is_undecided(row):
+						self.undecided[row.line].add(key)
 			if row.line == QUANTITY:
 				for key in keys:
 					units[key].add(row.uom)
@@ -744,14 +750,26 @@ class Statement:
 			return True
 		if any(name not in self.owned for name, _value in self.fixed):
 			return True
+		if self.may_have(self.undecided[code], member):
+			return True  # its share, if it has one, is not known to be all of it
 		if plan is not None or not actual:
 			return False
-		return None in self.partly[code] or any(
+		return self.may_have(self.partly[code], member)
+
+	@staticmethod
+	def may_have(keys, member):
+		"""Whether an amount that does not name its member, under one of these keys, could be of this one."""
+		return None in keys or any(
 			len(key) == len(member)
 			and all(known in (None, value) for known, value in zip(key, member, strict=True))
-			for key in self.partly[code]
+			for key in keys
 			if key is not None and key != member
 		)
+
+	@staticmethod
+	def is_undecided(row):
+		"""A part of a factory cost of the plan that is neither given to an item nor kept with a reason."""
+		return row.event == "RETAINED" and row.coverage == UNDECIDED
 
 	def total_up(self, lines, order):
 		"""A total with a part whose plan is unknown has no plan either: a smaller one would be believed."""
