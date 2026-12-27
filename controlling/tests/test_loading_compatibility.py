@@ -10,7 +10,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, flt
 
-from controlling import cogs, coverage, loading, production
+from controlling import allocation, cogs, coverage, loading, production
 from controlling.api import epm_v1
 from controlling.controlling.doctype.allocation_run.allocation_run import start
 from controlling.controlling.doctype.loading_evidence.loading_evidence import unproven_rows
@@ -26,6 +26,7 @@ POWER, WAGES, INSURANCE, LOADED = (
 	"Factory Insurance",
 	"Costs Loaded on Stock",
 )
+MAINTENANCE, GAS = "Factory Maintenance", "Factory Gas"  # both loaded as Other Conversion
 GROUP = "Factory Costs"
 ITEMS = ("_THL Tea", "_THL Anise")
 
@@ -39,6 +40,8 @@ def build(company, abbr):
 		(POWER, f"{GROUP} - {abbr}", 0),
 		(WAGES, f"{GROUP} - {abbr}", 0),
 		(INSURANCE, f"{GROUP} - {abbr}", 0),
+		(MAINTENANCE, f"{GROUP} - {abbr}", 0),
+		(GAS, f"{GROUP} - {abbr}", 0),
 		(LOADED, expenses, 0),
 	):
 		sales.master(
@@ -49,7 +52,12 @@ def build(company, abbr):
 			parent_account=parent,
 			is_group=group,
 		)
-	for title, component in ((POWER, "Electricity"), (WAGES, "Labour")):
+	for title, component in (
+		(POWER, "Electricity"),
+		(WAGES, "Labour"),
+		(MAINTENANCE, "Other Conversion"),
+		(GAS, "Other Conversion"),
+	):
 		frappe.db.set_value("Account", f"{title} - {abbr}", "controlling_loading_component", component)
 	for item in (*ITEMS, "_THL Leaves"):
 		sales.item(item)
@@ -195,6 +203,21 @@ class HandLoading(FrappeTestCase):
 
 	def preview(self, cycle, period=JAN):
 		return frappe.get_doc("Allocation Run", start(cycle.name, *period))
+
+	def by_account(self, cycle, period=JAN):
+		"""{account: (on goods already, held for review, allocated)} of a calculation that saves nothing."""
+		found = allocation.compute(cycle, *period)
+		out = {}
+		for row in [*found.holds, *(row for row in found.lines if row.gl_entry)]:
+			title = row.account.removesuffix(f" - {self.abbr}")
+			loaded, waits, given = out.get(title, (0, 0, 0))
+			waits += (row.pending_review or 0) + (row.unclassified_held or 0)
+			out[title] = (flt(loaded + (row.loaded or 0), 2), flt(waits, 2), flt(given - row.amount, 2))
+		return out
+
+	def loaded(self, cycle, period=JAN):
+		"""{account: the part of its cost the goods carry}."""
+		return {name: parts[0] for name, parts in self.by_account(cycle, period).items() if parts[0]}
 
 	def segment(self, run):
 		(row,) = run.segments
@@ -471,6 +494,86 @@ def only(*fields):
 	return patch.object(
 		frappe.db, "has_column", lambda doctype, column: column not in hidden and real(doctype, column)
 	)
+
+
+class TestTheAccountItNames(HandLoading):
+	"""Maintenance of 300 and gas of 100, of one component, department and month. The paper says 80 of the gas is on
+	the goods, so nothing of the maintenance is."""
+
+	def example(self, gas=100, *rows, amount=80):
+		self.spend(300, MAINTENANCE)
+		if gas:
+			self.spend(gas, GAS)
+		entry = self.make(amount)
+		self.prove(*((entry, 0, part, account) for part, account in rows or [(amount, GAS)]))
+		return entry
+
+	def test_the_account_of_the_paper(self):
+		self.example()
+		self.assertEqual(self.loaded(self.cycle(GROUP)), {GAS: 80})
+		notes = self.preview(self.cycle(GROUP, "Notes")).review_notes
+		self.assertIn(f"{self.name(GAS)}: approved evidence says 80", notes)
+
+	def test_two_accounts_in_one_cost(self):
+		"""One cost of 110 on the goods, 80 of the gas and 30 of the maintenance, in either order: 110 once."""
+		for rows in (((80, GAS), (30, MAINTENANCE)), ((30, MAINTENANCE), (80, GAS))):
+			with self.apart(rows=rows):
+				self.example(100, *rows, amount=110)
+				self.assertEqual(self.loaded(self.cycle(GROUP)), {GAS: 80, MAINTENANCE: 30})
+
+	def test_more_than_the_account_has(self):
+		"""80 named and 50 in the ledger: the 30 over is said, and is not called maintenance."""
+		self.example(50)
+		run = self.preview(self.cycle(GROUP))
+		self.assertEqual(self.loaded(self.cycle(GROUP, "Again")), {GAS: 50})
+		self.assertIn(self.name(GAS), run.review_notes)
+		self.assertIn("30", run.review_notes)
+
+	def test_an_account_no_step_takes(self):
+		"""A cycle of the maintenance alone: the goods carry none of it, and the gas is in the ledger as it was."""
+		self.example()
+		self.assertEqual(self.loaded(self.cycle(MAINTENANCE)), {})
+
+	def test_the_account_has_another_component_now(self):
+		"""The paper is of the gas, whatever the account is loaded through today."""
+		self.example()
+		for component in ("Consumable", None):
+			with self.apart(component=component):
+				frappe.db.set_value("Account", self.name(GAS), "controlling_loading_component", component)
+				self.assertEqual(self.loaded(self.cycle(GROUP)), {GAS: 80})
+
+	def test_a_late_bill_of_the_gas(self):
+		"""The run found 50 of gas and held it. The 40 billed later meets the 30 that is open, not the maintenance."""
+		self.example(50)
+		self.spend(500, INSURANCE)
+		cycle = self.cycle(GROUP)
+		run = self.preview(cycle)
+		run.submit()
+		self.assertEqual(
+			[row[3:] for row in frappe.parse_json(run.reload().loading_met)["accounts"]],
+			[[self.name(GAS), 50]],
+		)
+		self.spend(40, GAS, date="2027-01-28")
+		self.spend(60, MAINTENANCE, date="2027-01-28")
+		self.assertEqual(self.loaded(cycle), {GAS: 30})
+
+	def test_a_run_that_named_no_account(self):
+		"""Approved before the account was recorded: what it met of two accounts is not guessed. What must be open of
+		one is held on it, and the rest by cost as before; all of it together is what is open."""
+		self.example(20, (80, GAS), (100, MAINTENANCE), amount=180)
+		self.spend(500, INSURANCE)
+		cycle = self.cycle(GROUP)
+		run = self.preview(cycle)
+		run.submit()
+		record = frappe.parse_json(run.reload().loading_met)
+		self.assertEqual(sum(row[3] for row in record["met"]), 120)
+		record.pop("accounts")
+		run.db_set("loading_met", frappe.as_json(record))
+		kept = run.reload().loading_met
+		self.spend(400, GAS, date="2027-01-28")
+		self.spend(400, MAINTENANCE, date="2027-01-28")
+		self.assertEqual(sum(self.loaded(cycle).values()), 60)
+		self.assertEqual(run.reload().loading_met, kept)
 
 
 class TestAcrossRuns(HandLoading):

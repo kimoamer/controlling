@@ -172,6 +172,14 @@ what is available.
     default one. *Cost After Allocation* can show another book; a run that allocated entries the choice leaves out is
     then left out as a whole and named, for its shares do not say which entry they came from.
 
+25. Loading that an approved *Loading Evidence* proves is held on the account the evidence names, before the rest of its
+    component is shared by cost (0.12.0), whatever component the account has now. Evidence of more than the account
+    cost in its department and month is named in the review notes: as much other cost of the department waits, and it
+    answers for no loading, so a bill that comes later still meets it. An account no step of the cycle takes keeps its
+    loading: nothing of another account is held for it. The run records the account beside the loading it met. A run
+    approved before kept only the component: what may still be open of one account is what is left had the run met all
+    of it, and the remainder is shared by cost as before.
+
 A user who cannot read the whole ledger of the company cannot run an allocation. Dividing among customers also needs
 every sales invoice of the period.
 

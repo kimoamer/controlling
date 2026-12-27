@@ -610,6 +610,16 @@ def proven_cells(vouchers, company):
 	return cells
 
 
+def named_accounts(vouchers, company):
+	"""{(stock entry, department, component): {account: units}} of the approved evidence: the account each cost was first
+	posted on, as its paper says. What ERPNext marked names none and is not here."""
+	unit = 10 ** coverage.currency_precision(frappe.get_cached_value("Company", company, "default_currency"))
+	out = defaultdict(lambda: defaultdict(int))
+	for row in loading.approved(vouchers, company):
+		out[row.voucher, row.center, row.component][row.account] += round(flt(row.amount) * unit)
+	return out
+
+
 def still_stands(units, now, proven):
 	"""Whether what an applied run read of an entry can be read again: of the same amount, and with all that evidence
 	proves today, but for the coin whole_coins may take."""

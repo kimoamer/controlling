@@ -799,3 +799,6 @@ Cost Center in the Ledger,المركز في الأستاذ
 Coverage,التغطية
 Source Key,مفتاح المصدر
 Parent Key,مفتاح الأصل
+"{0}, {1}: approved evidence says {2} of this account is on goods, {3} more than its cost of the month. Reconcile the evidence with the ledger.",{0}، {1}: دليل التحميل المعتمد يقول إن {2} من هذا الحساب محمّلة على البضاعة، بزيادة {3} عن تكلفته في الشهر. طابق الدليل مع الأستاذ.
+"{0}: {1} held for review, since evidence puts more on goods than the ledger's cost of the accounts it names.",{0}: {1} محتجزة للمراجعة، لأن دليل التحميل يضع على البضاعة أكثر من تكلفة الحسابات التي يسميها في الأستاذ.
+"{0}, {1}: approved evidence says {2} of this account is on goods already.",{0}، {1}: دليل التحميل المعتمد يقول إن {2} من هذا الحساب محمّلة على البضاعة بالفعل.

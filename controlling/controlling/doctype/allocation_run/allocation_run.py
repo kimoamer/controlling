@@ -37,6 +37,7 @@ class AllocationRun(Document):
 					"loading": result.loading,
 					"dates": result.loading_dates,
 					"received": result.loading_received,
+					"accounts": result.loading_accounts,
 				}
 			)
 			return

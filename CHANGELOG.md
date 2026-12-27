@@ -2,6 +2,20 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.12.0 - 2026-12-27
+
+No new field or document, and nothing is posted. Applied runs keep their figures; a preview made by an earlier version
+is refreshed before it is approved when its figures are others now.
+
+### Fixed
+- *Allocation Run*: the loading an approved *Loading Evidence* names an account for was shared among all accounts of the
+  same component by their cost. 80 of gas on the goods, beside 300 of maintenance and 100 of gas, held 60 of the
+  maintenance and 20 of the gas. It is now held on the gas alone. Loading that ERPNext marks names no account and is
+  shared as before. What the evidence names over the account's cost in the ledger is said and holds as much other cost
+  of the department, on nobody's name.
+- An applied run records which account it held that loading on. A run approved before does not say, and none is made up
+  for it: see rule 25 in [docs/integration.md](docs/integration.md).
+
 ## 0.11.2 - 2026-12-27
 
 No new field or document, and nothing is posted.

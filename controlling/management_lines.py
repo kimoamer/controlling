@@ -38,7 +38,9 @@ def history(company, cycle, from_date, to_date, lock=False):
 	answer for; None when it was approved before 0.7.0, which recorded neither. `loading` is all the loading of
 	its period as the run read it, in the same form; None when approved before 0.7.1. `dates` is {stock entry of
 	loading_met: posting date}; empty when approved before 0.7.2. `received` is [[origin, account, month, amount]],
-	what it held of cost received from other centers; None when approved before 0.8.0.
+	what it held of cost received from other centers; None when approved before 0.8.0. `accounts` is [[stock entry,
+	department, component, account, amount]], the part of loading_met held on the account its evidence names; None when
+	approved before 0.12.0, which did not say.
 
 	rows: what each step of each run moved out of a ledger line and held of it, over the whole period of the run,
 	and what it held of cost received from other centers, of no gl_entry. `met` is the part of `held` that
@@ -84,6 +86,7 @@ def read_record(run):
 	run.loading_met, run.loading = (record["met"], record["loading"]) if recorded else (record, None)
 	run.dates = record.get("dates", {}) if recorded else {}
 	run.received = record.get("received") if recorded else None
+	run.accounts = record.get("accounts") if recorded else None
 
 
 def reversed_runs(cycle, from_date, to_date):

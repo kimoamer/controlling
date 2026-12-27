@@ -492,9 +492,15 @@ class TestProduction(FrappeTestCase):
 		self.assertRaisesRegex(frappe.ValidationError, "changed since this preview", run.submit)
 		run.reload()
 		run.refresh_preview()
-		# unclassified, the salaries of Preparation may be its loading: as much as was loaded waits, named
-		self.assertEqual(run.segments[2].held, 400)
+		# unclassified, the salaries of Preparation may be its loading: as much as was loaded waits, named. Where a paper
+		# names them (this ERPNext marks nothing), they are its loading whatever the account says today
+		self.assertEqual(
+			(run.segments[2].loaded, run.segments[2].held), (400, 0) if self.papers() else (0, 400)
+		)
 		self.assertIn("Salary", run.review_notes)
+
+	def papers(self):
+		return frappe.db.exists("Loading Evidence", {"company": self.company, "docstatus": 1})
 
 	def test_step_order_does_not_change_what_is_eligible(self):
 		"""The pre-allocation pass on a site: Preparation's salaries (1,000) and office rent (300) go to an
@@ -526,12 +532,15 @@ class TestProduction(FrappeTestCase):
 		for salary, expected in (
 			# labour is classified: it meets the loading, rent has no part in it and moves
 			("Labour", (400, 600, 0, 300, 300)),
-			# nothing is classified: the 400 is held once, shared by cost, never per step
+			# nothing is classified: the 400 is held once, shared by cost, never per step; on the salaries alone where
+			# a paper names them
 			(None, (0, 0, 400, 900, 900)),
 		):
 			frappe.db.set_value("Account", "Salary - TPRD", "controlling_loading_component", salary)
 			if salary:
 				orders.prove(entry)
+			elif self.papers():
+				expected = (400, 0, 0, 900, 900)
 			first, doc = run(("Salary", "Office Rent"), f"_Test salaries first {salary}")
 			second, _doc = run(("Office Rent", "Salary"), f"_Test rent first {salary}")
 			self.assertEqual(first, expected)

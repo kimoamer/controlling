@@ -140,7 +140,9 @@ def compute(cycle, from_date, to_date, lock=False, read_again=False):
 		calc.reserved, calc.prior = reserved, prior
 		if products:
 			calc.credits, calc.components, calc.unread = loaded, components, unread
-			calc.read_loading(production.loading_rows(data.lines, cycle.company, saved))
+			rows = production.loading_rows(data.lines, cycle.company, saved)
+			named = production.named_accounts({row[0] for row in rows}, cycle.company) if rows else {}
+			calc.read_loading(rows, named)
 		return calc.run()
 
 	applied = readings(reversed(data.history.runs if data.history else ()))
@@ -158,8 +160,9 @@ def compute(cycle, from_date, to_date, lock=False, read_again=False):
 	out.fingerprint = calc.fingerprint()
 	if lock:  # being approved: keep which loading these holds answer for
 		out.loading_met, out.loading = [], calc.loading_read or []
+		out.loading_accounts = []
 		if calc.met:
-			out.loading_met = calc.met_by_voucher(calc.loading_read)
+			out.loading_met = calc.met_by_voucher(calc.loading_read, out.loading_accounts)
 		out.loading_dates = {row[0]: str(calc.dates[row[0]]) for row in out.loading_met}
 		out.loading_received = calc.received_holds()
 	return out
@@ -256,6 +259,8 @@ class Calculation:
 		self.tags = {}  # pool key: {field: units} of the reservation the cost there carries, wherever it moves
 		# (department, component or None, month): loading this calculation holds cost for
 		self.met = defaultdict(int)
+		# the part of it held on the account its evidence names: (department, component, account, month)
+		self.met_named = defaultdict(int)
 		self.prior = set()  # (step, GL Entry) an applied run of this cycle already decided about
 		# (department, component, month): periods of applied runs that met its loading of that month
 		self.answered = defaultdict(list)
@@ -263,6 +268,10 @@ class Calculation:
 		self.late_credits = {}  # GL Entry: units of a credit on cost applied runs held, see find_late_credits
 		self.loading_read = None  # rows of production.loading_rows
 		self.loading_open = None  # {(department, component, stock entry): units} no applied run held cost for
+		# the same: {account, or None where nothing says it: units}, see name_accounts
+		self.open_accounts = {}
+		# {(department, month): {(component, account): units}} of the open loading whose evidence names the account
+		self.named = defaultdict(lambda: defaultdict(int))
 		self.reserved = {}  # GL Entry: units a sale is directly linked to
 		# operating cost already put on goods, by the month of its stock entry:
 		# {(department, component, month): units}, {(department, month): units}
@@ -493,8 +502,9 @@ class Calculation:
 			and (segment.sequence, line.name) not in self.prior
 		)
 
-	def read_loading(self, rows):
-		"""Sum the open loading by department, component and the month of its stock entry."""
+	def read_loading(self, rows, named=None):
+		"""Sum the open loading by department, component and the month of its stock entry. named: see
+		production.named_accounts."""
 		from controlling import production
 
 		self.loading_read = rows
@@ -512,6 +522,35 @@ class Calculation:
 				if self.units(amount) > 0:
 					self.loading_unknown[center, month] = self.units(amount)
 			self.loading_nowhere += self.units(nowhere)
+		self.name_accounts(named or {})
+
+	def name_accounts(self, named):
+		"""Say of the open loading which of it is on the account its evidence names, and which nobody says it of.
+
+		What an applied run met of an account is in its record. A run that recorded none (before 0.12.0) may have met
+		any of them: only what must be left of an account, had the run met all it could of it, is still called its own."""
+		recorded, unsaid = defaultdict(int), defaultdict(int)
+		for run in self.data.history.runs if named and self.data.history else ():
+			for voucher, center, component, account, amount in run.accounts or ():
+				recorded[center, component, voucher, account] += self.units(amount)
+			for voucher, center, component, amount in run.loading_met or () if run.accounts is None else ():
+				unsaid[center, component, voucher] += self.units(amount)
+		for key, units in self.open_units(self.loading_read).items():
+			center, component, voucher = key
+			if units <= 0 or not center or not component:
+				continue
+			parts = {
+				account: part - recorded[(*key, account)] - unsaid[key]
+				for account, part in named.get((voucher, center, component), {}).items()
+			}
+			parts = {account: part for account, part in parts.items() if part > 0}
+			# a coin of rounding, or a part the cost of another account was held for
+			if sum(parts.values()) > units:
+				parts = apportion(units, parts)
+			month = coverage.month(self.dates[voucher])
+			for account, part in parts.items():
+				self.named[center, month][component, account] += part
+			self.open_accounts[key] = {**parts, None: units - sum(parts.values())}
 
 	def received_holds(self):
 		"""[(origin, account, month, amount)] held of cost after a step moved it to another center: its lines are
@@ -655,10 +694,11 @@ class Calculation:
 	def inside(self, run):
 		return str(run.from_date) >= str(self.from_date) and str(run.to_date) <= str(self.to_date)
 
-	def met_by_voucher(self, rows):
+	def met_by_voucher(self, rows, accounts=None):
 		"""[(stock entry, department, component or None, amount)] of the loading this calculation holds cost
 		for, each month's cost with its own entries: the latest first, so what is left unmet stays with the
-		period it comes from."""
+		period it comes from. accounts: a list that gets (stock entry, department, component, account, amount) of the
+		part held on the account the evidence of the entry names."""
 		mine = defaultdict(list)
 		open_units = self.open_units(rows)
 		for key, units in open_units.items():
@@ -666,18 +706,43 @@ class Calculation:
 				mine[(*key[:2], coverage.month(self.dates[key[2]]))].append(key)
 		out = []
 		for (center, component, month), units in sorted(self.met.items(), key=str):
-			entries = mine[center, component, month]
-			for key in sorted(entries, key=lambda k: (self.dates[k[2]], k[2]), reverse=True):
-				part = min(units, open_units[key])
+			entries = sorted(
+				mine[center, component, month], key=lambda k: (self.dates[k[2]], k[2]), reverse=True
+			)
+			parts = self.met_by_account(center, component, month, entries)
+			units -= sum(sum(part.values()) for part in parts.values())
+			for key in entries:
+				if accounts is not None:
+					accounts += [
+						(key[2], center, component, account, self.money(part))
+						for account, part in sorted(parts[key].items())
+						if part
+					]
+				named = sum(parts[key].values())
+				rest = min(units, open_units[key] - named)
+				units -= rest
+				part = named + rest
 				if part:
 					out.append((key[2], center, component, self.money(part)))
-				units -= part
 			if units:  # never put on another entry, department or component
 				frappe.throw(
 					_("{0}, {1}: {2} held for operating cost no stock entry of the period loaded.").format(
 						self.where(center, month), _(component or "Unknown"), self.money(units)
 					)
 				)
+		return out
+
+	def met_by_account(self, center, component, month, entries):
+		"""{open_units key: {account: units}} of the loading met on the account its evidence names, latest entry first."""
+		out = {key: {} for key in entries}
+		accounts = sorted(a for c, k, a, m in self.met_named if (c, k, m) == (center, component, month))
+		for account in accounts:
+			units = self.met_named[center, component, account, month]
+			for key in entries:
+				part = min(units, self.open_accounts.get(key, {}).get(account, 0))
+				if part:
+					out[key][account] = part
+				units -= part
 		return out
 
 	def open_units(self, rows):
@@ -700,6 +765,12 @@ class Calculation:
 		for (center, component, voucher), units in self.open_units(rows).items():
 			units -= met[center, component, voucher]
 			month = coverage.month(self.dates[voucher])
+			for account, part in self.open_accounts.get((center, component, voucher), {}).items():
+				# the ledger has this cost, on an account no step takes to products
+				part = min(part, units, self.elsewhere.get((center, component, account, month), 0))
+				if part > 0:
+					self.elsewhere[center, component, account, month] -= part
+					units -= part
 			if (
 				units > 0
 				and (center, month) not in self.doubtful
@@ -893,8 +964,9 @@ class Calculation:
 
 		Ledger lines any step may take are summed by the department they were posted in (their origin), by their
 		calendar month, and by the component their account is loaded through (labour, say), whatever the order or the account filters
-		of the steps. For each component the classified accounts together meet what the operations loaded:
-		that much is confirmed loaded, the rest pending review. What loading no classified account absorbed,
+		of the steps. Loading whose evidence names the account is met by that account alone, whatever component it
+		has now: what it has no cost for is of no other account. For each component the classified accounts together
+		meet the other loading: that much is confirmed loaded, the rest pending review. What loading no account absorbed,
 		and loading whose component is unknown, may be an account without a component: as much of those is
 		held as a separate, precautionary balance that never uses up confirmed loading. Each amount is shared
 		over the accounts by their cost, so the result is the same whichever step meets an account first.
@@ -918,8 +990,15 @@ class Calculation:
 		cost = defaultdict(int)  # (origin, account, month): units a step may bring to a product
 		credits = defaultdict(list)
 		invoices = {}  # purchase invoice: month it is posted in
+		# (department, account, month): units in the ledger that no step may bring to a product and no run gave away
+		apart = defaultdict(int)
 		for line in self.data.lines:
 			if not self.for_products(line):
+				if self.named and line.name not in self.credits:
+					left = self.units(line.open) - self.reserved.get(line.name, 0)
+					apart[line.cost_center, line.account, coverage.month(line.posting_date)] += max(
+						0, left - self.held_before.get(line.name, 0)
+					)
 				continue
 			if line.name in self.credits:
 				credits[line.cost_center, line.account].append(line)
@@ -962,13 +1041,22 @@ class Calculation:
 				)
 			)
 
-		def share(field, units, accounts):
+		def share(field, units, room):
+			"""room: {account: units of its cost that may be held}"""
 			if units <= 0:
 				return
-			for account, part in apportion(units, {a: cost[center, a, month] for a in accounts}).items():
+			for account, part in apportion(units, room).items():
 				self.reservation[center, account, month][field] += part
 
 		self.earlier = defaultdict(int)  # as self.met: loading runs without a record held cost for
+		self.elsewhere = {}  # as self.met_named: loading of an account no step takes, whose cost is in the ledger
+
+		def outside(component, account, units):
+			part = min(units, apart[center, account, month])
+			apart[center, account, month] -= part
+			self.elsewhere[center, component, account, month] = part
+			return part
+
 		self.doubtful = doubtful
 		months = {(center, month) for center, _account, month in cost} | rebuilt.keys() | doubtful
 		for center, month in sorted(months):
@@ -978,23 +1066,52 @@ class Calculation:
 			for account in accounts:
 				by_component[self.components.get(account)].append(account)
 			unclassified = sorted(by_component.pop(None, []))
-			spare = {}  # component: loading of the department no classified account absorbed
+			spare = defaultdict(int)  # component: loading of the department no account absorbed
+			on_goods = defaultdict(int)  # account: units of its cost already met
+			known = defaultdict(int)  # component: units of its loading whose account the evidence names
+			over = 0  # units the evidence names of accounts that have no such cost
+			for (component, account), units in sorted(self.named[center, month].items()):
+				known[component] += units
+				total = cost.get((center, account, month), 0)
+				part = min(units, max(total - on_goods[account], 0))
+				on_goods[account] += part
+				self.reservation[center, account, month]["loaded"] += part
+				self.met[center, component, month] += part
+				self.met_named[center, component, account, month] += part
+				# the note of the component does not say which of its accounts, or is of another component
+				if part and by_component.get(component) != [account]:
+					review.append(
+						_("{0}, {1}: approved evidence says {2} of this account is on goods already.").format(
+							where, account, self.money(part)
+						)
+					)
+				left = units - part - outside(component, account, units - part)
+				if left:
+					over += left
+					review.append(
+						_(
+							"{0}, {1}: approved evidence says {2} of this account is on goods, {3} more than its cost of the month. Reconcile the evidence with the ledger."
+						).format(where, account, self.money(units), self.money(left))
+					)
 			for component in sorted(
 				{*by_component, *(k for c, k, m in self.loading if (c, m) == (center, month))}
 			):
 				names = sorted(by_component.get(component, []))
 				total = sum(cost[center, a, month] for a in names)
 				loading = self.loading.get((center, component, month), 0)
-				loaded = min(total, loading)
-				spare[component] = loading - loaded
+				room = {a: cost[center, a, month] - on_goods[a] for a in names}
+				unnamed = loading - known[component]
+				loaded = min(sum(room.values()), unnamed)
+				spare[component] += unnamed - loaded
 				self.met[center, component, month] += loaded
-				if loading > total:
+				if unnamed > loaded:
 					review.append(
 						_(
 							"{0}, {1}: {2} loaded on goods is more than the cost of its accounts that reaches them ({3}). The difference is not allocated; reconcile it with the Production Cost report."
-						).format(where, _(component), self.money(loading - total), self.money(total))
+						).format(where, _(component), self.money(unnamed - loaded), self.money(total))
 					)
-				if loading <= 0:
+				loaded += sum(on_goods[a] for a in names)
+				if not loading and not loaded:
 					# its month's loading is spent: like the rest of that cost, it was not absorbed
 					pending = {
 						a: min(cost[center, a, month], sum(late[center, a, month].values())) for a in names
@@ -1011,7 +1128,7 @@ class Calculation:
 					continue
 				if not total:
 					continue
-				share("loaded", loaded, names)
+				share("loaded", loaded - sum(on_goods[a] for a in names), room)
 				for account in names:  # the rest of each account, not a second rounding of the same cost
 					holds = self.reservation[center, account, month]
 					holds["pending_review"] = cost[center, account, month] - holds["loaded"]
@@ -1036,9 +1153,9 @@ class Calculation:
 					units -= part
 					self.met[center, component, month] += part
 
-			total = sum(cost[center, a, month] for a in unclassified)
-			held = min(total, sum(spare.values()))
-			share("unclassified_held", held, unclassified)
+			room = {a: cost[center, a, month] - on_goods[a] for a in unclassified}
+			held = min(sum(room.values()), sum(spare.values()))
+			share("unclassified_held", held, room)
 			meet(held, sorted(spare, key=lambda c: (c is None, c or "")))
 			for account, units in sorted(self.reservation_of(center, unclassified, month).items()):
 				review.append(
@@ -1061,6 +1178,19 @@ class Calculation:
 						"{0}: {1} held for review, since goods already carry operating cost of this department whose cost component is unknown."
 					).format(where, self.money(others))
 				)
+			# goods carry no more than was spent: as much other cost waits, and answers for no loading
+			free = {a: units - sum(self.reservation[center, a, month].values()) for a, units in room.items()}
+			wait = min(over, sum(free.values()))
+			share("pending_review", wait, free)
+			if wait:
+				review.append(
+					_(
+						"{0}: {1} held for review, since evidence puts more on goods than the ledger's cost of the accounts it names."
+					).format(where, self.money(wait))
+				)
+		for center, month in sorted(self.named.keys() - months):
+			for (component, account), units in sorted(self.named[center, month].items()):
+				outside(component, account, units)
 		self.hold_unread(cost)
 		for origin, holds in self.reservation.items():
 			rest = {key: units for key, units in lines[origin].items() if key not in late[origin]}
