@@ -193,7 +193,7 @@ class Review(TestCase):
 		self.assertEqual(sum(left_out.values()), sum(used.values()))
 		by_component = defaultdict(int)
 		for (center, account, month), fields in planned.items():
-			by_component[center, calc.components.get(account), month] += fields.get("loaded", 0)
+			by_component[center, calc.component(account, center, month), month] += fields.get("loaded", 0)
 		for key, units in by_component.items():
 			self.assertLessEqual(units, calc.loading.get(key, 0), key)
 		self.assertEqual(result.moved, calc.money(sum(calc.taken.values())))
