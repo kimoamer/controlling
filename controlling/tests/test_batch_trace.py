@@ -308,7 +308,10 @@ class TestSharedValue(Batches):
 		item = self.two()
 		doc = self.sell(item, [("A", 10)])
 		self.assertEqual(self.titles(self.goods(doc)), {"A"})
-		self.assertEqual({row["batch_no"] for row in self.children(doc)}, {f"{item} A"})
+		# A left, at the average of A and B: the cost is not A's alone
+		self.assertEqual(
+			{(row["batch_no"], row["issued_batch_no"]) for row in self.children(doc)}, {(None, f"{item} A")}
+		)
 
 	def test_b03_no_batch(self):
 		item = self.item(is_stock_item=1)
@@ -339,7 +342,7 @@ class TestSharedValue(Batches):
 		self.assertEqual(self.rounded(goods.parts), {"Raw Material": -14, "Electricity": -6})
 		rows = self.children(back)
 		self.assertEqual(self.amounts(rows), {"RAW": 14, "POWER": 6})
-		self.assertEqual({row["batch_no"] for row in rows}, {f"{item} A"})
+		self.assertEqual({(row["batch_no"], row["issued_batch_no"]) for row in rows}, {(None, f"{item} A")})
 		self.assertEqual(self.postings()["COGS"], -80)
 
 	def test_b06_moved_then_sold(self):
@@ -515,7 +518,8 @@ class TestTheStep(FrappeTestCase):
 	SALE = "row"
 
 	def tell(self, *rows, own=(), entry=None, qty=-10, value=-100, stock=None):
-		"""The goods and the reader's rows of one sale, whose bundle has these rows: (batch, serial, qty, value)."""
+		"""The goods and the reader's rows of one sale, whose bundle has these rows: (batch, serial, qty, value). The stock
+		has those batches and no other."""
 		trace = cogs.Trace(COMPANY, JAN[1], {"X"})
 		trace.returns, trace.entries, trace.rows, trace.own_value = {}, {}, {}, set(own)
 		trace.method, trace.material = {"X": "Moving Average"}, {}
@@ -528,7 +532,12 @@ class TestTheStep(FrappeTestCase):
 		keys = {row[1] or (row[0] if row[0] in trace.own_value else None) for row in rows} or {None}
 		for key in stock or keys:
 			pool = trace.pools["X", "W", key] = cogs.Pool()
-			pool.put(100, {"Raw Material": 700.0, "Electricity": 300.0}, {"MADE"})
+			lying = (
+				{key}
+				if key in trace.own_value
+				else {row[0] for row in rows} or {(entry or {}).get("batch_no")}
+			)
+			pool.put(100, {"Raw Material": 700.0, "Electricity": 300.0}, {"MADE"}, lying)
 		step = frappe._dict(
 			name="SLE",
 			item_code="X",
