@@ -26,6 +26,9 @@ Versions follow [Semantic Versioning](https://semver.org). See [docs/integration
   name nor its amount.
 
 ### Fixed
+- *Reconcile Ledger* of an approved *Monthly Cost Allocation* works for who prepared the sheet. It was refused to everyone
+  without the right to submit, because Frappe asks that right for the page's copy of an approved document. *Preview* writes
+  on the approved sheet and is offered only to who may submit it.
 - A new group on a customer's card changed *Customer Group* in the lines of runs that were applied long before (INT-02).
   ERPNext writes it into every document that links both, so the lines keep it as text now. It still follows a new name of
   the group. Lines that were changed before this version are not put back: nothing says what they had.

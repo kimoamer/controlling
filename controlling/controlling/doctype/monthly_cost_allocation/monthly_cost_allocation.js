@@ -6,7 +6,11 @@
 
 	const run = async (frm, method, args = {}) => {
 		if (frm.is_dirty()) await frm.save();
-		const { message } = await frm.call({ doc: frm.doc, method, args, freeze: true });
+		// An approved sheet is called by its name: for the page's copy of it Frappe asks the right to submit,
+		// which who prepared the sheet does not have. The method checks what it needs itself.
+		const { message } = frm.doc.docstatus === 0
+			? await frm.call({ doc: frm.doc, method, args, freeze: true })
+			: await frappe.call({ method: "run_doc_method", args: { dt: DOCTYPE, dn: frm.docname, method, args }, freeze: true });
 		await frm.reload_doc();
 		return message;
 	};
@@ -170,7 +174,8 @@
 					&& (frm.doc.retained || []).some((row) => !row.released_on)) {
 					frm.add_custom_button(__("Release Retained Cost"), () => release(frm));
 				}
-				if (shares && frm.doc.status !== "Applied" && frappe.model.can_create("Allocation Run")) {
+				// the preview writes its run on the approved sheet, which takes the right to submit
+				if (shares && frm.doc.status !== "Applied" && frm.perm[0].submit && frappe.model.can_create("Allocation Run")) {
 					frm.add_custom_button(__("Preview"), async () => {
 						frappe.set_route("Form", "Allocation Run", await run(frm, "preview"));
 					}).addClass("btn-primary");
