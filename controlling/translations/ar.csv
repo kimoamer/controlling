@@ -1126,12 +1126,14 @@ Quantity Now,الكمية الآن
 Rate After,المعدل بعد
 Rate Before,المعدل قبل
 Receipts of Finished Goods,إيصالات البضاعة تامة الصنع
+Release,إفراج
 Release Cost of the Period,الإفراج عن تكلفة الفترة
 Released,المفرج عنه
 Released for Allocation,المفرج عنه للتوزيع
 Released in All,إجمالي المفرج عنه
 Reversal Failed,تعذر العكس
 Reverse,عكس
+row,سطر
 Reverse the Settlement,عكس التسوية
 Reverse the settlement instead: that takes back its documents in order and checks the stock after it.,اعكس التسوية بدلًا من ذلك: العكس يلغي مستنداتها بالترتيب ويراجع المخزون بعده.
 Reversed By,عكسها
