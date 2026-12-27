@@ -1159,6 +1159,7 @@ Something changed in the books of the month after the approval.,تغير شيء 
 Stock is reserved: {0}. ERPNext does not revalue reserved stock.,مخزون محجوز: {0}. لا يعيد ERPNext تقييم مخزون محجوز.
 Stock is still being valued again: {0},ما زال المخزون يُعاد تقييمه: {0}
 Stock of the warehouses,مخزون المستودعات
+"The entries are the same, so a setting or the version of the app gives another result.",القيود كما هي؛ فالنتيجة تغيرت بسبب إعداد أو إصدار التطبيق.
 Stock older than {0} days is frozen,المخزون الأقدم من {0} يومًا مجمَّد
 Takes the other side of the change in the value of the stock. A Profit and Loss account with a line of its own in the statement.,يستقبل الطرف الآخر لتغير قيمة المخزون. حساب أرباح وخسائر له بند خاص في القائمة.
 The Financial Statement Mapping has no line for {0} on {1}: the entry would stand outside the statement. The value of the stock is not affected by it.,لا يوجد في «ربط القوائم المالية» بند لـ {0} على {1}، فيقع القيد خارج القائمة. قيمة المخزون لا تتأثر بذلك.
@@ -1175,6 +1176,7 @@ The books still differ,ما زالت الدفاتر مختلفة
 The difference of goods sold needs another account than the difference account,فرق البضاعة المباعة يحتاج حسابًا غير حساب الفرق
 The documents of ERPNext are being posted.,جارٍ ترحيل مستندات ERPNext.
 The documents of ERPNext are being taken back.,جارٍ إلغاء مستندات ERPNext.
+"The documents of ERPNext are taken back, and ERPNext is still valuing the stock again. The rest follows by itself.",أُلغيت مستندات ERPNext، وما زال ERPNext يعيد تقييم المخزون. ويكتمل الباقي من نفسه.
 "The documents of ERPNext are cancelled, the last one first, and the cost is free again.",تُلغى مستندات ERPNext، الأخير أولًا، ثم تصبح التكلفة متاحة من جديد.
 The entries of the month are as they were approved.,قيود الشهر كما اعتُمدت.
 The evidence of {0} row {1} does not add up to it,سند التحميل لـ {0} في الصف {1} لا يساوي مجموعه
@@ -1317,7 +1319,14 @@ more left the warehouse than it held,خرج من المستودع أكثر مم�
 {0}: {1} is not an expense account,{0}: {1} ليس حساب مصروف
 {0}: {1} is not kept in the currency of the company,{0}: {1} ليس بعملة الشركة
 {0}: {1} on {2} is listed twice,{0}: {1} على {2} مدرج مرتين
-Receipts,الإيصالات,Production Cost Settlement
+Receipts of the Month,إيصالات الشهر
+Approved,معتمدة,Production Cost Settlement
+"The documents of ERPNext are posted in the background in a moment. If nothing changes, choose Continue.",تُرحَّل مستندات ERPNext في الخلفية بعد لحظة. إن لم يتغير شيء فاختر «استمر».
+Ready,جاهزة للمراجعة,Production Cost Settlement
+Draft,مسودة,Production Cost Settlement
+Completed,مكتملة,Production Cost Settlement
+Cancelled,ملغاة,Production Cost Settlement
+Blocked,متوقفة,Production Cost Settlement
 Settled,المُسوّى,Production Settlement Line
 Cost,التكلفة,Production Cost Settlement
 Source,التكلفة,Production Settlement Claim

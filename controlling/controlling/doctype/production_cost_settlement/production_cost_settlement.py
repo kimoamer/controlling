@@ -42,6 +42,7 @@ class ProductionCostSettlement(Document):
 		super().check_if_latest()
 
 	def validate(self):
+		settlement.refuse_limited(self.company)
 		stored = self.get_doc_before_save()
 		for field in OWN:
 			self.set(field, stored.get(field) if stored else None)
@@ -173,8 +174,8 @@ class ProductionCostSettlement(Document):
 			{
 				"step": row.step,
 				"document_type": row.document_type,
-				"debit_account": row.debit_account,
-				"credit_account": row.credit_account,
+				"debit_account": row.debit_account or _("Stock of the warehouses"),
+				"credit_account": row.credit_account or _("Stock of the warehouses"),
 				"amount": figures.money(row.units),
 				"rows": row.rows,
 				"cost_center": row.cost_center,

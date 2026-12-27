@@ -8,6 +8,7 @@ out again. What differs from what was approved is not posted.
 All of it runs with the rights of the person who approved, continued or reversed it."""
 
 import json
+import time
 
 import frappe
 from frappe import _
@@ -55,7 +56,7 @@ from controlling.settlement import (
 )
 TO_POST = (APPROVED, POSTING, WAITING, FAILED, PARTLY)
 TO_REVERSE = (COMPLETED, CHANGED, WAITING, FAILED, PARTLY, APPROVED, NOT_REVERSED)
-TRIES = 3  # of a step that met somebody else's lock
+TRIES = 5  # of what met somebody else's lock, a little later each time
 SHOWN = 200
 KINDS = {
 	"entries": "GL Entry",
@@ -74,7 +75,13 @@ class Stopped(frappe.ValidationError):
 
 def lock(name):
 	"""The settlement as it is now, with what it rests on held until this transaction ends. The locks come before any other
-	reading: from then on this transaction sees the books as they were when it got the last of them."""
+	reading: from then on this transaction sees the books as they were when it got the last of them. A sale or an entry
+	that is being stored takes the same rows in an order of its own; then the database ends one of the two, and as nothing
+	was done here yet, it is only asked again."""
+	return patiently(hold, name)
+
+
+def hold(name):
 	frappe.db.commit()
 	company = frappe.db.get_value(SETTLEMENT, name, "company")
 	frappe.db.commit()
@@ -152,6 +159,7 @@ def start(name, method="post"):
 
 def post(name):
 	"""Every document that is not there yet, one after another; then the check of the books."""
+	frappe.set_user_lang(frappe.session.user)  # a worker starts in the language of the site
 	doc = lock(name)
 	if doc.docstatus != 1 or doc.status not in TO_POST:
 		return frappe.db.rollback()
@@ -165,15 +173,17 @@ def post(name):
 	finish(name)
 
 
-def patiently(work, name, step):
-	"""Somebody else may hold what the step needs, or wait for what it holds: the database ends one of the two."""
+def patiently(work, *args):
+	"""Somebody else may hold what the work needs, or wait for what it holds: the database ends one of the two. The other
+	one needs a moment to finish, or both would meet again."""
 	for attempt in range(1, TRIES + 1):
 		try:
-			return work(name, step)
+			return work(*args)
 		except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
 			frappe.db.rollback()
 			if attempt == TRIES:
 				raise
+			time.sleep(attempt / 2)
 
 
 def post_step(name, step):
@@ -189,6 +199,11 @@ def post_step(name, step):
 					[
 						*(text for _code, text in figures.problems),
 						*(line["text"] for line in changes(doc)["rows"][:5]),
+					]
+					or [
+						_(
+							"The entries are the same, so a setting or the version of the app gives another result."
+						)
 					]
 				)
 			)
@@ -650,6 +665,7 @@ def lock_for_decision(name):
 
 def reverse(name):
 	"""The documents, the last one first; then the settlement itself, once the stock has the value of before."""
+	frappe.set_user_lang(frappe.session.user)
 	doc = lock(name)
 	if doc.docstatus != 1 or doc.status != REVERSING:
 		return frappe.db.rollback()
@@ -723,16 +739,17 @@ def finish_reversal(name):
 
 
 def follow_up():
-	"""Every hour: goes on where only ERPNext's own work was waited for. It never posts or cancels a document of ERPNext."""
+	"""Every hour: goes on where only ERPNext's own work was waited for, or where the worker ended after the last document and
+	before the check of the books. It never posts or cancels a document of ERPNext."""
 	for name, status, by in frappe.get_all(
 		SETTLEMENT,
-		{"docstatus": 1, "status": ("in", (WAITING, REVERSING))},
+		{"docstatus": 1, "status": ("in", (POSTING, WAITING, REVERSING))},
 		["name", "status", "reversed_by"],
 		as_list=True,
 	):
 		user = frappe.session.user
 		try:
-			if status == WAITING:
+			if status in (POSTING, WAITING):
 				finish(name)
 			elif by and frappe.db.get_value("User", by, "enabled"):
 				frappe.set_user(by)  # the settlement is cancelled with the rights of who reversed it

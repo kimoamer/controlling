@@ -3,8 +3,8 @@
 
 (() => {
 	const DOCTYPE = "Production Cost Settlement";
-	const MOVING = ["Posting", "Waiting for Repost", "Reversing"];
-	const STOPPED = ["Approved", "Not Posted", "Partly Failed", ...MOVING, "Reversal Failed"];
+	const MOVING = ["Approved", "Posting", "Waiting for Repost", "Reversing"];
+	const STOPPED = ["Not Posted", "Partly Failed", ...MOVING, "Reversal Failed"];
 	const POSTED = ["Completed", "Needs Review", "Partly Failed", "Not Posted"];
 
 	const text = (value) => frappe.utils.escape_html(String(value ?? ""));
@@ -180,12 +180,15 @@
 			"Preview Only": [__("These figures are to look at. Posting is closed for the reasons written below."), "orange"],
 			Ready: [__("The figures are complete. Look at them, then send them for review."), "blue"],
 			"Under Review": [__("Someone who did not prepare it approves it with Submit. ERPNext documents are posted then."), "blue"],
+			Approved: [__("The documents of ERPNext are posted in the background in a moment. If nothing changes, choose Continue."), "blue"],
 			Posting: [__("The documents of ERPNext are being posted."), "blue"],
 			"Waiting for Repost": [__("ERPNext is still valuing the stock again. The rest follows by itself."), "orange"],
 			"Not Posted": [__("Nothing was posted. Look at the reason, then continue or reverse."), "red"],
 			"Partly Failed": [__("Some documents were posted and one was not. Look at the reason, then continue or reverse."), "red"],
 			"Needs Review": [__("Something changed in the books of the month after the approval."), "orange"],
-			Reversing: [__("The documents of ERPNext are being taken back."), "orange"],
+			Reversing: [doc.documents.some((row) => row.document && !row.reversed_on)
+				? __("The documents of ERPNext are being taken back.")
+				: __("The documents of ERPNext are taken back, and ERPNext is still valuing the stock again. The rest follows by itself."), "orange"],
 			"Reversal Failed": [__("A document could not be taken back. Look at the reason, then continue."), "red"],
 		}[doc.status];
 		if (said) frm.set_intro(said[0], said[1]);
@@ -208,6 +211,9 @@
 				frm.set_query("expense_account", name, of_company({ root_type: "Expense" }));
 				frm.set_query("cost_center", name, of_company());
 			}
+			// Frappe puts the time zone behind it first and looks for a translation of both after that
+			const closing = frm.get_docfield("closing_on");
+			closing.description = __(closing.description);
 			frm.ignore_doctypes_on_cancel_all = ["Stock Reconciliation", "Journal Entry"];
 		},
 		refresh(frm) {

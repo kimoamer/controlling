@@ -7,7 +7,16 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt
 
-from controlling import allocation, cogs, coverage, monthly, profitability, settled, settlement_posting
+from controlling import (
+	allocation,
+	cogs,
+	coverage,
+	monthly,
+	profitability,
+	settled,
+	settlement,
+	settlement_posting,
+)
 from controlling.api import epm_v1
 from controlling.api.allocated_v1 import read_allocated
 from controlling.controlling.report.cost_center_and_statement_coverage import (
@@ -63,6 +72,31 @@ class TestPosting(SettlementCase):
 		self.assertEqual((factory.stock(), factory.profit()), ((40, 560), 360))
 		doc = factory.reverse(doc)
 		self.assertEqual((doc.status, factory.stock()), ("Reversed", (40, 496)), doc.findings)
+
+	def test_people_and_the_worker_speak_different_languages(self):
+		"""The one who prepares reads Arabic, the one who approves English, and the worker starts in the language of the site."""
+		factory = Factory().example(reclassify=True)
+		doc = factory.settle(approve=False)
+		self.addCleanup(setattr, frappe.local, "lang", frappe.local.lang)
+		prints = set()
+		for lang in ("ar", "en"):
+			frappe.local.lang = lang
+			prints.add(settlement.compute(doc).fingerprint)
+		self.assertEqual(len(prints), 1)
+		frappe.local.lang = "ar"
+		doc.send_for_review()
+		frappe.db.commit()
+		frappe.local.lang = "en"
+		doc = factory.submit(doc)
+		frappe.db.commit()
+		frappe.set_user(CHECKER)
+		frappe.local.lang = "fr"
+		settlement_posting.post(doc.name)
+		doc.reload()
+		self.assertEqual(doc.status, "Completed", doc.findings)
+		self.assertEqual(
+			frappe.local.lang, frappe.translate.get_user_lang(CHECKER)
+		)  # what it says is for the approver
 
 	def test_who_prepared_does_not_approve(self):
 		factory = Factory().example()
@@ -599,3 +633,12 @@ class TestOtherAppsAndReports(SettlementCase):
 			settled_cost.execute({"company": factory.company, **factory.period})
 		with self.assertRaises(frappe.PermissionError):
 			frappe.get_doc(doc.doctype, doc.name).goods_sold()
+		# nor does such a user decide for the whole company, or start what can never be opened again
+		frappe.set_user("Administrator")
+		policy = frappe.copy_doc(frappe.get_doc("Production Settlement Policy", doc.policy))
+		policy.valid_from = "2027-01-01"
+		empty = frappe.new_doc(doc.doctype, company=factory.company, from_date="2027-01-01")
+		frappe.set_user(MAKER)
+		for new in (policy, empty):
+			with self.assertRaises(frappe.PermissionError):
+				new.insert()

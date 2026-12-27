@@ -8,6 +8,6 @@ frappe.listview_settings["Production Cost Settlement"] = {
 			Completed: "green", "Needs Review": "orange", Reversing: "orange", "Reversal Failed": "red",
 			Reversed: "grey", Cancelled: "grey",
 		}[doc.status];
-		return [__(doc.status), color, `status,=,${doc.status}`];
+		return [__(doc.status, null, "Production Cost Settlement"), color, `status,=,${doc.status}`];
 	},
 };

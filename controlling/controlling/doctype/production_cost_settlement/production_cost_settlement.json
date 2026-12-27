@@ -259,7 +259,7 @@
   {
    "fieldname": "receipts",
    "fieldtype": "Table",
-   "label": "Receipts",
+   "label": "Receipts of the Month",
    "read_only": 1,
    "options": "Production Settlement Receipt"
   },
@@ -428,7 +428,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-27 18:00:00.000000",
+ "modified": "2026-12-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Production Cost Settlement",

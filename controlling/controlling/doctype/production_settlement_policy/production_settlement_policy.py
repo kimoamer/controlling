@@ -16,6 +16,7 @@ class ProductionSettlementPolicy(Document):
 		super().check_if_latest()
 
 	def validate(self):
+		settlement.refuse_limited(self.company)  # it is of the whole company, and so is who decides it
 		if getdate(self.valid_from).day != 1:
 			frappe.throw(_("Valid From is the first day of a month: a month has one policy"))
 		if not frappe.get_cached_value("Company", self.company, "enable_perpetual_inventory"):

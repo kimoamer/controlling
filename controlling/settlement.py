@@ -1183,7 +1183,8 @@ class Settlement:
 			)
 
 	def document(self, step, kind, debit, credit, units, rows, center):
-		debit = debit or _("Stock of the warehouses")
+		"""An account of None is the stock of the warehouses. It gets its words where it is shown: this is approved by one
+		person and posted by a worker, and each of them may read another language."""
 		if units < 0:
 			debit, credit = credit, debit
 		return frappe._dict(
