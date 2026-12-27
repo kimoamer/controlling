@@ -995,3 +995,13 @@ Why It Was Released,سبب التحرير
 These figures do not name what your access is limited by: {0}. They are not shown.,صلاحيتك مقيدة بـ: {0}، وهذه الأرقام لا تذكره، لذلك لا تُعرض لك.
 "This result was prepared for another access than yours of today, which is limited. Run the report again.",هذه النتيجة أُعدّت بصلاحية تختلف عن صلاحيتك الحالية المقيدة. شغّل التقرير من جديد.
 Outdated: the access of the user changed. Run it again.,نتيجة قديمة: تغيرت صلاحية المستخدم. شغّل التقرير من جديد.
+Cost Classification by Cost Center,تصنيف التكلفة حسب مركز التكلفة
+"What this cost is on a cost center or a group of them, when that is not what the account says for all of them. A rule counts for nothing until a Controlling Classification Version is approved and the company's Cost Classification is Active.",نوع هذه التكلفة على مركز تكلفة أو مجموعة مراكز، إذا اختلف عما يقوله الحساب لكل المراكز. لا تُقرأ أي قاعدة قبل اعتماد نسخة تصنيف التكاليف وضبط تصنيف التكاليف في الشركة على «نشط».
+"Legacy: an account means the same on every cost center. Compare: still so, and the report Cost Classification shows what the approved rules would change. Active: the approved rules are read.",الوضع السابق: للحساب معنى واحد على كل مراكز التكلفة. مقارنة: كما هو، ويعرض تقرير تصنيف التكاليف ما ستغيره القواعد المعتمدة. نشط: تُقرأ القواعد المعتمدة.
+Release,التحرير,Monthly Allocation Retention
+Documents,المستندات,Statistical Key Figure
+Documents,المستندات,Monthly Cost Allocation
+Document,المستند,Statistical Key Figure
+Document,المستند,Monthly Allocation Document
+Changes,التغييرات,Controlling Classification Version
+Amount,المبلغ,Management Accounting Line Item

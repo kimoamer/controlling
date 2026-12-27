@@ -130,7 +130,7 @@ def columns(data):
 		column("month", _("Month"), width=90),
 		column("account", _("Account"), "Link", 240, "Account"),
 		column("cost_center", _("Cost Center"), "Link", 200, "Cost Center"),
-		column("amount", _("Amount"), "Currency", 130, "currency"),
+		column("amount", _("Amount, Cost Positive"), "Currency", 130, "currency"),
 		column("status", _("Compared With Before"), width=130),
 	]
 	if data.mapped:
