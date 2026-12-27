@@ -771,3 +771,10 @@ def variance(cell):
 		return None, None
 	difference = cell[ACTUAL] - cell[PLAN]
 	return difference, difference / abs(cell[PLAN]) * 100 if abs(cell[PLAN]) > 0.004 else None
+
+
+def favourable(cell):
+	"""1 where the difference from the plan is better for the profit, 0 where it is worse, else None. It is asked of the
+	effects on profit: the sign of the amount shown does not say it."""
+	difference, _percent = variance(cell)
+	return None if difference is None or abs(difference) <= 0.004 else int(difference > 0)

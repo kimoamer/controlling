@@ -107,6 +107,9 @@ def statement_row(line, fields, data):
 			percent = None
 		row.update({f"{name}_{side}": cell.get(side) for side in (PLAN, ACTUAL, LAST_YEAR)})
 		row.update({f"{name}_variance": difference, f"{name}_percent": percent})
+		# nothing says whether a higher ratio or a higher stock is better
+		neutral = not cell or line.kind in ("ratio", "stock", "stock_quantity")
+		row[f"{name}_favourable"] = None if neutral else statement.favourable(cell)
 	return row
 
 

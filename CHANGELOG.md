@@ -12,6 +12,9 @@ No new field or document, and nothing is posted.
   the sheet out: the run is reversed with the same rights and checks, and the sheet says *Reversed* and can be run again.
 - *Advanced Profitability Statement*: a plan that *Financial Budget* gives as posted but cannot divide (status *CONFLICT*
   after allocation) was shown as a plan of zero. It is now no plan, and the message says why.
+- *Advanced Profitability Statement*: a cost ratio that rose was green, because the colour followed the sign of the
+  number. The colour now says better or worse for the profit, and a ratio, for which no template says which way is
+  better, has none.
 
 ## 0.11.1 - 2026-12-26
 

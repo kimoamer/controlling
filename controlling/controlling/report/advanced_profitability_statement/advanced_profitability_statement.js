@@ -96,8 +96,10 @@
 						data-member="${frappe.utils.escape_html(JSON.stringify(column.member))}">${html}</a>`;
 				}
 			}
-			if (["variance", "percent"].includes(measure) && !data.stock && Math.abs(value) > 0.004) {
-				html = `<span class="${value > 0 ? "text-success" : "text-danger"}">${html}</span>`;
+			// better or worse for the profit is what the server says; the sign of the amount shown does not say it
+			const better = data[column.fieldname.replace(/_(variance|percent)$/, "_favourable")];
+			if (["variance", "percent"].includes(measure) && Math.abs(value) > 0.004 && [0, 1].includes(better)) {
+				html = `<span class="${better ? "text-success" : "text-danger"}">${html}</span>`;
 			}
 			return ["total", "heading"].includes(data.kind) ? `<b>${html}</b>` : html;
 		},
