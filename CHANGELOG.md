@@ -15,6 +15,11 @@ No new field or document, and nothing is posted.
 - *Advanced Profitability Statement*: a cost ratio that rose was green, because the colour followed the sign of the
   number. The colour now says better or worse for the profit, and a ratio, for which no template says which way is
   better, has none.
+- *Advanced Profitability Statement* by the lines of a *Financial Statement Template* shows that template as *Financial
+  Budget* does. Costs were negative although the template says they are positive, a *Detail Only* line had a row, an
+  ordinary line of nothing had none, ratios had a difference, and rows of quantities, stocks and cost centers stood
+  among the lines of the template; those rows are with the *Profitability Lines*, which did not change. Sums, entries
+  and the data contract keep the effect on profit.
 
 ## 0.11.1 - 2026-12-26
 

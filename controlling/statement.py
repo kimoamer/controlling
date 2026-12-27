@@ -4,7 +4,9 @@ Both sides come as rows of the contract epm.v1, which carry the effect on profit
 every column adds up, and a positive difference is always better than the plan.
 
 An amount is put on a line by its account and cost center, the same way on both sides. A plan is compared only as far
-down as it goes: a member the plan does not name has no plan (None), which is not a plan of zero."""
+down as it goes: a member the plan does not name has no plan (None), which is not a plan of zero.
+
+The lines of a statement template keep these signs here. `Line.display` is what the page multiplies by, once."""
 
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -128,6 +130,11 @@ class Line:
 	kind: str = "line"  # line, total, heading, ratio, part, quantity
 	indent: int = 0
 	ratio: tuple = ()  # numerator, denominator
+	display: int = 1  # -1 where the template shows a cost as a positive amount
+	bold: bool = False  # as the template says
+	hidden: bool = (
+		False  # the template gives it no row; it counts in its totals and its entries open from them
+	)
 	cells: dict = field(default_factory=dict)  # member: {side: amount or None}
 
 
@@ -180,7 +187,7 @@ class Statement:
 		self.place()
 		self.fold()
 		self.add_up()
-		if cint(f.show_stock):
+		if cint(f.show_stock) and not self.definition:
 			self.add_stock()
 		return self
 
@@ -306,6 +313,8 @@ class Statement:
 					kind=row.kind if row.kind in ("total", "heading", "ratio") else "line",
 					indent=row.indent,
 					ratio=(row.numerator_line, row.denominator_line) if row.kind == "ratio" else (),
+					display=1 if row.kind == "ratio" else row.display,  # its amounts have their signs already
+					bold=bool(row.highlight),
 				)
 				for row in self.definition.rows
 			]
@@ -313,6 +322,9 @@ class Statement:
 			for line in self.lines:
 				line.parts = tuple(totals.get(line.code, ()))
 			self.order = [code for code, _parts in self.definition.totals]
+			self.entries = [
+				row for row in self.entries if row.line != QUANTITY
+			]  # no template has a line for it
 			return
 		self.lines = [
 			Line(code, _(label), parts, "total" if parts else "line", 0 if parts else 1)
@@ -468,7 +480,7 @@ class Statement:
 		opened = defaultdict(lambda: {side: defaultdict(float) for side in SIDES})
 		# line: planned members with a value the plan does not say; None for one of the members asked for
 		self.partly = defaultdict(set)
-		bridged = self.filters.view != BEFORE and set(self.by) & set(CENTERS)
+		bridged = self.filters.view != BEFORE and set(self.by) & set(CENTERS) and not self.definition
 		units = defaultdict(set)
 		opened_lines = {row.line for row in self.entries if row.parts}
 		for row in self.entries:
@@ -498,11 +510,15 @@ class Statement:
 		self.members = self.sort(
 			{key for side in sums.values() for line in side.values() for key in line} | {()}
 		)
-		self.lines.insert(0, Line(QUANTITY, _("Net Quantity"), kind="quantity"))
+		if not self.definition:
+			self.lines.insert(0, Line(QUANTITY, _("Net Quantity"), kind="quantity"))
 		self.fill(self.lines, sums)
-		self.leave_mixed_units(units)
+		if not self.definition:
+			self.leave_mixed_units(units)
 		self.total_up(self.lines, self.order)
 		self.insert_parts(opened)
+		if self.definition:
+			self.hide()
 		self.bridge = []
 		if bridged:
 			self.bridge = [
@@ -511,6 +527,24 @@ class Statement:
 			]
 			self.fill(self.bridge, sums)
 			self.total_up(self.bridge, [line.code for line in self.bridge if line.parts])
+
+	def hide(self):
+		"""The lines that the template gives no row, as in Financial Budget's own statement: one for the details only,
+		and one that hides at zero when no member and no side has anything on it."""
+		for line in self.lines:
+			row = self.definition.by_code[line.code.split("|")[0]]
+			if row.kind in ("heading", "ratio"):
+				continue
+			line.hidden = bool(row.detail_only) or (
+				bool(row.line_type == "System" or row.hide_if_zero)
+				and not any(amount for cell in line.cells.values() for amount in cell.values())
+			)
+
+	def unplanned(self, line, member):
+		"""Whether the plan does not say this member. A ratio can also be empty for having nothing to divide by."""
+		codes = line.ratio or (line.code,)
+		lines = [one for one in self.lines if one.code in codes] or [line]
+		return any(one.cells.get(member) and one.cells[member][PLAN] is None for one in lines)
 
 	def leave_mixed_units(self, units):
 		"""Boxes and kilograms have no sum."""
@@ -690,7 +724,13 @@ class Statement:
 		for line in self.lines:
 			known = sorted(names.get(line.code, ()), key=lambda name: (name == NOT_DETAILED, part_name(name)))
 			parts = [
-				Line(f"{line.code}|{name}", part_name(name), kind="part", indent=line.indent + 1)
+				Line(
+					f"{line.code}|{name}",
+					part_name(name),
+					kind="part",
+					indent=line.indent + 1,
+					display=line.display,
+				)
 				for name in known
 			]
 			for member in self.members:

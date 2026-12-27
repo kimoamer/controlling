@@ -8,13 +8,14 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import flt
 
-from controlling import capabilities, coverage
+from controlling import capabilities, coverage, statement
 from controlling.api import epm_v1
 from controlling.controlling.report.advanced_profitability_statement.advanced_profitability_statement import (
 	execute,
 )
-from controlling.statement import BEFORE, TEMPLATE
+from controlling.statement import ACTUAL, AFTER, BEFORE, PLAN, TEMPLATE
 
 YEAR = {"from_date": "2027-01-01", "to_date": "2027-12-31"}
 LINES = (  # code, label, type, and what is not zero or empty
@@ -104,6 +105,10 @@ def row(line, amount, center="North", start="2027-03-01"):
 	return out
 
 
+def quantity(pieces):
+	return {**row(None, None), "layer": "DRIVER", "event": "SALES_QTY", "qty": pieces, "uom": "Nos"}
+
+
 class TemplateCase(FrappeTestCase):
 	def setUp(self):
 		if "financial_budget" not in frappe.get_installed_apps():
@@ -167,3 +172,111 @@ class TestColours(TemplateCase):
 	def test_without_a_plan_nothing_is_better(self):
 		self.plan = None
 		self.assertEqual({one["m0_favourable"] for one in self.shown().values()}, {None})
+
+
+class TestDisplay(TemplateCase):
+	def test_the_signs_of_the_template(self):
+		"""A cost is positive where the template says Reversed, the gain on an exchange loss is negative, and the
+		difference is that of the amounts shown."""
+		self.last_year = [row("WAGES", -300, start="2026-03-01")]
+		rows = self.shown(show_last_year=1)
+		sides = ("plan", "actual", "variance", "percent", "last_year")
+		found = {code: tuple(one[f"m0_{side}"] for side in sides) for code, one in rows.items()}
+		self.assertEqual(found["FEES"], (800, 900, 100, 12.5, 0))
+		self.assertEqual(found["WAGES"], (400, 480, 80, 20, 300))
+		self.assertEqual(found["EXCHANGE"], (100, -30, -130, -130, 0))
+		self.assertEqual(found["COSTS"], (500, 450, -50, -10, 300))
+		self.assertEqual(found["SURPLUS"], (500, 600, 100, 20, -300))
+		self.assertEqual(found["RESULT"], (500, 600, 100, 20, -300))
+		self.assertEqual(
+			{code: rows[code]["m0_favourable"] for code in ("WAGES", "EXCHANGE", "COSTS")},
+			{"WAGES": 0, "EXCHANGE": 1, "COSTS": 1},
+		)
+		self.assertFalse([one for one in rows.values() if str(one["m0_actual"]) == "-0.0"])
+
+	def test_the_sums_and_the_entries_keep_the_effect_on_profit(self):
+		data = statement.read(
+			{"company": "A School", **YEAR, "view": BEFORE, "lines": TEMPLATE, "show_plan": 1}
+		)
+		cells = {line.code: line.cells.get(()) for line in data.lines}
+		self.assertEqual(
+			(cells["WAGES"][ACTUAL], cells["COSTS"][ACTUAL], cells["RESULT"][PLAN]), (-480, -450, 500)
+		)
+		_columns, _rows, _message, _chart, cards = self.report()
+		self.assertEqual([card["value"] for card in cards], [500, 600, 100])
+		behind = self.report(show_details=1, line="COSTS", member="[]")[1]
+		self.assertEqual(sum(one["amount"] for one in behind if one["side"] == "Actual"), -450)
+
+	def test_the_rows_of_the_template(self):
+		"""In its order and with its marks. A line for the details has no row and counts in its total, where its entries
+		open. An ordinary line of nothing stays."""
+		self.actual.append(quantity(7))
+		for view in (BEFORE, AFTER):
+			for columns_by in ("", "Cost Center"):
+				rows = self.report(view=view, columns_by=columns_by, show_stock=1)[1]
+				hidden = ("GRANTS", "RENT", "NO_LINE_IN", "NO_LINE_OUT")
+				self.assertEqual(
+					[one["line"] for one in rows], [code for code, *_rest in LINES if code not in hidden]
+				)
+		by_code = {one["line"]: one for one in rows}
+		self.assertEqual(by_code["INCOME"]["m0_actual"], 1050)
+		self.assertEqual(
+			{code for code, one in by_code.items() if one["bold"]},
+			{"SCHOOL", "INCOME", "SURPLUS", "SURPLUS_PCT"},
+		)
+		self.assertEqual(
+			{code for code, one in by_code.items() if one["indent"]}, {"FEES", "WAGES", "EXCHANGE"}
+		)
+		self.assertEqual((by_code["BAZAAR"]["m0_plan"], by_code["BAZAAR"]["m0_actual"]), (0, 0))
+		behind = self.report(show_details=1, line="INCOME", member="[]")[1]
+		self.assertEqual({one["line"] for one in behind}, {"Fees", "Grants"})
+
+	def test_a_line_that_hides_at_zero(self):
+		"""It hides only when every column and every side has nothing: not when one center owes what another has."""
+		self.actual += [row("RENT", -70), row("RENT", 70, "South"), row("LOST", -5), row("LOST", 5, "South")]
+		self.assertFalse({"RENT", "NO_LINE_OUT"} & set(self.shown()))
+		rows = self.shown(columns_by="Cost Center")
+		self.assertEqual([rows["RENT"][f"m{n}_actual"] for n in range(3)], [0, 70, -70])
+		self.assertEqual([rows["NO_LINE_OUT"][f"m{n}_actual"] for n in range(3)], [0, 5, -5])
+		self.actual = self.actual[:4]
+		self.last_year = [row("RENT", -30, start="2026-03-01")]
+		self.assertNotIn("RENT", self.shown())
+		self.assertEqual(self.shown(show_last_year=1)["RENT"]["m0_last_year"], 30)
+		self.plan.append(row("RENT", -20))
+		self.assertEqual(self.shown()["RENT"]["m0_variance"], -20)
+
+	def test_ratios(self):
+		"""Of the amounts shown, with no difference between two of them. Nothing to divide by is not a missing plan."""
+		rows = self.shown()
+		found = {
+			code: (rows[code]["m0_plan"], flt(rows[code]["m0_actual"], 2))
+			for code in ("FEES_MIX", "COSTS_PCT", "SURPLUS_PCT")
+		}
+		self.assertEqual(
+			found, {"FEES_MIX": (80, 85.71), "COSTS_PCT": (50, 42.86), "SURPLUS_PCT": (50, 57.14)}
+		)
+		for code in (*found, "BAZAAR_PCT"):
+			self.assertIsNone(rows[code]["m0_variance"], code)
+			self.assertIsNone(rows[code]["m0_percent"], code)
+		self.assertEqual((rows["BAZAAR_PCT"]["m0_plan"], rows["BAZAAR_PCT"]["m0_actual"]), (None, None))
+		self.assertFalse(rows["BAZAAR_PCT"]["m0_unplanned"])
+		self.assertFalse(rows["COSTS_PCT"]["m0_unplanned"])
+		rows = self.shown(columns_by="Item")  # a dimension that the plan does not name
+		self.assertTrue(rows["COSTS_PCT"]["m1_unplanned"])
+		self.assertIsNone(rows["WAGES"]["m1_plan"])
+		self.assertFalse(rows["COSTS_PCT"]["m0_unplanned"])
+
+	def test_what_the_message_says(self):
+		self.assertIn("signs of the template", self.report()[2])
+		self.assertNotIn("costs are negative", self.report()[2])
+		self.assertIn("costs are negative", self.report(show_details=1)[2])
+
+	def test_the_lines_of_profitability_stay_as_they_are(self):
+		self.actual.append(quantity(7))
+		_columns, rows, message, _chart, _cards = self.report(lines="", view=AFTER, columns_by="Cost Center")
+		by_code = {one["line"]: one for one in rows}
+		self.assertEqual(by_code["OTHER_EXPENSE"]["m0_actual"], -450)
+		self.assertTrue({"QUANTITY", "BRIDGE", "NET_RESULT"} <= set(by_code))
+		self.assertNotIn("COMMISSION", by_code)
+		self.assertTrue(by_code["NET_RESULT"]["bold"])
+		self.assertIn("costs are negative", message)

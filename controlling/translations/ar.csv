@@ -661,6 +661,9 @@ Member,العضو
 Advanced Profitability Statement,قائمة الربحية المتقدمة
 From the Posted Cost Centers to Those Who Have the Result,من المراكز المسجل عليها إلى أصحاب النتيجة
 "Amounts are effects on profit: costs are negative, and a positive variance is better than the plan.",المبالغ هي الأثر على الربح: التكاليف بالسالب، والانحراف الموجب أفضل من الخطة.
+Amounts carry the signs of the template.,المبالغ بإشارات القالب.
+Green is better for the profit than the plan and red is worse; a ratio takes no side.,الأخضر أفضل للربح من الخطة والأحمر أسوأ، والنسب من غير لون.
+"Quantities, the stock of the items and what the cost centers gave each other are with the Profitability Lines.",الكميات ومخزون الأصناف وما انتقل بين مراكز التكلفة موجودة مع بنود الربحية.
 Actual Result,النتيجة الفعلية
 Only the entries behind one cell are shown.,المعروض هو القيود وراء خلية واحدة فقط.
 Variance %,نسبة الانحراف %
