@@ -1,0 +1,92 @@
+{
+ "actions": [],
+ "creation": "2026-12-27 18:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "expense_account",
+  "cost_center",
+  "basis",
+  "key_figure",
+  "cb1",
+  "item_group",
+  "capitalize_unloaded",
+  "reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "expense_account",
+   "fieldtype": "Link",
+   "label": "Expense Account",
+   "options": "Account",
+   "in_list_view": 1,
+   "columns": 2,
+   "reqd": 1
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "options": "Cost Center",
+   "in_list_view": 1,
+   "columns": 2,
+   "reqd": 1
+  },
+  {
+   "fieldname": "basis",
+   "fieldtype": "Select",
+   "label": "Shared Over the Receipts By",
+   "options": "Produced Quantity\nWeight of Each Receipt\nAmount of Each Receipt\nKey Figure",
+   "default": "Produced Quantity",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "How the cost of the month is shared over what was made. A key figure holds a value for an item; the receipts of one item share it by their quantity."
+  },
+  {
+   "fieldname": "key_figure",
+   "fieldtype": "Link",
+   "label": "Key Figure",
+   "options": "Statistical Key Figure",
+   "in_list_view": 1,
+   "columns": 2,
+   "depends_on": "eval:doc.basis == 'Key Figure'",
+   "mandatory_depends_on": "eval:doc.basis == 'Key Figure'"
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "item_group",
+   "fieldtype": "Link",
+   "label": "Only Goods of",
+   "options": "Item Group",
+   "description": "Blank: everything the company made in the month takes a share."
+  },
+  {
+   "fieldname": "capitalize_unloaded",
+   "fieldtype": "Check",
+   "label": "May Be Put on Goods That Carry None of It",
+   "description": "Without this, a cost nothing of which was loaded in the month is not settled: no loading may only mean that it was forgotten."
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Why It Belongs to Goods",
+   "reqd": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-27 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Production Settlement Policy Source",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

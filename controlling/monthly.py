@@ -1046,8 +1046,12 @@ def before_split_rule(doc, method=None):
 # the file
 
 
-def read_file(name, content):
+NEEDED = ("row_id", "expense_account", "source_cost_center", "value")
+
+
+def read_file(name, content, doctype="Monthly Allocation Detail", columns=None, needed=NEEDED, numbers=None):
 	"""Rows of a CSV or Excel file whose first row names the columns, in English or in the user's language."""
+	columns, numbers = columns or COLUMNS, numbers or NUMBERS
 	if name.lower().endswith((".xlsx", ".xlsm")):
 		from frappe.utils.xlsxutils import read_xlsx_file_from_attached_file
 
@@ -1064,13 +1068,13 @@ def read_file(name, content):
 	table = [row for row in table if any(cstr(value).strip() for value in row)]
 	if len(table) < 2:
 		frappe.throw(_("The file has no rows"))
-	fields = {df.fieldname: df for df in frappe.get_meta("Monthly Allocation Detail").fields}
+	fields = {df.fieldname: df for df in frappe.get_meta(doctype).fields}
 	known = {}
-	for field in COLUMNS:
+	for field in columns:
 		for text in (field, fields[field].label, _(fields[field].label)):
 			known[cstr(text).strip().lower()] = field
 	heads = [known.get(cstr(value).strip().lower()) for value in table[0]]
-	missing = [f for f in ("row_id", "expense_account", "source_cost_center", "value") if f not in heads]
+	missing = [f for f in needed if f not in heads]
 	if "value" in missing and "quantity" in heads and "tariff" in heads:
 		missing.remove("value")
 	if missing:
@@ -1085,7 +1089,7 @@ def read_file(name, content):
 			text = cstr(value).strip()
 			if not field or not text:
 				continue
-			if field in NUMBERS:
+			if field in numbers:
 				try:
 					row[field] = float(value if isinstance(value, int | float) else text.replace(",", ""))
 				except ValueError:
@@ -1098,11 +1102,23 @@ def read_file(name, content):
 
 def template(sources):
 	"""A CSV with the columns, and a line to fill for each source of the period."""
+	return write_rows(
+		COLUMNS,
+		[
+			{
+				"row_id": f"R{number:03}",
+				"expense_account": account,
+				"source_cost_center": center,
+				"basis": WEIGHT,
+			}
+			for number, (account, center) in enumerate(sources, 1)
+		],
+	)
+
+
+def write_rows(columns, rows):
 	text = io.StringIO()
-	writer = csv.writer(text)
-	writer.writerow(COLUMNS)
-	for number, (account, center) in enumerate(sources, 1):
-		row = dict.fromkeys(COLUMNS, "")
-		row.update(row_id=f"R{number:03}", expense_account=account, source_cost_center=center, basis=WEIGHT)
-		writer.writerow(row.values())
+	writer = csv.DictWriter(text, columns, restval="")
+	writer.writeheader()
+	writer.writerows(rows)
 	return "\ufeff" + text.getvalue()

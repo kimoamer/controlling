@@ -1,0 +1,211 @@
+{
+ "actions": [],
+ "autoname": "PSP-.YYYY.-.#####",
+ "creation": "2026-12-27 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "company",
+  "valid_from",
+  "cb1",
+  "contra_account",
+  "contra_cost_center",
+  "sources_section",
+  "sources",
+  "posting_section",
+  "post_plain_items",
+  "post_pooled_batches",
+  "cb2",
+  "tested_on",
+  "sold_section",
+  "reclassify_sold",
+  "cb3",
+  "sold_account",
+  "sold_cost_center",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "remember_last_selected_value": 1
+  },
+  {
+   "fieldname": "valid_from",
+   "fieldtype": "Date",
+   "label": "Valid From",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "For the months that begin on this day or later, until a newer policy of the company is approved."
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "contra_account",
+   "fieldtype": "Link",
+   "label": "Difference Account",
+   "options": "Account",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Takes the other side of the change in the value of the stock. A Profit and Loss account with a line of its own in the statement."
+  },
+  {
+   "fieldname": "contra_cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center of the Difference",
+   "options": "Cost Center",
+   "reqd": 1
+  },
+  {
+   "fieldname": "sources_section",
+   "fieldtype": "Section Break",
+   "label": "Costs That Belong to Goods"
+  },
+  {
+   "fieldname": "sources",
+   "fieldtype": "Table",
+   "label": "Costs",
+   "options": "Production Settlement Policy Source",
+   "reqd": 1,
+   "description": "Only production cost: not selling, freight to customers, administration or finance. A cost not listed here is never settled."
+  },
+  {
+   "fieldname": "posting_section",
+   "fieldtype": "Section Break",
+   "label": "Posting",
+   "description": "Closed until it is opened here, for each kind of stock by itself. What is closed can still be previewed."
+  },
+  {
+   "fieldname": "post_plain_items",
+   "fieldtype": "Check",
+   "label": "Open for Items Without Batches"
+  },
+  {
+   "fieldname": "post_pooled_batches",
+   "fieldtype": "Check",
+   "label": "Open for Batches That Share One Value",
+   "description": "The batches of an item in a warehouse have one average value. Batches with a value of their own are not supported."
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tested_on",
+   "fieldtype": "Small Text",
+   "label": "What It Was Tested On",
+   "mandatory_depends_on": "eval:doc.post_plain_items || doc.post_pooled_batches",
+   "description": "The site, the versions and the cases that passed for what is opened here."
+  },
+  {
+   "fieldname": "sold_section",
+   "fieldtype": "Section Break",
+   "label": "Difference of Goods Sold",
+   "description": "It stays in the expense, where the profit already has it. Only when the company wants it on an account of its own does a journal entry move it there; the profit is the same."
+  },
+  {
+   "fieldname": "reclassify_sold",
+   "fieldtype": "Check",
+   "label": "Move It to an Account of Its Own"
+  },
+  {
+   "fieldname": "cb3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sold_account",
+   "fieldtype": "Link",
+   "label": "Account",
+   "options": "Account",
+   "depends_on": "reclassify_sold",
+   "mandatory_depends_on": "reclassify_sold"
+  },
+  {
+   "fieldname": "sold_cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "options": "Cost Center",
+   "depends_on": "reclassify_sold",
+   "mandatory_depends_on": "reclassify_sold"
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "options": "Production Settlement Policy",
+   "read_only": 1,
+   "no_copy": 1,
+   "print_hide": 1
+  }
+ ],
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-12-27 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Production Settlement Policy",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "email": 1,
+   "share": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1,
+   "delete": 1,
+   "role": "Accounts Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "email": 1,
+   "share": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1,
+   "delete": 1,
+   "role": "System Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "email": 1,
+   "share": 1,
+   "role": "Accounts User"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "role": "Auditor"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "company",
+ "track_changes": 1
+}

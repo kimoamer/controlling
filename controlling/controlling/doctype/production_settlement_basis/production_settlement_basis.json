@@ -1,0 +1,82 @@
+{
+ "actions": [],
+ "creation": "2026-12-27 18:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "expense_account",
+  "cost_center",
+  "stock_entry",
+  "item_code",
+  "batch_no",
+  "stock_entry_row",
+  "value"
+ ],
+ "fields": [
+  {
+   "fieldname": "expense_account",
+   "fieldtype": "Link",
+   "label": "Expense Account",
+   "options": "Account",
+   "in_list_view": 1,
+   "columns": 2,
+   "reqd": 1
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "options": "Cost Center",
+   "in_list_view": 1,
+   "columns": 2,
+   "reqd": 1
+  },
+  {
+   "fieldname": "stock_entry",
+   "fieldtype": "Data",
+   "label": "Stock Entry",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "item_code",
+   "fieldtype": "Link",
+   "label": "Item",
+   "options": "Item",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "batch_no",
+   "fieldtype": "Data",
+   "label": "Batch"
+  },
+  {
+   "fieldname": "stock_entry_row",
+   "fieldtype": "Data",
+   "label": "Row of the Stock Entry",
+   "description": "Only needed when the entry has two rows of the same item and batch."
+  },
+  {
+   "fieldname": "value",
+   "fieldtype": "Float",
+   "label": "Weight or Amount",
+   "in_list_view": 1,
+   "columns": 1,
+   "description": "Zero for a receipt that takes nothing of the cost. A receipt that was loaded has to be here."
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-27 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Production Settlement Basis",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
