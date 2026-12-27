@@ -35,6 +35,15 @@ class ProductionCostSettlement(Document):
 	approval is of that. Submitted: the documents of ERPNext are posted one by one, see controlling.settlement_posting, and
 	`status` says how far it came. Cancelled: all of them were taken back."""
 
+	def insert(self, *args, **kwargs):
+		"""Another revision of what was taken back brings the documents of the first one, all cancelled: they stay with it. Nor
+		does it keep a policy that was cancelled since: the one in force is read. Frappe refuses both before `validate`."""
+		if self.amended_from:
+			self.set("documents", [])
+			if self.policy and frappe.db.get_value(POLICY, self.policy, "docstatus") != 1:
+				self.policy = None
+		return super().insert(*args, **kwargs)
+
 	def check_if_latest(self):
 		"""The company first, as every approval in this app and in Financial Budget does."""
 		if self.docstatus:

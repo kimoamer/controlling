@@ -82,6 +82,28 @@ class TestPosting(SettlementCase):
 		doc = factory.reverse(doc)
 		self.assertEqual((doc.status, factory.stock()), ("Reversed", (40, 496)), doc.findings)
 
+	def test_another_revision_of_what_was_taken_back(self):
+		"""Amended as the page does it: it brings the documents of the first one, and the policy that was replaced meanwhile."""
+		factory = Factory().example()
+		first = factory.reverse(factory.settle())
+		self.assertEqual(first.status, "Reversed", first.findings)
+		frappe.set_user(CHECKER)
+		factory.policy.reload()
+		factory.policy.cancel()
+		policy = factory.allow()
+		frappe.set_user(CHECKER)
+		doc = frappe.copy_doc(first)
+		doc.update({"amended_from": first.name, "docstatus": 0, "status": first.status})
+		self.assertEqual(doc.documents[0].document, first.documents[0].document)
+		doc.insert()
+		self.assertEqual((doc.status, doc.revision, doc.policy), ("Ready", 2, policy.name), doc.problems)
+		self.assertEqual([(row.document, row.status) for row in doc.documents], [(None, "Planned")])
+		doc.send_for_review()
+		frappe.db.commit()
+		# who made this revision does not approve it either
+		self.refused(lambda: factory.submit(doc), "someone else must approve")
+		self.assertEqual((factory.stock(), factory.profit()), ((40, 496), 296))
+
 	def test_people_and_the_worker_speak_different_languages(self):
 		"""The one who prepares reads Arabic, the one who approves English, and the worker starts in the language of the site."""
 		factory = Factory().example(reclassify=True)

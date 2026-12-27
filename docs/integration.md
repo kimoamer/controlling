@@ -348,7 +348,8 @@ of the actual cost belongs to it, and how much of that did it already get. The d
     the month, puts the settlement on *Needs Review*; it is never settled again by itself. The two documents of ERPNext
     cannot be cancelled by themselves. *Reverse* cancels them, the last one first, waits for ERPNext's *Repost Item
     Valuation*, compares quantity and value with those of before, and frees the cost. It is refused once goods left at the new
-    value, and in a closed period.
+    value, and in a closed period. What was reversed is settled again by a new document or by *Amend*, which reads the books
+    and the policy in force again and needs another approval, by someone who did not prepare it.
 11. **In the reports** the cost of goods sold of ERPNext stays as it is. The settled difference stands beside it with the
     event `COGS_SETTLEMENT`, and is taken off the cost of the period it came from. In a later month the goods leave at the new
     value, and that part is shown as a component of its own.
