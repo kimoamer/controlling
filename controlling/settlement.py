@@ -372,11 +372,20 @@ class Settlement:
 					_("{0} on {1} was allocated by {2}. Reverse it first.").format(*key, names(runs)),
 				)
 			if sold := [line for line in source.lines if linked.get(line.name)]:
+				links, references = profitability.cost_sources(sold)
+				found = {
+					name
+					for line in sold
+					for link, reference, _part in profitability.cost_parts(
+						line, self.units, links, references
+					)
+					for name in [link.name if link else reference.parent]
+				}
 				self.problem(
 					"LINKED",
 					_(
-						"{0} on {1}: {2} is linked to a sale by a Sales Cost Link. Take the link away or leave the cost out of the policy."
-					).format(*key, names(line.voucher_no for line in sold)),
+						"{0} on {1}: {2} belongs to a sale by {3}. Take the link away or leave the cost out of the policy."
+					).format(*key, names(line.voucher_no for line in sold), names(found)),
 				)
 			if kept.get(key):
 				self.problem(
@@ -452,6 +461,13 @@ class Settlement:
 						for row in unproven
 					)
 				),
+			)
+		if own := [row for row in unproven if row.loading_account in {key[0] for key in self.sources}]:
+			self.problem(
+				"LOADING_ACCOUNT",
+				_(
+					"{0} credits its cost on {1}, which is itself a cost of the policy, so no evidence can tell the two apart. What goods are charged needs an account of its own."
+				).format(names(row.stock_entry for row in own), names({row.loading_account for row in own})),
 			)
 		proof = defaultdict(list)
 		for row in loading.approved({row.stock_entry for row in rows}, self.company):

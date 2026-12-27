@@ -1291,7 +1291,8 @@ more left the warehouse than it held,خرج من المستودع أكثر مم�
 "{0} on {1}: {2} credits {3}, of {4}",{0} على {1}: يقيّد {2} {3} دائنًا، من {4}
 {0} on {1}: {2} has no value for {3},{0} على {1}: ليس في {2} قيمة لـ {3}
 {0} on {1}: {2} has values for goods that were not made this month: {3},{0} على {1}: في {2} قيم لبضاعة لم تُنتج هذا الشهر: {3}
-{0} on {1}: {2} is linked to a sale by a Sales Cost Link. Take the link away or leave the cost out of the policy.,{0} على {1}: {2} مرتبط ببيع عن طريق «ربط تكلفة ببيع». ألغِ الربط أو أخرج التكلفة من السياسة.
+{0} on {1}: {2} belongs to a sale by {3}. Take the link away or leave the cost out of the policy.,{0} على {1}: {2} يخص بيعًا بموجب {3}. ألغِ الربط أو أخرج التكلفة من السياسة.
+"{0} credits its cost on {1}, which is itself a cost of the policy, so no evidence can tell the two apart. What goods are charged needs an account of its own.",يقيّد {0} تكلفته دائنًا على {1}، وهو نفسه تكلفة في السياسة، فلا يستطيع سند أن يفصل بينهما. ما يُحمَّل على البضاعة يحتاج حسابًا خاصًا به.
 {0} on {1}: {2} was not followed to its end,{0} على {1}: لم يُتتبع {2} حتى نهايته
 "{0} prepared this settlement, so someone else must approve or reverse it.",أعد {0} هذه التسوية، فلا بد أن يعتمدها أو يعكسها شخص آخر.
 {0} put cost on goods in an entry other than Manufacture,حمّل {0} تكلفة على البضاعة في حركة غير التصنيع

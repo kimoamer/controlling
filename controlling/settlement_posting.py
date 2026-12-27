@@ -555,11 +555,15 @@ def ledger_of(doc):
 
 
 def dependents(doc):
-	"""What has to be taken back or finished first, as text."""
+	"""What has to be taken back or finished first, as text. Asked again before every document: goods may have left at the
+	value of the settlement since the last one was cancelled."""
 	figures = settlement.Settlement(doc)
 	out = []
-	places = [(row.item_code, row.warehouse) for row in doc.balances]
+	stands = [row for row in doc.documents if row.document and not row.reversed_on]
 	own = [row.document for row in doc.documents if row.document] or [""]
+	# a settlement that revalued nothing, or no longer does, has no hold on the goods
+	revalued = any(row.document_type == RECONCILIATION for row in stands)
+	places = [(row.item_code, row.warehouse) for row in doc.balances] if revalued else []
 	if places:
 		later = frappe.db.sql_list(
 			"""select distinct voucher_no from `tabStock Ledger Entry` where company = %s and is_cancelled = 0
@@ -589,10 +593,11 @@ def dependents(doc):
 				settlement.names(runs)
 			)
 		)
-	if any(row.document and not row.reversed_on for row in doc.documents):
+	if stands:
 		figures.check_frozen(figures.closing.date())
 		out += [text for _code, text in figures.closed]
-	if waits := pending(doc.company):
+	# once the first document is cancelled, what waits is the work of that cancellation
+	if not any(row.reversed_on for row in doc.documents) and (waits := pending(doc.company)):
 		out.append(
 			_("ERPNext has not finished: {0}").format(
 				settlement.names(n for found in waits.values() for n in found)
@@ -665,8 +670,7 @@ def reverse_step(name, step):
 		return frappe.db.commit()
 	made = frappe.get_doc(row.document_type, row.document)
 	if made.docstatus == 1:
-		# the entries the first of them left waiting are of our own cancellations
-		if any(found := [text for text in dependents(doc) if not any(r.reversed_on for r in doc.documents)]):
+		if found := dependents(doc):
 			raise Stopped(" ".join(found))
 		frappe.flags.posting_settlement = name
 		try:
