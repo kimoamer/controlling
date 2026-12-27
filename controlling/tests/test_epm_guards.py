@@ -73,6 +73,9 @@ def catalog(doctype, **kwargs):
 
 class TestEPMDecisions(TestCase):
 	def setUp(self):
+		# read once before frappe.get_all and get_meta are replaced: flt() rounds by it, and gives 0 when it cannot read it
+		frappe.get_system_settings("rounding_method")
+
 		def stub(obj, name, **options):
 			change = patch.object(obj, name, create=True, **options)
 			self.addCleanup(change.stop)
