@@ -4,6 +4,8 @@
 frappe.ui.form.on("Allocation Run", {
 	setup(frm) {
 		frm.set_query("cycle", () => ({ filters: { docstatus: 1 } }));
+		// the sheet follows its run and may not be cancelled before it, so Cancel leaves it out
+		frm.ignore_doctypes_on_cancel_all = [...(frm.ignore_doctypes_on_cancel_all || []), "Monthly Cost Allocation"];
 	},
 	refresh(frm) {
 		const { docstatus, status } = frm.doc;

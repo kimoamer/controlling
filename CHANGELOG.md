@@ -2,6 +2,15 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.11.2 - 2026-12-27
+
+No new field or document, and nothing is posted.
+
+### Fixed
+- *Allocation Run*: **Cancel** on the form of a run that a *Monthly Cost Allocation* made asked to cancel the sheet first,
+  which the sheet refuses while its run is applied, so the run could be reversed from the list only. The form now leaves
+  the sheet out: the run is reversed with the same rights and checks, and the sheet says *Reversed* and can be run again.
+
 ## 0.11.1 - 2026-12-26
 
 Corrections for ERPNext v15.62.0. No new field or document, and nothing is posted.

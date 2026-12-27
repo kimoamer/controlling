@@ -1,9 +1,13 @@
 """The sheet of one month: from the expenses of the ledger and the shares of a file to an allocation run."""
 
 import io
+import json
+import re
 from unittest.mock import patch
 
 import frappe
+from frappe.desk.form.linked_with import cancel_all_linked_docs, get_submitted_linked_docs
+from frappe.desk.form.meta import get_meta as get_form_meta
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt
 
@@ -304,6 +308,31 @@ class TestSteps(MonthlyCase):
 			(again.revision, again.documents, self.amounts(again)), (2, [], {"1": 750, "2": 250})
 		)
 		self.assertEqual(self.apply(again).moved, 1000)
+
+	def test_the_form_reverses_a_run_and_the_sheet_follows(self):
+		"""The Cancel button first cancels the submitted documents that name the run, but for the doctypes its form leaves
+		out. The sheet refuses that while its run is applied, so the form leaves it out, and the run tells it afterwards."""
+		doc = self.ready()
+		run = self.apply(doc)
+		script = get_form_meta("Allocation Run").get("__js")
+		found = re.search(r"frm\.ignore_doctypes_on_cancel_all = ([^;]+);", script)
+		left_out = re.findall(r'"([^"]+)"', found.group(1)) if found else []
+		linked = get_submitted_linked_docs(run.doctype, run.name, json.dumps(left_out))["docs"]
+		if linked:
+			cancel_all_linked_docs(json.dumps(linked), json.dumps(left_out))
+		self.assertEqual(left_out, ["Monthly Cost Allocation"])
+		run.reload()
+		run.cancel()
+		doc.reload()
+		self.assertEqual((run.docstatus, run.status), (2, "Reversed"))
+		self.assertEqual((doc.docstatus, doc.status), (1, "Reversed"))
+		states = {row.document_type: row.status for row in doc.documents}
+		self.assertEqual((states[monthly.RUN], states[monthly.CYCLE]), ("Cancelled", "Submitted"))
+		reading = monthly.document(doc, monthly.READING)
+		self.assertEqual(frappe.db.get_value(monthly.READING, reading, "docstatus"), 1)
+		again = frappe.get_doc("Allocation Run", doc.preview())
+		again.submit()
+		self.assertEqual((again.moved, again.name == run.name), (1000, False))
 
 	def test_a_sheet_never_run(self):
 		"""Cancelled with its draft run; the cycle, which others may use, stays."""
