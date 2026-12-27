@@ -1,0 +1,185 @@
+{
+ "actions": [],
+ "creation": "2026-12-27 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "account",
+  "cost_center",
+  "valid_from",
+  "valid_to",
+  "enabled",
+  "kind",
+  "cb1",
+  "margin_component",
+  "cost_behavior",
+  "loading_component",
+  "no_loading",
+  "sb1",
+  "business_code",
+  "cb2",
+  "business_label",
+  "sb2",
+  "reason",
+  "cb3",
+  "prepared_by",
+  "account_company"
+ ],
+ "fields": [
+  {
+   "fieldname": "account",
+   "fieldtype": "Link",
+   "label": "Account",
+   "options": "Account",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Filled by the program: the account the rule is written on.",
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "options": "Cost Center",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Where the cost was first posted, or a group of cost centers. Blank: every cost center.",
+   "ignore_user_permissions": 0
+  },
+  {
+   "fieldname": "valid_from",
+   "fieldtype": "Date",
+   "label": "Valid From",
+   "in_list_view": 1,
+   "columns": 1,
+   "mandatory_depends_on": "eval:doc.kind != 'Account Value'",
+   "description": "The first day of a month."
+  },
+  {
+   "fieldname": "valid_to",
+   "fieldtype": "Date",
+   "label": "Valid To",
+   "in_list_view": 1,
+   "columns": 1,
+   "description": "The last day of a month. Blank: until another decision."
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "1"
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "\nRule\nAccount Value",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "margin_component",
+   "fieldtype": "Select",
+   "label": "Profitability Component",
+   "options": "\nSales\nCost of Goods Sold\nFreight\nCommission\nOther Cost to Serve\nOverhead and Other",
+   "in_list_view": 1,
+   "columns": 1,
+   "description": "Blank: this rule says nothing about it."
+  },
+  {
+   "fieldname": "cost_behavior",
+   "fieldtype": "Select",
+   "label": "Cost Behavior",
+   "options": "\nFixed\nVariable",
+   "in_list_view": 1,
+   "columns": 1,
+   "description": "Blank: this rule says nothing about it."
+  },
+  {
+   "fieldname": "loading_component",
+   "fieldtype": "Select",
+   "label": "Loaded Through Operation Rates As",
+   "options": "\nLabour\nElectricity\nConsumable\nRent\nDepreciation\nOther Conversion",
+   "in_list_view": 1,
+   "columns": 1,
+   "depends_on": "eval:!doc.no_loading",
+   "description": "Blank: this rule says nothing about it."
+  },
+  {
+   "fieldname": "no_loading",
+   "fieldtype": "Check",
+   "label": "Never on Goods",
+   "description": "This cost is not put on goods here, whatever the account above says. The other kinds of value are still looked for."
+  },
+  {
+   "fieldname": "sb1",
+   "fieldtype": "Section Break",
+   "label": "Business Classification"
+  },
+  {
+   "fieldname": "business_code",
+   "fieldtype": "Data",
+   "label": "Classification Code",
+   "description": "A code of your own, such as PRODUCT-DEV. One code has one label in the company."
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "business_label",
+   "fieldtype": "Data",
+   "label": "Classification Label"
+  },
+  {
+   "fieldname": "sb2",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Reason",
+   "description": "Why this cost is classified so here."
+  },
+  {
+   "fieldname": "cb3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "prepared_by",
+   "fieldtype": "Link",
+   "label": "Prepared By",
+   "options": "User",
+   "read_only": 1,
+   "no_copy": 1,
+   "ignore_user_permissions": 1
+  },
+  {
+   "fieldname": "account_company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1,
+   "hidden": 1,
+   "ignore_user_permissions": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-27 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Controlling Classification Rule",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

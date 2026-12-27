@@ -27,6 +27,13 @@ has_permission = dict.fromkeys(permission_query_conditions, "controlling.permiss
 
 # The channel of a sale is on its own row
 doc_events = {
+	"Account": {
+		"before_validate": "controlling.classification.before_account",
+		"validate": "controlling.classification.check_account",
+		"after_rename": "controlling.classification.renamed",
+	},
+	"Company": {"validate": "controlling.classification.check_company"},
+	"Cost Center": {"after_rename": "controlling.classification.renamed"},
 	"Cost Center Allocation": {"before_submit": "controlling.monthly.before_split_rule"},
 	"Sales Order": {"before_submit": "controlling.channels.require"},
 	**{
@@ -126,8 +133,10 @@ controlling_voucher_sources = {
 
 # Offers the link on the documents that carry the cost
 doctype_js = {
+	"Account": "public/js/account.js",
 	"Purchase Invoice": "public/js/sales_cost_source.js",
 	"Journal Entry": "public/js/sales_cost_source.js",
 }
 # An analysis must not keep a document from being deleted; a link to a missing one counts for nothing
-ignore_links_on_delete = ["Sales Cost Link"]
+# nor must an old version of the rules keep an account from being deleted
+ignore_links_on_delete = ["Sales Cost Link", "Controlling Classification Version"]
