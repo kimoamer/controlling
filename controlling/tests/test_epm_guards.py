@@ -1,5 +1,6 @@
 """Deterministic tests of the accounting decisions. Database inputs are replaced at their boundaries."""
 
+import sys
 from datetime import date
 from fractions import Fraction
 from random import Random
@@ -23,6 +24,7 @@ from controlling.controlling.report.production_cost import production_cost
 
 D = frappe._dict
 START, END = date(2026, 3, 1), date(2026, 3, 31)
+CONTRACT = "financial_budget.api.temporary_allocation_v1"
 TEMPORARY_ALLOCATION = capabilities.temporary_allocation  # the real one, before setUp replaces it
 
 
@@ -449,6 +451,20 @@ class TestEPMDecisions(TestCase):
 			self.addCleanup(change.stop)
 		return doc
 
+	def before_the_contract(self):
+		"""Financial Budget before 0.11.0: its rules are read from inside it."""
+		change = patch.dict("sys.modules", {CONTRACT: None})
+		change.start()
+		self.addCleanup(change.stop)
+
+	def test_temporary_allocation_of_an_older_financial_budget(self):
+		self.before_the_contract()
+		self.test_temporary_allocation_is_decided_line_by_line()
+
+	def test_temporary_allocation_states_of_an_older_financial_budget(self):
+		self.before_the_contract()
+		self.test_temporary_allocation_states()
+
 	def test_temporary_allocation_is_decided_line_by_line(self):
 		"""A08: the temporary allocation shares Pool's salaries until 15 March. Salaries inside its dates are
 		left to it; marketing of the same center, and salaries after the 15th, are allocated."""
@@ -611,6 +627,7 @@ class TestLoadedCostAcrossSteps(TestCase):
 			patch.dict("sys.modules", {"financial_budget.financial_budget.advanced_statements": None}),
 			patch.object(frappe, "log_error", create=True),  # the offline kit's frappe has none
 		):
+			sys.modules.pop(CONTRACT, None)  # imported before: it is asked for again
 			found = TEMPORARY_ALLOCATION("Demo", START, END)
 		self.assertTrue(found.problem)
 		self.fx.temporary.return_value = found

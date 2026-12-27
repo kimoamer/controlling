@@ -91,6 +91,7 @@ def execute(filters=None):
 		# a beneficiary that passed everything on is already counted in those it passed it to
 		if any(abs(amount) > 0.00001 for amount in ([sum(amounts.values())] if name else amounts.values()))
 	]
+	data.given_twice = capabilities.given_twice_note(filters.company, filters.from_date, filters.to_date)
 	return columns(filters.view, bool(loads)), rows, message(data, cut, bool(loads), unknown)
 
 
@@ -138,6 +139,8 @@ def message(data, cut, loaded, unknown):
 				", ".join(sorted(data.other_book))
 			)
 		)
+	if data.given_twice:
+		notes.append(data.given_twice)
 	if data.conflicts:
 		notes.append(profitability.conflict_note(data.conflicts))
 	if data.changed_runs:

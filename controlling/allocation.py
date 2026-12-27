@@ -123,7 +123,7 @@ def compute(cycle, from_date, to_date, lock=False, read_again=False):
 	# Resolve sales commitments once per preview, after verifying the company's scope.
 	from controlling import loading, management_lines, production, profitability
 
-	calc = Calculation(cycle, from_date, to_date, data)
+	calc = Calculation(cycle, from_date, to_date, data, lock)
 	reserved = profitability.reserved_costs(data.lines, calc.units)
 	products = any(s.target_type != COST_CENTER for s in cycle.segments)
 	prior = set()
@@ -153,7 +153,7 @@ def compute(cycle, from_date, to_date, lock=False, read_again=False):
 	then, now = {**recorded, **applied}, {**today, **applied}
 	out = calculate(calc, now if read_again else then)
 	if changes:
-		other = calculate(Calculation(cycle, from_date, to_date, data), then if read_again else now)
+		other = calculate(Calculation(cycle, from_date, to_date, data, lock), then if read_again else now)
 		out.review += explain_changes(changes, out, other, read_again)
 	if products:
 		out.review += calc.unproven_readings(data.reversed_runs or (), then)
@@ -238,7 +238,7 @@ def explain_changes(changes, out, other, read_again):
 
 
 class Calculation:
-	def __init__(self, cycle, from_date, to_date, data):
+	def __init__(self, cycle, from_date, to_date, data, lock=False):
 		self.cycle, self.from_date, self.to_date, self.data = cycle, from_date, to_date, data
 		self.precision = coverage.currency_precision(data.currency)
 		self.unit = 10**self.precision
@@ -289,7 +289,7 @@ class Calculation:
 		}
 		# holder: {(account, center, origin, month of the ledger line): units}
 		self.received = defaultdict(lambda: defaultdict(int))
-		self.temporary = capabilities.temporary_allocation(cycle.company, from_date, to_date)
+		self.temporary = capabilities.temporary_allocation(cycle.company, from_date, to_date, lock)
 		self.sales = None  # sales invoice rows of the period, read when a step divides items among customers
 		self.out = frappe._dict(
 			segments=[],

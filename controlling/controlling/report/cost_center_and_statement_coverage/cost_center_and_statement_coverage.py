@@ -19,6 +19,7 @@ def execute(filters=None):
 	view = {"Accounts": accounts_view, "Lines": lines_view}.get(filters.view, summary_view)
 	columns, rows = view(data, measures, filters)
 	total = len(rows)
+	data.given_twice = capabilities.given_twice_note(filters.company, filters.from_date, filters.to_date)
 	return columns, rows[:ROW_LIMIT], message(data, total), None, cards(measures)
 
 
@@ -229,6 +230,8 @@ def message(data, total):
 		notes.append(_("Statement mapping version: {0}.").format(data.mapping_version))
 	if data.temporary_problem:
 		notes.append(frappe.utils.escape_html(data.temporary_problem))
+	elif data.given_twice:
+		notes.append(data.given_twice)
 	if data.cut_runs:
 		notes.append(
 			_("Not included, their period is only partly inside this one: {0}.").format(

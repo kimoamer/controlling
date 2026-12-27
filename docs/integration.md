@@ -42,6 +42,8 @@ what is available.
 | 0.11.0 | Report *Advanced Profitability Statement* | `read_actual`, and `read_released_plan` of Financial Budget when it is installed | Plan, actual and variance |
 | 0.13.0 | `read_actual(components=1)`: `issued_batch_no`, `cost_source` | The stock ledger | `batch_no` and `manufacturing_document` name what the cost came from; `issued_batch_no` the batches that left; `cost_source` is `SINGLE`, `MIXED` (goods that share one value) or `UNPROVEN` |
 | 0.13.0 | Issue `ZERO_COST` of `read_actual` | Entries of the stock ledger with a quantity out and no value, of a stock that had one | The answer is `PARTIAL`, the documents are named |
+| 0.13.0 | `controlling.api.allocated_v1.read_allocated` (`controlling.allocated.v1`) | Applied runs and *Sales Cost Links* | The cost already given, for Financial Budget's check of its Temporary Allocation |
+| 0.13.0 | Issue `DOUBLE_ALLOCATION` of `read_actual(view="AFTER")` | `given_twice` | Cost that the Temporary Allocation splits as well; the answer is `PARTIAL` |
 | 0.12.0 | Report *Advanced Profitability Statement* · *Classification* | `read_classification` of Financial Budget (`epm.classification.v1`) when it is installed | Plan and actual on the lines of the release, or both on those of today |
 | later, only if the report proves the need | Derivation Rule | Lines with `CC_DEFAULT` or `CC_MISSING` | Proposed cost center |
 | in Financial Budget | Plan Version | Run results by contract | Plan and its release |

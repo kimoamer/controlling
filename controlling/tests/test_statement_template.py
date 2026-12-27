@@ -120,7 +120,11 @@ class TemplateCase(FrappeTestCase):
 		def read_both(company, start, end, **more):
 			rows = self.last_year if str(start) < YEAR["from_date"] else self.actual
 			return SimpleNamespace(
-				rows=rows, after=rows, issues=[], digits=2, data=SimpleNamespace(currency="EGP")
+				rows=rows,
+				after=rows,
+				issues_of=lambda view: [],
+				digits=2,
+				data=SimpleNamespace(currency="EGP"),
 			)
 
 		def released(*args, **more):

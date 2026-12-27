@@ -27,7 +27,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, cstr, flt, formatdate, getdate
 
-from controlling import channels, cogs, coverage, production, profitability, stock
+from controlling import capabilities, channels, cogs, coverage, production, profitability, stock
 from controlling.allocation import COST_CENTER, apportion
 from controlling.permissions import permitted
 
@@ -181,6 +181,7 @@ def read_actual(
 		stocks,
 	)
 	rows = reader.rows if view == ORIGINAL else reader.after
+	issues = reader.issues_of(view)
 	envelope = dict.fromkeys(ENVELOPE)
 	envelope.update(
 		schema_version=SCHEMA,
@@ -196,9 +197,9 @@ def read_actual(
 		manifest={"runs": reader.runs},
 		policy_id=", ".join(sorted({run["cycle"] for run in reader.runs})) or None,
 		mapping_revision=reader.data.mapping_version,
-		status=reader.status(),
+		status=reader.status(issues),
 		rows=rows,
-		issues=reader.issues,
+		issues=issues,
 		allocations=reader.allocations,
 	)
 	envelope["fingerprint"] = fingerprint([company, view, envelope["mapping_revision"], reader.runs], rows)
@@ -271,21 +272,30 @@ class Actual:
 		)
 		self.rows, self.after, self.issues, self.runs, self.allocations = [], [], [], [], []
 
-	def status(self):
-		if any(issue["severity"] == ERROR for issue in self.issues):
+	def status(self, issues=None):
+		if any(issue["severity"] == ERROR for issue in (self.issues if issues is None else issues)):
 			return "PARTIAL"
 		return "COMPLETE" if self.rows else "EMPTY"
 
 	def issue(self, name, severity, message, ref=None):
-		self.issues.append(
-			{
-				"code": name,
-				"severity": severity,
-				"period_start": cstr(self.filters.from_date),
-				"ref": ref,
-				"message": message,
-			}
+		self.issues.append(self.told(name, severity, message, ref))
+
+	def told(self, name, severity, message, ref=None):
+		return {
+			"code": name,
+			"severity": severity,
+			"period_start": cstr(self.filters.from_date),
+			"ref": ref,
+			"message": message,
+		}
+
+	def issues_of(self, view):
+		"""The ledger itself is whole, so its view has no issue of a cost another app divides as well. What was divided
+		is not final then."""
+		message = view == AFTER and capabilities.given_twice_note(
+			self.filters.company, self.filters.from_date, self.filters.to_date
 		)
+		return [*self.issues, self.told("DOUBLE_ALLOCATION", ERROR, message)] if message else self.issues
 
 	def fiscal_year(self):
 		"""The year that holds the whole period, None when it is of two."""

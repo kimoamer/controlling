@@ -7,8 +7,18 @@ Versions follow [Semantic Versioning](https://semver.org). See [docs/integration
 ### Added
 - *Monthly Cost Allocation*: the approval keeps the key and the values of every ledger entry of the sheet's sources
   (*Ledger at the Approval*, a hidden field).
+- `controlling.api.allocated_v1.read_allocated`, for an app that divides the same ledger: which cost an applied run or a
+  *Sales Cost Link* already gave, by account, cost center and date. Whoever may not read the document gets neither its
+  name nor its amount.
 
 ### Fixed
+- **One cost divided in both apps** (INT-01, D-19). A run left out what the Temporary Allocation of Financial Budget
+  already split, but that setting could be enabled after the run. Financial Budget 0.11.0 now refuses that. A run is
+  approved, and a cost linked to a sale, under the lock of the company that Financial Budget takes too, with the rules
+  read as they are committed then, so of two people at once one decides and the other is told why not. Overlaps from
+  before are named with their document, cost center and dates in *Cost After Allocation*, *Cost Center and Statement
+  Coverage* and the *Advanced Profitability Statement*, whose view after allocation is *PARTIAL* until they are resolved.
+  Nothing is deleted, and the views of the ledger are not affected.
 - The cost of goods sold named the batch on the delivery as its own, also when the goods share one value with other batches
   of the stock. `batch_no` and `manufacturing_document` of a *COGS_COMPONENT* row are now those the cost came from, and
   empty when it came from several. The amounts are the same. Two fields are added to the row, see

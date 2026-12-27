@@ -851,3 +851,9 @@ Ledger at the Approval,الأستاذ وقت الاعتماد
 Goods left the stock at no value in the period. The cost of goods sold and the profit are not proven.,خرجت بضاعة من المخزون بقيمة صفر خلال الفترة، فتكلفة المبيعات والربح غير مثبتين.
 "Goods left the stock at no value and their stock ledger is too long to say whether that is right, so the cost of goods sold is not proven: {0}.",خرجت بضاعة من المخزون بقيمة صفر، وسجل مخزونها أطول من أن يُعرف منه هل هذا صحيح، فتكلفة المبيعات غير مثبتة: {0}.
 "Goods left at no value a stock that had one, so their cost is missing from the ledger and the profit is not proven: {0}. Cancel these documents and submit them again with the batch or the bundle named on the row.",خرجت بضاعة بقيمة صفر من مخزون له قيمة، فتكلفتها غير موجودة في الأستاذ والربح غير مثبت: {0}. ألغِ هذه المستندات وسجّلها من جديد مع كتابة رقم التشغيلة أو حزمتها على السطر.
+"The Temporary Allocation of Financial Budget splits cost that was already given here, so the figures after allocation are not final: {0}. Reverse the run or delete the link, or take the cost center out of the Temporary Allocation.",التوزيع المؤقت في الموازنة المالية يوزع تكلفة سبق توزيعها هنا، فأرقام ما بعد التوزيع غير نهائية: {0}. اعكس التشغيلة أو احذف الربط، أو أخرج مركز التكلفة من التوزيع المؤقت.
+Whether the Temporary Allocation splits the same cost is not known: {0}.,لا يُعرف هل يوزع التوزيع المؤقت نفس التكلفة: {0}.
+"{0} {1}, {2}, {3} to {4}",{0} {1}، {2}، من {3} إلى {4}
+(you may not read it),(ليست لديك صلاحية قراءته)
+Divided already,موزع من قبل
+"The Temporary Allocation of Financial Budget splits the cost of {0} on {1} among other cost centers, so this row cannot belong to a sale as well. Take the cost center or the date out of it first.",التوزيع المؤقت في الموازنة المالية يوزع تكلفة {0} بتاريخ {1} على مراكز أخرى، فلا يمكن أن يخص هذا السطر عملية بيع أيضًا. أخرج مركز التكلفة أو التاريخ منه أولًا.

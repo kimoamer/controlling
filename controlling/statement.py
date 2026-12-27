@@ -214,7 +214,7 @@ class Statement:
 		)
 		rows = reader.rows if f.view == BEFORE else reader.after
 		self.add(side, rows, reader.rows)
-		for issue in reader.issues:
+		for issue in reader.issues_of(epm_v1.ORIGINAL if f.view == BEFORE else epm_v1.AFTER):
 			text = issue["message"]
 			if side == LAST_YEAR:
 				text = _("Last year: {0}").format(text)
