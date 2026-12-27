@@ -789,7 +789,10 @@ def needs_review(name, text):
 	frappe.db.set_value(
 		SETTLEMENT,
 		name,
-		{"status": CHANGED, "findings": _("The books changed since: {0}. Open Reconcile.").format(text)},
+		{
+			"status": CHANGED,
+			"findings": _("The books changed since: {0}. Open Compare With the Books.").format(text),
+		},
 	)
 
 
