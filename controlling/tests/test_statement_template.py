@@ -123,6 +123,7 @@ class TemplateCase(FrappeTestCase):
 				rows=rows,
 				after=rows,
 				issues_of=lambda view: [],
+				retained=lambda: [],
 				digits=2,
 				data=SimpleNamespace(currency="EGP"),
 			)
