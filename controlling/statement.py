@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_years, cint, flt, formatdate, getdate
 
-from controlling import capabilities, classification, profitability, retained, stock
+from controlling import capabilities, classification, permissions, profitability, retained, stock
 from controlling.api import epm_v1
 
 BEFORE, AFTER, DETAILED = "Original Cost Centers", "After Allocation", "Detailed Cost Breakdown"
@@ -177,6 +177,7 @@ class Statement:
 		self.dimensions = [*([] if f.periodicity not in PERIODS else ["period"]), *self.by]
 
 	def run(self):
+		permissions.refuse_unnamed()
 		f = self.filters
 		self.policy = classification.Policy(f.company)
 		self.accounts = self.policy.accounts

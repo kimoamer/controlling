@@ -7,12 +7,13 @@ import frappe
 from frappe import _
 from frappe.utils import fmt_money, now_datetime
 
-from controlling import capabilities, coverage, profitability
+from controlling import capabilities, coverage, permissions, profitability
 
 ROW_LIMIT = 5000  # shown rows; the measures always use every line
 
 
 def execute(filters=None):
+	permissions.refuse_unnamed(ledger=True)
 	filters = frappe._dict(filters or {}, own_customers=1)
 	data = coverage.read(filters)
 	measures = coverage.measures(data)

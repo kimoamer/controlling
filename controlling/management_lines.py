@@ -180,11 +180,11 @@ def applied(company, from_date, to_date, by_entry=False):
 	return lines, sorted({r.name for r in runs} - set(inside))
 
 
-def hides_customers(company, from_date, to_date):
-	"""Whether the user is limited to some customers and runs of the period gave cost to others. What applied()
-	gives such a user does not add up."""
+def hides_shares(company, from_date, to_date):
+	"""Whether the user is limited to some customers or items and runs of the period gave cost to others. What
+	applied() gives such a user does not add up."""
 	filters = {"company": company, "posting_date": ("between", [from_date, to_date])}
-	if not permissions.customers():
+	if not (permissions.customers() or permissions.items()):
 		return False
 	seen = frappe.get_list(LINE, filters=filters, pluck="name", limit_page_length=0)
 	return len(seen) != frappe.db.count(LINE, filters)

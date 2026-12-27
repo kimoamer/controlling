@@ -222,11 +222,26 @@ A user who cannot read the whole ledger of the company cannot run an allocation.
 every sales invoice of the period.
 
 A user limited to some customers, by a User Permission on Customer, Customer Group or Territory, sees only their line
-items and their documents, and the reports say that the result is not the whole company. The rule is in
-`controlling/permissions.py`, and lists, exports and the API follow it (0.10.1). It covers this app only:
+items and their documents, and the reports say that the result is not the whole company. The same holds for a user limited
+to some items, by Item, Item Group or Brand (0.13.0). A run, a cycle or a sheet that names another customer or item is one
+document: such a user sees neither it nor the rows of its tables. The rule is in `controlling/permissions.py`, and
+lists, exports, files and the API follow it (0.10.1).
+
+A limit on what the figures do not name cannot be applied to them, so the report is refused and says why (0.13.0):
+
+| The user is limited by | *Cost After Allocation*, *Cost Center and Statement Coverage*, *Cost Classification*, *Department Capacity* | *Sales Profitability*, *Advanced Profitability Statement*, the other views of *Production Cost* |
+|---|---|---|
+| Customer, Customer Group, Territory | Without the documents of other customers | Their part |
+| Item, Item Group, Brand, Sales Channel | Refused | Their part |
+| Sales Person, Supplier or another party but an employee | Refused | Refused |
+
+This covers this app only:
 - ERPNext's own GL Entry list and General Ledger show a role that reads them every party, whatever its customers are.
 - What was moved off a cost center is still shown there, without who received it. Its total can be guessed from that.
-- The Frappe role *Prepared Report User* opens reports prepared by others. Do not give it to such a user.
+- A limited user is given no result of this app's reports that was prepared for another user, or for them before they were
+  limited, also by its name and with the role *Prepared Report User*. Reports of other apps are as Frappe has them.
+- On Frappe 15.69.0 the rows of the tables of ERPNext's own documents can be asked for without the document, and Frappe
+  does not look at the User Permissions of the person then. That needs a newer Frappe.
 
 Not in 0.2.0: filtering a source by item, rate times quantity, meter differences, reciprocal allocation,
 allocation of plans, and journal entries from a run.

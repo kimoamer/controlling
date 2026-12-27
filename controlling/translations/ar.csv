@@ -991,3 +991,7 @@ It stays on its cost center and no allocation takes it.,يبقى على مركز
 Released On,تاريخ التحرير
 Released By,حرره
 Why It Was Released,سبب التحرير
+"The ledger does not name what your access is limited by: {0}. Its totals are of all of them, so they are not shown. Sales Profitability shows your part.",صلاحيتك مقيدة بـ: {0}، ودفتر الأستاذ لا يذكره في قيوده، فإجمالياته تشمل الكل ولا تُعرض لك. تقرير «ربحية المبيعات» يعرض الجزء الخاص بك.
+These figures do not name what your access is limited by: {0}. They are not shown.,صلاحيتك مقيدة بـ: {0}، وهذه الأرقام لا تذكره، لذلك لا تُعرض لك.
+"This result was prepared for another access than yours of today, which is limited. Run the report again.",هذه النتيجة أُعدّت بصلاحية تختلف عن صلاحيتك الحالية المقيدة. شغّل التقرير من جديد.
+Outdated: the access of the user changed. Run it again.,نتيجة قديمة: تغيرت صلاحية المستخدم. شغّل التقرير من جديد.

@@ -12,7 +12,16 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
-from controlling import allocation, capabilities, coverage, loading, production, profitability, retained
+from controlling import (
+	allocation,
+	capabilities,
+	coverage,
+	loading,
+	permissions,
+	production,
+	profitability,
+	retained,
+)
 from controlling.controlling.report.cost_center_and_statement_coverage.cost_center_and_statement_coverage import (
 	column,
 	money,
@@ -22,6 +31,7 @@ BY_ACCOUNT, BY_BENEFICIARY = "Cost Centers and Accounts", "Beneficiaries"
 
 
 def execute(filters=None):
+	permissions.refuse_unnamed(ledger=True)
 	filters = frappe._dict(filters or {})
 	data = coverage.read(
 		{

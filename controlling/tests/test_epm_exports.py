@@ -6,12 +6,12 @@ from unittest.mock import patch
 
 import frappe
 from frappe.core.doctype.prepared_report.prepared_report import generate_report, make_prepared_report
-from frappe.desk.query_report import run as run_report
 from frappe.utils import flt
 
+from controlling.api import epm_v1
 from controlling.management_lines import LINE
 from controlling.tests import demo, sales
-from controlling.tests.channels import EXPORT, FREIGHT, LOCAL, NILE, SAFA, WAHA, A
+from controlling.tests.channels import EXPORT, FREIGHT, LOCAL, NILE, SAFA, WAHA, A, B, C
 from controlling.tests.test_epm_channels import OWN, Channels
 
 PREPARED = "frappe.core.doctype.prepared_report.prepared_report"
@@ -171,6 +171,138 @@ class TestExports(Channels):
 		)
 		self.assertEqual([(line.holder, line.amount) for line in lines], [(WAHA, 18000)])
 
+	def readings(self):
+		for name, kind, values in (
+			("_Test Ch Visits", "Customer", {NILE: 5, SAFA: 2, WAHA: 1}),
+			("_Test Ch Pallets", "Item", {A: 5, B: 1}),
+		):
+			demo.key_figure(name, target_type=kind)
+			demo.reading(self.company, name, values, **self.month)
+
+	def rows_of_tables(self):
+		"""{table: its rows}, asked for without their documents, as a browser may."""
+		return {
+			field.options: frappe.get_list(field.options, parent_doctype=parent, fields=["*"], limit=0)
+			for parent in (
+				"Allocation Cycle",
+				"Allocation Run",
+				"Key Figure Reading",
+				"Monthly Cost Allocation",
+			)
+			for field in frappe.get_meta(parent).get_table_fields()
+		}
+
+	def test_tables_asked_for_without_their_documents(self):
+		"""The rows of a document follow the document: Frappe 15 looks at no User Permission of the person for them."""
+		self.readings()
+		hidden = self.hidden()
+		whole = self.user("Accounts User")
+		frappe.set_user(whole)
+		rows = self.rows_of_tables()
+		for table in ("Allocation Run Customer Share", "Allocation Run Share", "Allocation Segment Target"):
+			self.assertTrue(rows[table], table)
+		self.assertIn(NILE, json.dumps(rows["Allocation Run Customer Share"], default=str))
+		for limits, others in (({"Customer": WAHA}, hidden), ({"Item": B}, {A, C})):
+			frappe.set_user("Administrator")
+			frappe.set_user(self.user("Accounts User", **limits))
+			for table, seen in self.rows_of_tables().items():
+				self.assert_not_in(others, seen, (limits, table))
+			# neither the parts of others nor the source of a run that has them
+			self.assertEqual(self.rows_of_tables()["Allocation Run Segment"], [])
+		# of another company nothing, whatever the table
+		frappe.set_user("Administrator")
+		other = frappe.db.get_value("Company", {"name": ("!=", self.company)})
+		frappe.set_user(self.user("Accounts User", Company=other))
+		runs = {row.parent for table in self.rows_of_tables().values() for row in table}
+		self.assertNotIn(self.run_.name, runs)
+
+	def test_a_user_of_one_item(self):
+		"""The same as for a customer: its own part of what names it, nothing of the others, no total to subtract from."""
+		self.readings()
+		others = {A, C, SAFA, WAHA}
+		frappe.set_user(self.user("Accounts User", Item=B))
+		rows = self.listing(LINE, "holder", "customer", "amount", allocation_run=self.run_.name)
+		self.assert_not_in(others, rows, LINE)
+		self.assertIn(B, json.dumps(rows))
+		self.assertEqual(self.listing("Allocation Run", company=self.company), [])
+		self.assertFalse(frappe.has_permission("Allocation Run", doc=self.run_.name))
+		self.assertFalse(frappe.has_permission("Allocation Cycle", doc=self.run_.cycle))
+		for name, filters in REPORTS[:3]:
+			self.assert_not_in(others, self.download(name, **filters), (name, filters))
+		rows = self.download("Sales Profitability", **BY_CUSTOMER)
+		self.assertEqual({r.Customer: flt(r["Net Sales"]) for r in rows}, {NILE: 110000, "Total": 110000})
+		found = epm_v1.read_actual(self.company, *self.month.values(), view="AFTER")
+		self.assertEqual(found["status"], "PARTIAL")
+		self.assert_not_in(others, found, "epm.v1")
+		frappe.set_user("Administrator")
+		self.run_.reload().cancel()
+		cycle = frappe.get_doc("Allocation Cycle", self.run_.cycle)
+		frappe.set_user(self.user("Accounts User", Item=B))
+		self.assertRaises(frappe.PermissionError, self.preview, cycle)
+
+	def test_a_user_of_an_item_group_or_a_brand(self):
+		brand = frappe.get_doc(doctype="Brand", brand="_Test Ch 5% Brand").insert()
+		frappe.db.set_value("Item", B, "brand", brand.name)
+		frappe.db.set_value("Sales Invoice Item", {"item_code": B}, "brand", brand.name)
+		frappe.set_user(self.user("Accounts User", Brand=brand.name))
+		rows = self.listing(LINE, "holder", "customer", "amount", allocation_run=self.run_.name)
+		self.assert_not_in({A, C, SAFA, WAHA}, rows, LINE)
+		self.assertIn(B, json.dumps(rows))
+		for name, filters in REPORTS[:3]:
+			self.assert_not_in({A, C, SAFA, WAHA}, self.download(name, **filters), (name, filters))
+
+	def test_a_limit_the_figures_do_not_name(self):
+		"""The ledger has no item, so its totals are of all of them. No figure names the salesperson or the supplier."""
+		supplier = frappe.db.get_value(
+			"Purchase Invoice", {"company": self.company, "docstatus": 1}, "supplier"
+		)
+		person = frappe.get_doc(
+			doctype="Sales Person", sales_person_name="_Test Ch Person", is_group=0
+		).insert()
+		ledger = [name for name, _filters in REPORTS if name.startswith("Cost")]
+		sold = ["Sales Profitability", "Advanced Profitability Statement"]
+		filters = dict(REPORTS)
+		for limits, refused, shown in (
+			({"Item": B}, {*ledger, "Cost Classification"}, sold),
+			(
+				{"Item_Group": frappe.db.get_value("Item", B, "item_group")},
+				{*ledger, "Cost Classification"},
+				sold,
+			),
+			({"Supplier": supplier}, {*ledger, "Cost Classification", *sold}, ()),
+			({"Sales_Person": person.name}, {*ledger, "Cost Classification", *sold}, ()),
+			({"Customer": WAHA}, (), [*ledger, "Cost Classification", *sold]),
+		):
+			frappe.set_user("Administrator")
+			frappe.set_user(self.user("Accounts User", **limits))
+			for name in refused:
+				with self.assertRaises(frappe.PermissionError, msg=(limits, name)) as problem:
+					self.report(name, **filters.get(name, {}))
+				self.assertIn(next(iter(limits)).replace("_", " "), str(problem.exception))
+			for name in shown:
+				self.report(name, **filters.get(name, {}))
+		# an employee is limited to their own record, which is no figure here
+		frappe.set_user("Administrator")
+		with patch(
+			"controlling.permissions.get_user_permissions",
+			return_value={"Employee": [frappe._dict(doc="E-1")]},
+		):
+			self.assertTrue(self.report("Cost Center and Statement Coverage", view="Accounts")[0])
+
+	def test_a_file_on_a_hidden_document(self):
+		file = frappe.get_doc(
+			doctype="File",
+			file_name="shares.csv",
+			content=f"{NILE},1",
+			is_private=1,
+			attached_to_doctype="Allocation Run",
+			attached_to_name=self.run_.name,
+		).insert()
+		for limits, sees in (({}, True), ({"Customer": WAHA}, False), ({"Item": B}, False)):
+			frappe.set_user("Administrator")
+			user = self.user("Accounts User", **limits)
+			self.assertEqual(frappe.has_permission("File", "read", doc=file.name, user=user), sees, limits)
+
 	def test_a_preview_of_a_user_of_one_customer(self):
 		"""Who prepares is shown the figures at once, before any list or form asks for the right to read them. By what
 		customers bought it was refused already, for want of their invoices; cost given to them by name was not."""
@@ -282,10 +414,14 @@ class TestExports(Channels):
 			return prepared
 
 		def shown(**more):
-			result = run_report(name, filters={**filters, **more})
+			response = self.call(
+				"frappe.desk.query_report.run", report_name=name, filters=json.dumps({**filters, **more})
+			)
+			result = json.loads(response.data)["message"]
 			return {row["key_1"]: row["net"] for row in result.get("result") or []}
 
-		whole, limited = self.user("Accounts User"), self.user("Accounts User", Customer=WAHA)
+		roles = "Accounts User", "Prepared Report User"
+		whole, limited = self.user(*roles), self.user(*roles, Customer=WAHA)
 		frappe.set_user(whole)
 		prepared = prepare()
 		everyone = {NILE: 335000, SAFA: 75000, WAHA: 340000, "Total": 750000}
@@ -300,10 +436,19 @@ class TestExports(Channels):
 		self.assertRaises(
 			frappe.PermissionError, self.download, name, prepared_report_name=prepared, **BY_CUSTOMER
 		)
-		prepare()
+		mine = prepare()
 		own = {WAHA: 340000, "Total": 340000}
 		self.assertEqual(shown(), own)
 		self.assertEqual({r.Customer: flt(r["Net Sales"]) for r in self.download(name, **BY_CUSTOMER)}, own)
+		self.assertFalse(frappe.has_permission("Prepared Report", "read", doc=prepared))
+		self.assertTrue(frappe.has_permission("Prepared Report", "read", doc=mine))
+
+		# whoever is limited later does not find what was prepared for them before
+		frappe.set_user("Administrator")
+		demo.permit(whole, "Customer", SAFA)
+		frappe.set_user(whole)
+		self.assertEqual(shown(), {})
+		self.assertEqual(frappe.db.get_value("Prepared Report", prepared, "status"), "Error")
 
 	def test_no_file_without_the_right(self):
 		"""Reading is not exporting, and a user without the accounts has neither."""

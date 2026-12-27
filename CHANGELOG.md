@@ -26,6 +26,11 @@ Versions follow [Semantic Versioning](https://semver.org). See [docs/integration
   name nor its amount.
 
 ### Fixed
+- **What a limited user could read** (CO-06). A user limited to some items saw the other items in the shares of runs, in the
+  line items, in *Beneficiaries* and in the lines of *Cost Center and Statement Coverage*. The rows of a table inside a run,
+  a cycle, a reading or a sheet could be asked for without the document, by a user limited to customers too. A prepared
+  result of another user was given to whoever knew its name. All follow one rule now. A report whose figures do not name
+  what limits the user is refused with the reason: see the table under rule 27 in [docs/integration.md](docs/integration.md).
 - **A factory cost of the plan that was given to items only in part** (FB-03, D-11). While the plan says that a part is
   neither given nor kept on purpose, the *Advanced Profitability Statement* shows no planned cost and no planned profit for
   an item, a customer or a channel it could belong to. The undecided part and the whole company stay.

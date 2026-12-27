@@ -9,7 +9,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from controlling import capabilities, profitability
+from controlling import capabilities, permissions, profitability
 from controlling.controlling.report.cost_center_and_statement_coverage.cost_center_and_statement_coverage import (
 	ROW_LIMIT,
 	column,
@@ -39,6 +39,7 @@ COLUMN_OF = {
 
 
 def execute(filters=None):
+	permissions.refuse_unnamed()
 	filters = frappe._dict(filters or {})
 	data = profitability.read(filters)
 	for part in data.parts:

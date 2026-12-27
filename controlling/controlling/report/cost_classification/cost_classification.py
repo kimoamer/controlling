@@ -6,7 +6,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from controlling import classification, coverage
+from controlling import classification, coverage, permissions
 from controlling.classification import ACTIVE, AXES
 
 IN_FORCE, PREPARED = "In Force", "Being Prepared"
@@ -14,6 +14,7 @@ SAME, OTHER, CONFLICT, UNSAID = "Same", "Different", "Two Rules Disagree", "Not 
 
 
 def execute(filters=None):
+	permissions.refuse_unnamed(ledger=True)
 	filters = frappe._dict(filters or {})
 	data = coverage.read(
 		{
@@ -21,6 +22,7 @@ def execute(filters=None):
 			"include_default_book_entries": cint(filters.get("include_default_book_entries", 1)),
 			"statement": coverage.PL,
 			"mapping": 1,
+			"own_customers": 1,
 		}
 	)
 	before, by_rules, problems = policies(filters)

@@ -53,6 +53,12 @@ DIMENSIONS = (
 	"brand",
 	"sales_channel",
 )
+WHOSE = {
+	"customer_group": "customer",
+	"territory": "customer",
+	"item_group": "item_code",
+	"brand": "item_code",
+}
 OF_ROW = DIMENSIONS[4:]  # of the sale's row; the others are of its customer
 EVER = "1900-01-01"
 
@@ -140,7 +146,7 @@ def posted(filters, data=None):
 	return frappe._dict(
 		parts=engine.parts,
 		currency=data.currency,
-		restricted=data.restricted or management_lines.hides_customers(*period),
+		restricted=data.restricted or management_lines.hides_shares(*period),
 		changed_runs=data.changed_runs,
 		conflicts=conflicts,
 		cut_runs=cut,
@@ -249,7 +255,7 @@ def reserved_costs(lines, units):
 def reviewed_moves(data, period):
 	"""Keep the same conflict policy in the cost center and capacity views."""
 	moves, cut = management_lines.applied(*period, by_entry=True)
-	data.restricted = data.restricted or management_lines.hides_customers(*period)
+	data.restricted = data.restricted or management_lines.hides_shares(*period)
 	invalid = set(data.changed_runs or ())
 	moves = [m for m in moves if m.allocation_run not in invalid]
 	if not moves:
@@ -317,7 +323,12 @@ def cost_parts(line, units, links, references):
 
 
 def visible(row, allowed):
-	return all(not row[field] or row[field] in names for field, names in allowed.items())
+	"""A row that names an item without a brand is not of the brands the user is limited to; one that names no item is
+	of none."""
+	return all(
+		row[field] in names or not (row[field] or (field in WHOSE and row[WHOSE[field]]))
+		for field, names in allowed.items()
+	)
 
 
 class Attribution:

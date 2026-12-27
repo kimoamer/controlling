@@ -20,8 +20,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, date_diff, flt, getdate
 
-from controlling import classification, coverage, loading, profitability
-from controlling.permissions import permitted
+from controlling import classification, coverage, loading, permissions, profitability
 
 PRODUCED, OPEN = "Produced in the Period", "Open at Period End"
 MAKE, USE, UNMAKE = "Manufacture", "Material Consumption for Manufacture", "Disassemble"
@@ -73,12 +72,11 @@ def read(filters):
 	out = frappe._dict(
 		currency=frappe.get_cached_value("Company", filters.company, "default_currency"), restricted=False
 	)
-	allowed = permitted()
-	for field in ("item_code", "item_group"):
-		if allowed.get(field):
-			seen = {name: o for name, o in orders.items() if o[field] in allowed[field]}
-			out.restricted = out.restricted or len(seen) != len(orders)
-			orders = seen
+	if own := permissions.items():
+		own = set(frappe.db.sql_list(f"select name from `tabItem` where name in {own}"))
+		seen = {name: o for name, o in orders.items() if o.item_code in own}
+		out.restricted = len(seen) != len(orders)
+		orders = seen
 	if orders:
 		add_stock(orders, filters)
 		add_operations(orders, filters)
