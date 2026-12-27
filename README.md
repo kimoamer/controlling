@@ -2,7 +2,8 @@
 
 Cost center coverage, allocation and management accounting on top of the ERPNext ledger.
 
-Nothing here posts to the ledger. Open the **Controlling** workspace:
+Nothing here posts to the ledger, except a **Production Cost Settlement** that someone approved in a company whose policy
+opens it. Open the **Controlling** workspace:
 
 1. **Cost Center and Statement Coverage** shows how much is on a real cost center, mapped to a statement line
    and proven by document rows, with every exception and its voucher.
@@ -18,6 +19,10 @@ Nothing here posts to the ledger. Open the **Controlling** workspace:
    documents made from them and a reconciliation. **Loading Evidence** proves a cost put on goods by hand.
 8. **Advanced Profitability Statement** compares the plan released by Financial Budget with the actual result, before
    and after allocation, by cost center, item, customer or **Sales Channel**.
+
+9. **Production Cost Settlement** settles a month of production: the difference between the actual cost of the goods and
+   what was loaded on them goes to what was sold and to what is left, through a standard Stock Reconciliation. Closed
+   until a **Production Settlement Policy** opens it. **Settled Production Cost** shows each sale before and after.
 
 The same code serves any activity; `controlling/tests/demo.py` builds a university and a factory from settings, and
 `controlling/tests/factory.py` a factory of five months with an independent calculation to check every report against.

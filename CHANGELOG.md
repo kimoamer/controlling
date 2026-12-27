@@ -2,6 +2,35 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.14.0 - 2026-12-27
+
+### Added
+- **Production Cost Settlement**: at the end of a month the cost that belongs to what was made is compared with what stock
+  entries already put on it, for every receipt by itself. The difference follows the goods: what was sold keeps its part in
+  the expense, and the goods that are left are revalued with a standard *Stock Reconciliation* that moves no quantity. This
+  is the first document of this app that posts to the ledger. It is closed in every company until a *Production Settlement
+  Policy* is approved there by another person and says which kind of stock it opens. See "How a month of production is
+  settled" in [docs/integration.md](docs/integration.md).
+- *Production Settlement Policy*: the costs of a company that belong to goods, how each is shared over the receipts, the
+  account of the difference, and what is open for posting. Optional: a *Journal Entry* that moves the part of the goods
+  sold to an account of its own. The profit is the same with it and without it.
+- A settlement is prepared by one person and approved by another, posted in the background one document at a time, continued
+  after a failure, compared with the books, and reversed as long as nothing left the goods at the new value. It works with
+  the rights of the person who decided.
+- The report *Settled Production Cost*, from the ledger's cost of goods sold to the settled one, by voucher, item, customer
+  or channel; also for the goods that are left.
+- `Production Settlement Line`, what a settlement gave to each sale and stock. *Sales Profitability* has a column *Settled
+  Difference*, the *Advanced Profitability Statement* and `read_actual` have the events `COGS_SETTLEMENT` and
+  `STOCK_SETTLEMENT`, and `read_allocated` answers with the kind *Production Cost Settlement*.
+
+### Changed
+- A cost a settlement holds is not free: *Allocation Run*, *Monthly Cost Allocation* and *Sales Cost Link* leave it out or
+  refuse it and name the settlement, and a settlement refuses a cost one of them, or the *Temporary Allocation* of Financial
+  Budget, already divided. What it left as cost of the period is free only after *Release Cost of the Period*.
+- An hourly job looks at settlements that wait for ERPNext's own *Repost Item Valuation*. It posts nothing.
+
+Without an approved settlement no figure of an earlier version changes. No patch is needed; a migration adds the documents.
+
 ## 0.13.0 - 2026-12-27
 
 ### Added

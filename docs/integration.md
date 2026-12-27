@@ -308,6 +308,55 @@ month. Nothing changes for a company that does not (*Cost Classification* = Lega
     approved and not applied the sheet is cancelled instead, for they were divided beside that row. Cancelling the sheet,
     once its run is reversed, ends all its rows.
 
+## How a month of production is settled
+
+A *Production Cost Settlement* of a company and a month answers one question for every receipt of finished goods: how much
+of the actual cost belongs to it, and how much of that did it already get. The difference then goes where the goods went.
+
+1. **Closed until opened.** Without an approved *Production Settlement Policy* of the company nothing is worked out, and a
+   policy opens posting for items without batches and for batches that share one value separately. What is closed can be
+   previewed. Another person than its author approves a policy.
+2. **The cost of a month** is read entry by entry, by account and cost center, from entries of no finance book and of the
+   default one. An entry whose center or amount is not proven stops it. What somebody keeps as cost of the period, with a
+   reason, stays there. The rest belongs to what was made in the month.
+3. **What goods already carry** comes from the additional cost of *Manufacture* entries, row by row, and only where an
+   approved *Loading Evidence* says in full which cost it is. It is checked against the ledger and the stock ledger. No
+   evidence, or evidence that adds up to another amount, stops the settlement; it is never taken as nothing.
+4. **The share of a receipt** is by quantity, by a weight or an amount entered for each receipt, or by a key figure of
+   items. The difference of a receipt is its share less what it carries. It is never the net difference divided again: two
+   receipts whose differences cancel out still move the value of the stock if only one of them was sold.
+5. **The way of the goods.** The differences run beside the stock ledger in its own order, with the moving average ERPNext
+   used: a sale takes the part of what it took, a transfer carries it to the other warehouse, a linked return brings back
+   what its sale took. A way that cannot be told stops the settlement: goods used up or scrapped, a return without its sale,
+   stock below nothing, FIFO, batches with a value of their own, serial numbers, goods that left at no value.
+6. **What is posted.** One *Stock Reconciliation* for up to 100 items and warehouses, at the closing time, with the same
+   quantity and batches and the new rate, against the account of the policy. ERPNext writes the entries. The part of the
+   goods sold stays in the expense, where the profit has it; a *Journal Entry* moves it only if the policy says so. No
+   amount is rounded away: a rate that does not give the exact value closes posting.
+7. **Who.** Whoever saved it before the approval neither approves nor reverses it. Approving also needs ERPNext's right to
+   submit the documents it posts, reversing the right to cancel them, in the web page and in the worker. A user limited to
+   some items, customers or warehouses is refused.
+8. **Nothing changed meanwhile.** *Send for Review* keeps what the figures rest on. The approval, and again the worker before
+   each document, locks the company, the settlement, the entries of its costs and the stock ledger of its goods, works all of
+   it out again and refuses a difference. Every document is one transaction with its name on the settlement, so a lost answer
+   or a stopped worker never posts it twice.
+9. **One owner of a cost.** The key of every cost and stock is unique while a settlement holds it. Allocations, links to
+   sales, retained cost and *Temporary Allocation* are refused on it, and stop it where they came first. Nothing is
+   cancelled for the user: the message names the document and what to do. The cost of the period is free for an allocation
+   after *Release Cost of the Period*.
+10. **Afterwards.** *Compare With the Books* reads the ledger and the stock again. A late entry, or a later movement dated in
+    the month, puts the settlement on *Needs Review*; it is never settled again by itself. The two documents of ERPNext
+    cannot be cancelled by themselves. *Reverse* cancels them, the last one first, waits for ERPNext's *Repost Item
+    Valuation*, compares quantity and value with those of before, and frees the cost. It is refused once goods left at the new
+    value, and in a closed period.
+11. **In the reports** the cost of goods sold of ERPNext stays as it is. The settled difference stands beside it with the
+    event `COGS_SETTLEMENT`, and is taken off the cost of the period it came from. In a later month the goods leave at the new
+    value, and that part is shown as a component of its own.
+
+What it needs from the site: *Valuation Rate* of *Stock Reconciliation Item* with a precision of 9 (*Customize Form*), a
+worker and the scheduler. ERPNext 15.62.0 leaves the company out of the bundle it makes for the batches that are there, so
+the settlement makes that bundle too, with the company.
+
 ## How an amount finds its sale
 
 Every Profit and Loss line of the ledger is divided over sales rows, or stays *Not Attributed*. Nothing is
