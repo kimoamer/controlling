@@ -219,15 +219,13 @@ class Statement:
 		plan, reason = capabilities.released_plan(
 			f.company, f.from_date, f.to_date, f.release or None, view=epm_v1.ORIGINAL, **self.book
 		)
-		if plan and f.view != BEFORE:
-			self.originals = plan["rows"]
-			after, reason = capabilities.released_plan(
+		originals = plan["rows"] if plan else None
+		if (
+			plan and f.view != BEFORE
+		):  # what the answer after allocation says holds for its rows, also that it has none
+			plan, reason = capabilities.released_plan(
 				f.company, f.from_date, f.to_date, plan["release_id"], view=epm_v1.AFTER, **self.book
 			)
-			rows = after["rows"] if after else None
-			plan = plan if after else None
-		elif plan:
-			rows = plan["rows"]
 		if plan and any(issue["code"] == "FINANCE_BOOK" for issue in plan["issues"]):
 			reason, plan = next(i["message"] for i in plan["issues"] if i["code"] == "FINANCE_BOOK"), None
 		if plan and plan["status"] == "CONFLICT":
@@ -237,7 +235,7 @@ class Statement:
 			self.reason = reason
 			return self.note("WARNING", _("There is no comparison with the plan: {0}").format(reason))
 		self.plan = plan
-		self.add(PLAN, rows, plan["rows"])
+		self.add(PLAN, plan["rows"], originals)
 		for issue in plan["issues"]:
 			self.note(issue["severity"], _("Plan: {0}").format(issue["message"]))
 

@@ -410,6 +410,25 @@ class TestStatement(FrappeTestCase):
 		self.assertEqual([card["value"] for card in cards], [36000])
 		self.assertEqual(rows[-1]["m0_actual"], 36000)
 
+	def test_a_plan_that_cannot_be_divided_is_not_compared(self):
+		"""The plan as posted is right, and its shares do not lead to their costs: Financial Budget then answers with a
+		conflict and without rows, which is not a plan of nothing."""
+
+		def released(company, from_date, to_date, release=None, view=None, **book):
+			if view == epm_v1.ORIGINAL:
+				return {**self.answer, "rows": plan_rows(self.month, view)}, None
+			issue = {"code": "SHARES_DETACHED", "severity": "ERROR", "message": "Shares without a cost"}
+			return {**self.answer, "status": "CONFLICT", "issues": [issue], "rows": []}, None
+
+		with patch.object(capabilities, "released_plan", released):
+			after, before = self.read(), self.read(view=BEFORE)
+		self.assertIsNone(after.plan)
+		self.assertIsNone(after.lines[-1].cells[()][PLAN])
+		self.assertIn("Shares without a cost", " ".join(text for _severity, text in after.notes))
+		self.assertEqual(
+			(after.lines[-1].cells[()][ACTUAL], before.lines[-1].cells[()][PLAN]), (36000, 52000)
+		)
+
 	def test_a_plan_that_changed_is_not_compared(self):
 		self.answer = {
 			"status": "CONFLICT",

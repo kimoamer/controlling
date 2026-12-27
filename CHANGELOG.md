@@ -10,6 +10,8 @@ No new field or document, and nothing is posted.
 - *Allocation Run*: **Cancel** on the form of a run that a *Monthly Cost Allocation* made asked to cancel the sheet first,
   which the sheet refuses while its run is applied, so the run could be reversed from the list only. The form now leaves
   the sheet out: the run is reversed with the same rights and checks, and the sheet says *Reversed* and can be run again.
+- *Advanced Profitability Statement*: a plan that *Financial Budget* gives as posted but cannot divide (status *CONFLICT*
+  after allocation) was shown as a plan of zero. It is now no plan, and the message says why.
 
 ## 0.11.1 - 2026-12-26
 
