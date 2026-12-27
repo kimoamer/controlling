@@ -165,6 +165,32 @@ class TestPlanAndActual(FrappeTestCase):
 		)
 		self.assertEqual(net, (52000, 36000))
 
+	def test_the_lines_of_the_release_and_those_of_today(self):
+		"""The release was made before the company had a mapping. A rule made since then moves both sides or neither."""
+		name = frappe.db.get_value("Financial Statement Mapping", {"company": COMPANY})
+		doc = (
+			frappe.get_doc("Financial Statement Mapping", name)
+			if name
+			else frappe.get_doc(doctype="Financial Statement Mapping", company=COMPANY)
+		)
+		sales = self.month.account("sales")
+		doc.set("rules", [{"account": sales, "report_line": "REV_LOCAL"}])
+		doc.save()
+		found = {}
+		for classification in ("As Published", "Current"):
+			data = self.read(lines=TEMPLATE, classification=classification)
+			found[classification] = {
+				code: tuple(self.cells(data, code, side)[()] for side in (PLAN, ACTUAL))
+				for code in ("REV_LOCAL", "UNCL_INCOME", data.definition.net)
+			}
+		net = (52000, 36000)  # the plan has the line discount on an account of its own, without a rule
+		self.assertEqual(
+			found["As Published"], {"REV_LOCAL": (0, 0), "UNCL_INCOME": (170000, 160000), "NET_PROFIT": net}
+		)
+		self.assertEqual(
+			found["Current"], {"REV_LOCAL": (180000, 160000), "UNCL_INCOME": (-10000, 0), "NET_PROFIT": net}
+		)
+
 	def test_the_report_and_its_cells(self):
 		columns, rows, message, _chart, cards = execute(self.filters(columns_by="Item"))
 		self.assertIn(self.release.name, message)

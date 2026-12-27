@@ -7,6 +7,13 @@ Versions follow [Semantic Versioning](https://semver.org). See [docs/integration
 No new field or document, and nothing is posted. Applied runs keep their figures; a preview made by an earlier version
 is refreshed before it is approved when its figures are others now.
 
+### Added
+- *Advanced Profitability Statement*, by the lines of a *Financial Statement Template*: the filter *Classification*. *As
+  Published*, the default, puts the plan and the actual on the lines the plan was published with, so a mapping changed
+  since then moves neither. *Current* puts both on today's lines and names what moved. Needs Financial Budget 0.10.0;
+  with an older one, or for a release made by one, the report reads as before and says so. See rule 27 in
+  [docs/integration.md](docs/integration.md).
+
 ### Fixed
 - *Allocation Run*: the loading an approved *Loading Evidence* names an account for was shared among all accounts of the
   same component by their cost. 80 of gas on the goods, beside 300 of maintenance and 100 of gas, held 60 of the

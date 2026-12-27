@@ -806,3 +806,18 @@ Parent Key,مفتاح الأصل
 Loading Without Cost,تحميل بلا تكلفة مقابلة
 "{0}, {1}: {2} came after an applied run met the loading of its period. Every cost on goods of the month is proven, so it is allocated.",{0}، {1}: {2} وصلت بعد تشغيل مطبّق غطّى تحميل فترته. كل تكلفة على بضاعة الشهر مثبتة، لذلك تُوزَّع.
 "{0}, {1}: approved evidence says {2} of this account is on goods already.",{0}، {1}: دليل التحميل المعتمد يقول إن {2} من هذا الحساب محمّلة على البضاعة بالفعل.
+The plan and the actual are on the lines as published by {0}.,الخطة والفعلي على بنود القائمة كما نُشرت في {0}.
+no cost center,بدون مركز تكلفة
+No amount of the plan changed its line.,لم يتغير بند أي مبلغ في الخطة.
+Unknown classification {0},تصنيف غير معروف {0}
+{0} was published with another template than {1},نُشر {0} بقالب غير {1}
+The actual amounts are on the lines of today's mapping: {0},المبالغ الفعلية على بنود الربط الحالي: {0}
+"Made after the plan was approved, so without a line in it: {0}",أُنشئ بعد اعتماد الخطة، لذلك ليس له بند فيها: {0}
+The plan stays on the lines of its release: {0},تبقى الخطة على بنود إصدارها: {0}
+"Today's classification, not the one {0} was published with.",التصنيف الحالي، وليس التصنيف الذي نُشر به {0}.
+These amounts of the plan are on another line than when it was published: {0},هذه المبالغ من الخطة على بند غير الذي نُشرت به: {0}
+this version of Financial Budget does not keep the statement of a release,هذا الإصدار من Financial Budget لا يحفظ قائمة الإصدار المنشور
+"Financial Budget answered in the format {0}, and this app reads {1}",أجاب Financial Budget بالصيغة {0}، وهذا التطبيق يقرأ {1}
+Classification,التصنيف
+As Published,كما نُشر
+Current,الحالي

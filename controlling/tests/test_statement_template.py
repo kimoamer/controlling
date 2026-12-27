@@ -280,3 +280,95 @@ class TestDisplay(TemplateCase):
 		self.assertNotIn("COMMISSION", by_code)
 		self.assertTrue(by_code["NET_RESULT"]["bold"])
 		self.assertIn("costs are negative", message)
+
+
+def kept(rules, later=()):
+	"""The statement a release was published with, as Financial Budget gives it: the line of each account then."""
+	return SimpleNamespace(
+		definition=definition(),
+		is_later=lambda account, center=None: account in later or center in later,
+		resolve=lambda account, center=None: frappe._dict(
+			code=None if account in later or center in later else rules.get(account)
+		),
+	)
+
+
+class TestAsPublished(TemplateCase):
+	"""The company moved an account to another line after the release. The plan and the actual are both on the lines of
+	the release, or both on those of today, and never one of each."""
+
+	def setUp(self):
+		super().setUp()
+		self.mapping = kept({"Income": "FEES", "Expense": "WAGES"})
+		self.why = None
+		self.plan = [row("FEES", 800), row("WAGES", -400)]
+		self.actual = [row("GRANTS", 900), row("RENT", -480)]  # the lines of today's rules
+		today = kept({"Income": "GRANTS", "Expense": "RENT"})
+		for name, value in (
+			("published_classification", lambda company, release: (self.mapping, self.why)),
+			("statement_mapping", lambda company: (today, None)),
+		):
+			patcher = patch.object(capabilities, name, value)
+			patcher.start()
+			self.addCleanup(patcher.stop)
+
+	def amounts(self, **filters):
+		return {
+			code: (one["m0_plan"], one["m0_actual"])
+			for code, one in self.shown(**filters).items()
+			if one["kind"] == "line" and (one["m0_plan"] or one["m0_actual"])
+		}
+
+	def test_both_sides_on_the_lines_of_the_release(self):
+		self.last_year = [row("RENT", -300, start="2026-03-01")]
+		self.assertEqual(self.amounts(), {"FEES": (800, 900), "WAGES": (400, 480)})
+		self.assertEqual(self.shown(show_last_year=1)["WAGES"]["m0_last_year"], 300)
+		self.assertIn("as published by R", self.report()[2])
+		self.assertEqual(
+			[one["statement_line"] for one in self.actual], ["GRANTS", "RENT"]
+		)  # nothing is written
+
+	def test_both_sides_on_the_lines_of_today(self):
+		found = self.report(classification="Current")
+		by_code = {one["line"]: one for one in found[1]}
+		self.assertEqual((by_code["RENT"]["m0_plan"], by_code["RENT"]["m0_actual"]), (400, 480))
+		self.assertEqual((by_code["INCOME"]["m0_plan"], by_code["RESULT"]["m0_plan"]), (800, 400))
+		for said in ("Income, North: FEES → GRANTS, 800.0", "Expense, North: WAGES → RENT, -400.0"):
+			self.assertIn(said, found[2].replace("&gt;", ">"))
+
+	def test_what_was_made_after_the_release(self):
+		self.mapping = kept({"Income": "FEES", "Expense": "WAGES"}, later=("Expense",))
+		rows = self.shown()
+		self.assertEqual((rows["WAGES"]["m0_actual"], rows["NO_LINE_OUT"]["m0_actual"]), (0, 480))
+		self.assertIn("Made after the plan was approved", self.report()[2])
+
+	def test_a_release_that_kept_nothing(self):
+		"""As it was always read: the plan on its own lines and the actual on those of today, and it is said."""
+		self.mapping = None
+		self.assertEqual(self.amounts()["WAGES"], (400, 0))
+		self.why = "an older version"
+		self.assertIn("an older version", self.report()[2])
+
+	def test_only_with_the_plan_and_its_own_template(self):
+		self.assertNotIn("as published", self.report(show_plan=0)[2])
+		self.assertEqual(self.amounts(template="Another")["WAGES"], (400, 0))
+		self.assertIn("Another", self.report(template="Another")[2])
+		self.assertNotIn("as published", self.report(lines="")[2])
+
+
+class TestOfFinancialBudget(FrappeTestCase):
+	def test_a_version_without_it_and_a_reader_without_rights(self):
+		if "financial_budget" not in frappe.get_installed_apps():
+			self.skipTest("Financial Budget is not installed: there is no statement template")
+		with patch.dict("sys.modules", {"financial_budget.api.classification_v1": None}):
+			found, reason = capabilities.published_classification("A School", "R")
+		self.assertIsNone(found)
+		self.assertIn("version of Financial Budget", reason)
+		found, reason = capabilities.published_classification("A School", "R")
+		self.assertIsNone(found)
+		self.assertTrue(reason)
+		with patch.object(frappe, "get_installed_apps", return_value=["frappe", "erpnext"]):
+			self.assertEqual(
+				capabilities.published_classification("A School", "R"),
+				(None, "Financial Budget is not installed"),
+			)

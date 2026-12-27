@@ -20,6 +20,8 @@ from controlling.api import epm_v1
 
 BEFORE, AFTER, DETAILED = "Original Cost Centers", "After Allocation", "Detailed Cost Breakdown"
 MANAGEMENT, TEMPLATE = "Profitability Lines", "Financial Statement Template"
+# the lines of a template: those the plan was published with, or those of today
+PUBLISHED, CURRENT = "As Published", "Current"
 PLAN, ACTUAL, LAST_YEAR = SIDES = ("plan", "actual", "last_year")
 DIMENSIONS = {  # choice: field of a row; a cost center depends on the view
 	"Cost Center": "center",
@@ -158,7 +160,10 @@ class Statement:
 				1 if f.include_default_book_entries is None else f.include_default_book_entries
 			),
 		}
+		if f.classification and f.classification not in (PUBLISHED, CURRENT):
+			frappe.throw(_("Unknown classification {0}").format(f.classification))
 		self.notes, self.entries, self.stock_rows, self.stock = [], [], [], []
+		self.of_today = []  # what is said of today's mapping, which is not always the one that is shown
 		self.fixed = [
 			(name, f[name]) for name in ("customer", "item_code", "sales_channel", "center") if f.get(name)
 		]
@@ -210,12 +215,13 @@ class Statement:
 		rows = reader.rows if f.view == BEFORE else reader.after
 		self.add(side, rows, reader.rows)
 		for issue in reader.issues:
-			if issue["code"] in ("NO_MAPPING", "UNMAPPED") and f.lines != TEMPLATE:
-				continue  # of the template's lines only
 			text = issue["message"]
 			if side == LAST_YEAR:
 				text = _("Last year: {0}").format(text)
-			self.note(issue["severity"], text)
+			if issue["code"] in ("NO_MAPPING", "UNMAPPED"):
+				self.of_today.append((issue["severity"], text))
+			else:
+				self.note(issue["severity"], text)
 		return reader
 
 	def read_plan(self):
@@ -295,9 +301,12 @@ class Statement:
 		"""What line each account belongs to, the same for both sides."""
 		self.definition = None
 		if self.filters.lines == TEMPLATE:
-			self.definition, reason = capabilities.statement_definition(
+			published = self.classify()
+			self.definition, reason = published or capabilities.statement_definition(
 				self.filters.company, self.filters.template
 			)
+			for severity, text in () if published else self.of_today:
+				self.note(severity, text)
 			if not self.definition:
 				self.note(
 					"WARNING",
@@ -344,6 +353,70 @@ class Statement:
 				cells, accounts = self.known[row.side]
 				cells[row.account, row.original_cost_center].add(line)
 				accounts[row.account].add(line)
+
+	def classify(self):
+		"""Beside a plan, both sides are put on the lines the plan was published with, or both on those of today. The
+		rows read are not changed anywhere else. (definition, None) of the published statement, or None."""
+		f = self.filters
+		if not self.plan:
+			return None
+		release = self.plan["release_id"]
+		if f.classification == CURRENT:
+			self.classify_plan_today(release)
+			return None
+		published, reason = capabilities.published_classification(f.company, release)
+		if published and f.template and f.template != published.definition.name:
+			published, reason = (
+				None,
+				_("{0} was published with another template than {1}").format(release, f.template),
+			)
+		if reason:
+			self.note(
+				"WARNING",
+				_("The actual amounts are on the lines of today's mapping: {0}").format(reason),
+			)
+		if not published:
+			return None
+		later = set()
+		for row in self.entries:
+			if row.side == PLAN or not row.account:
+				continue
+			row.statement_line = published.resolve(row.account, row.original_cost_center).code
+			if published.is_later(row.account, row.original_cost_center):
+				later.add(f"{row.account}, {row.original_cost_center or _('no cost center')}")
+		self.note("INFO", _("The plan and the actual are on the lines as published by {0}.").format(release))
+		if later:
+			self.note(
+				"WARNING",
+				_("Made after the plan was approved, so without a line in it: {0}").format(first(later)),
+			)
+		return published.definition, None
+
+	def classify_plan_today(self, release):
+		mapping, reason = capabilities.statement_mapping(self.filters.company)
+		if not mapping:
+			return self.note("WARNING", _("The plan stays on the lines of its release: {0}").format(reason))
+		moved = defaultdict(float)
+		for row in self.entries:
+			if row.side != PLAN or not row.account:
+				continue
+			code = mapping.resolve(row.account, row.original_cost_center).code
+			if code != row.statement_line:
+				center = row.original_cost_center or _("no cost center")
+				moved[f"{row.account}, {center}: {row.statement_line} → {code}"] += row.amount
+				row.statement_line = code
+		self.note(
+			"WARNING",
+			_("Today's classification, not the one {0} was published with.").format(release)
+			+ " "
+			+ (
+				_("These amounts of the plan are on another line than when it was published: {0}").format(
+					first({f"{key}, {flt(amount, self.digits)}" for key, amount in moved.items()})
+				)
+				if moved
+				else _("No amount of the plan changed its line.")
+			),
+		)
 
 	def line_of_event(self, row):
 		component = row.component or ""
@@ -775,6 +848,11 @@ class Statement:
 			or children[member] > 1
 			or (self.plan and self.dimensions[len(member)] not in self.owned)
 		]
+
+
+def first(names, shown=10):
+	names = sorted(names)
+	return "; ".join(names[:shown]) + (" …" if len(names) > shown else "")
 
 
 def part_name(code):

@@ -40,6 +40,10 @@
 				fieldtype: "Link", options: "Financial Statement Template",
 				depends_on: "eval:doc.lines == 'Financial Statement Template'",
 				get_query: () => ({ filters: { statement_type: "Profit and Loss" } }) }] : []),
+			// the lines of the template a plan was published with, or those the company has today
+			{ fieldname: "classification", label: __("Classification"), fieldtype: "Select", default: "As Published",
+				options: choices(["As Published", "Current"]),
+				depends_on: "eval:doc.lines == 'Financial Statement Template' && doc.show_plan" },
 			{ fieldname: "customer", label: __("Customer"), fieldtype: "Link", options: "Customer" },
 			{ fieldname: "item_code", label: __("Item"), fieldtype: "Link", options: "Item" },
 			{ fieldname: "center", label: __("Cost Center"), fieldtype: "Link", options: "Cost Center",

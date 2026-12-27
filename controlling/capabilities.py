@@ -9,6 +9,7 @@ from frappe.utils import getdate
 
 # Shape of the lines in coverage.read(). Raise it when a field is renamed, removed or changes meaning.
 CONTRACT_VERSION = 1  # 0.2.0 only added open, consumed and runs
+CLASSIFICATION = "epm.classification.v1"  # what this app reads of Financial Budget's published statement
 
 
 def versions():
@@ -118,6 +119,29 @@ def released_plan(company, from_date, to_date, release=None, **options):
 		return None, frappe.utils.strip_html(reason)
 	finally:
 		del frappe.local.message_log[before:]  # the reason is told in the report, not in a dialog
+
+
+def published_classification(company, release):
+	"""(the statement mapping the release was published with, None) or (None, why there is none). A release from before
+	Financial Budget kept it has no reason here: its plan says so by itself."""
+	if "financial_budget" not in frappe.get_installed_apps():
+		return None, _("Financial Budget is not installed")
+	try:
+		from financial_budget.api.classification_v1 import read_classification
+	except ImportError:
+		return None, _("this version of Financial Budget does not keep the statement of a release")
+	before = len(frappe.local.message_log)
+	try:
+		found = read_classification(company, release)
+	except (frappe.PermissionError, frappe.ValidationError, frappe.DoesNotExistError) as e:
+		return None, frappe.utils.strip_html(str(e)) or _("you may not read the whole plan")
+	finally:
+		del frappe.local.message_log[before:]
+	if found.schema_version != CLASSIFICATION:
+		return None, _("Financial Budget answered in the format {0}, and this app reads {1}").format(
+			found.schema_version, CLASSIFICATION
+		)
+	return found.mapping, None
 
 
 def release_in_force(company, from_date, to_date):

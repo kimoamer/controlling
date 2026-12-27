@@ -40,6 +40,7 @@ what is available.
 | 0.11.0 | `controlling.api.epm_v1.read_actual` | `coverage.read`, the runs in effect, the sales rows | Rows of the contract `epm.v1` |
 | 0.11.0 | `read_actual(stocks=1)` | The stock ledger: its last balance before each day, and what stock entries made | Rows `OPENING_STOCK`, `PRODUCTION`, `CLOSING_STOCK` without an effect on profit, for the whole company only |
 | 0.11.0 | Report *Advanced Profitability Statement* | `read_actual`, and `read_released_plan` of Financial Budget when it is installed | Plan, actual and variance |
+| 0.12.0 | Report *Advanced Profitability Statement* · *Classification* | `read_classification` of Financial Budget (`epm.classification.v1`) when it is installed | Plan and actual on the lines of the release, or both on those of today |
 | later, only if the report proves the need | Derivation Rule | Lines with `CC_DEFAULT` or `CC_MISSING` | Proposed cost center |
 | in Financial Budget | Plan Version | Run results by contract | Plan and its release |
 
@@ -195,6 +196,17 @@ what is available.
       period again names those entries; reverse the run and run the period again.
     - Applied runs change nothing, and what a run of an earlier version held stays held until it is reversed. A preview
       with other figures now is refused at approval, as after any other change, until it is refreshed.
+27. By the lines of a *Financial Statement Template*, the *Advanced Profitability Statement* puts plan, actual and last
+    year on the lines the plan was published with (*Classification* = *As Published*, 0.12.0). They come from
+    `financial_budget.api.classification_v1.read_classification`, looked up at run time; the fields of `epm.v1` are the
+    same. An account or a cost center made after the plan was approved has no line in it, and is named. *Current* puts
+    both on today's mapping and names each amount of the plan that is on another line than when it was published.
+    - Rows are put on lines in memory. No document, share or ledger entry is changed.
+    - A release from before Financial Budget 0.10.0 has nothing to read them from. Its plan stays as it was read until
+      now and the actual on today's lines, and the message says *Legacy Unverified*.
+    - The same holds, with the reason, for an older Financial Budget, for a user who may not read the whole plan and
+      for another *Template* than the published one.
+    - *Profitability Lines* and `read_actual` do not use it.
 
 A user who cannot read the whole ledger of the company cannot run an allocation. Dividing among customers also needs
 every sales invoice of the period.
