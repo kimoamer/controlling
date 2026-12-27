@@ -49,7 +49,7 @@ def take(doc, sheet):
 
 def read(doc, sheet):
 	"""{book, sources, entries, reading, settings, classified, loading} of the sources of the sheet as they are now."""
-	sources = {(row.expense_account, row.source_cost_center) for row in doc.details}
+	sources = {(row.expense_account, row.source_cost_center) for row in [*doc.details, *doc.retained]}
 	lines = [line for line in sheet.lines if in_sources(line, sources)]
 	return {
 		"book": frappe.get_cached_value("Company", doc.company, "default_finance_book") or "",
@@ -110,7 +110,7 @@ def settings(company, lines, sources):
 
 def loading(doc, sheet, sources):
 	"""[[department, component, account the evidence names, units]] on the goods of the period. Only a step to items asks."""
-	if not any(row.item_code for row in doc.details):
+	if not (any(row.item_code for row in doc.details) or doc.retained):
 		return []
 	centers = {center for _account, center in sources}
 	rows = production.loading_rows(sheet.lines, doc.company)

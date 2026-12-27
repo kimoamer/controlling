@@ -2,7 +2,7 @@ import frappe
 from frappe import _
 from frappe.model import no_value_fields
 from frappe.model.document import Document
-from frappe.utils import cint, cstr, flt, get_datetime, getdate
+from frappe.utils import cint, cstr, flt, get_datetime, getdate, now_datetime
 
 from controlling import baseline, management_lines, monthly, rules
 from controlling.controlling.doctype.allocation_run.allocation_run import start
@@ -12,6 +12,13 @@ class MonthlyCostAllocation(Document):
 	"""Draft: calculated again on every save. Submitted: the shares are approved, with the reading and the cycle made
 	for them. The Allocation Run is what takes effect."""
 
+	def check_if_latest(self):
+		"""The company first, then this sheet, as an approval of an Allocation Run does: what one of them decides about
+		a cost, the other reads. A draft that retains cost waits too, for its rows are read by those approvals."""
+		if self.docstatus or self.retained:
+			frappe.db.get_value("Company", self.company, "name", for_update=True)
+		super().check_if_latest()
+
 	def validate(self):
 		if getdate(self.from_date) > getdate(self.to_date):
 			frappe.throw(_("From Date must be on or before To Date"))
@@ -19,7 +26,9 @@ class MonthlyCostAllocation(Document):
 		self.revision = 1
 		if self.amended_from:
 			self.revision = cint(frappe.db.get_value(self.doctype, self.amended_from, "revision")) + 1
-		sheet = monthly.calculate(self)
+		if self.docstatus == 0:  # a copy of an approved sheet: what was released there is not decided here
+			self.retained = [row for row in self.retained if not row.released_on]
+		sheet = monthly.calculate(self, lock=self._action == "submit")
 		if self._action == "submit":
 			return self.check_approval(sheet)
 		self.put("checks", sheet.checks)
@@ -34,7 +43,10 @@ class MonthlyCostAllocation(Document):
 		self.problems, self.notes = "\n".join(sheet.problems), "\n".join(sheet.notes)
 		self.fingerprint = sheet.fingerprint()
 		prepared = any(row.document_type == monthly.CYCLE for row in self.documents)
-		self.status = "Draft" if self.problems or not self.details else "Prepared" if prepared else "Ready"
+		empty = not self.details and not self.retained
+		self.status = (
+			"Draft" if self.problems or empty else "Prepared" if prepared and self.details else "Ready"
+		)
 
 	def put(self, table, rows):
 		"""Leave the table alone when it already says the same: the history shows only what changed."""
@@ -64,12 +76,19 @@ class MonthlyCostAllocation(Document):
 				),
 				title=_("The sheet is out of date"),
 			)
-		if not monthly.document(self, monthly.CYCLE):
-			frappe.throw(_("Prepare the analysis first"))
-		before = [(row.document_type, row.document) for row in self.documents]
-		monthly.prepare(self, sheet)  # the drafts must still say what the sheet says
-		if [(row.document_type, row.document) for row in self.documents] != before:
-			frappe.throw(_("The prepared documents changed. Prepare the analysis again."))
+		if sheet.parts:
+			if not monthly.document(self, monthly.CYCLE):
+				frappe.throw(_("Prepare the analysis first"))
+			before = [(row.document_type, row.document) for row in self.documents]
+			monthly.prepare(self, sheet)  # the drafts must still say what the sheet says
+			if [(row.document_type, row.document) for row in self.documents] != before:
+				frappe.throw(_("The prepared documents changed. Prepare the analysis again."))
+		elif not sheet.kept:
+			frappe.throw(_("The file gives nothing to anyone"))
+		else:  # it only retains cost: drafts made for shares it no longer has are not approved with it
+			self.documents = [
+				row for row in self.documents if row.document_type not in (monthly.READING, monthly.CYCLE)
+			]
 		self.status, self.approved_by = "Approved", frappe.session.user
 		self.flags.ledger_baseline = baseline.take(self, sheet)
 
@@ -154,6 +173,14 @@ class MonthlyCostAllocation(Document):
 		if self.docstatus != 1:
 			frappe.throw(_("Approve the sheet first"))
 		self.lock()
+		if not monthly.document(self, monthly.CYCLE):
+			frappe.throw(_("This sheet only retains cost: it is in effect, and there is no run to preview."))
+		if any(row.released_on for row in self.retained):
+			frappe.throw(
+				_(
+					"Cost this sheet retained was released, so its shares would be of another amount. Cancel it and make a new revision."
+				)
+			)
 		name = start(monthly.document(self, monthly.CYCLE), self.from_date, self.to_date)
 		run = frappe.get_doc(monthly.RUN, name)
 		if run.docstatus == 0:
@@ -167,6 +194,43 @@ class MonthlyCostAllocation(Document):
 		self.status = "Applied" if run.docstatus == 1 else "Previewed"
 		self.save()
 		return name
+
+	@frappe.whitelist()
+	def release_retained(self, row, reason):
+		"""The cost of one decision is free again. The shares, the run and the other decisions of the sheet stay."""
+		self.check_permission("submit")
+		self.lock()
+		if self.docstatus != 1:
+			frappe.throw(_("Approve the sheet first"))
+		rules.check_approver(self)
+		found = next((r for r in self.retained if r.name == row), None)
+		if not found or found.released_on:
+			frappe.throw(_("This cost is not retained any more"))
+		if not cstr(reason).strip():
+			frappe.throw(_("Say why it is released"))
+		if monthly.document(self, monthly.CYCLE) and self.status != "Applied":
+			frappe.throw(
+				_(
+					"The shares of this sheet were approved beside what it retains, and are not applied yet. Cancel the sheet instead and make a new revision."
+				)
+			)
+		found.db_set(
+			{
+				"released_on": now_datetime(),
+				"released_by": frappe.session.user,
+				"release_reason": cstr(reason).strip(),
+			}
+		)
+		self.db_set("status", self.status)  # an open page of the sheet is an old one now
+		self.add_comment(
+			"Info",
+			_("Released {0} of {1} on {2}: {3}").format(
+				found.get_formatted("amount"),
+				found.expense_account,
+				found.source_cost_center,
+				frappe.utils.escape_html(cstr(reason).strip()),
+			),
+		)
 
 	@frappe.whitelist()
 	def reconcile(self):
@@ -213,8 +277,9 @@ class MonthlyCostAllocation(Document):
 			frappe.throw(_("{0} is not a draft").format(self.name))
 
 	def lock(self):
-		"""One at a time. The database keeps showing this request the moment it began, so when somebody finished while
+		"""One at a time, the company before the sheet as in check_if_latest. The database keeps showing this request the moment it began, so when somebody finished while
 		it waited, it cannot go on with what it sees."""
+		frappe.db.get_value("Company", self.company, "name", for_update=True)
 		stored = frappe.db.get_value(self.doctype, self.name, "modified", for_update=True)
 		seen = frappe.db.get_value(self.doctype, self.name, "modified")
 		if stored != seen:

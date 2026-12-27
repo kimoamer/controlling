@@ -279,6 +279,19 @@ month. Nothing changes for a company that does not (*Cost Classification* = Lega
    and compares the two sets of keys, then the values. What is left of an entry is not compared, since the sheet's own run
    changes it. An entry that is gone was cancelled, or moved out of the sources, or cannot be told. What reads the same
    entries differently, such as a setting of the account, a link to a sale or a *Loading Evidence*, is listed apart.
+8. What is left of a source is one of three things, each in its own column. *Left on the Source* is free and only not
+   allocated yet: any cycle may take it. *Held* waits until it is known what goods carry of it. *Retained on Purpose* is
+   a row of *Cost Retained on Purpose*: an amount of one account and cost center, with its reason, on a sheet of one month.
+9. A row is in force from the approval of its sheet, by another person where the company wants that, with shares beside it
+   or with none. It comes off the cost once, before weights and percentages are worked out, after what goods carry and
+   what waits. Every run leaves it, the sheet's own, the same cycle's again and any other's, and the *Temporary
+   Allocation* of Financial Budget cannot start to split it. More than is free is refused. If the cost falls later, or
+   goods take it, the run says how much of the decision has no cost any more and gives nothing back.
+10. It moves nothing and posts nothing: the cost stays on its center in every profit, and the reports name the decision.
+    `read_actual` lists the decisions of the period in `retained`, a key at the end of the head. It is no issue there.
+11. *Release Retained Cost* ends one row, with a reason; the shares, the run and the other rows stay. While the shares are
+    approved and not applied the sheet is cancelled instead, for they were divided beside that row. Cancelling the sheet,
+    once its run is reversed, ends all its rows.
 
 ## How an amount finds its sale
 

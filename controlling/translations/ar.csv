@@ -851,7 +851,7 @@ Ledger at the Approval,الأستاذ وقت الاعتماد
 Goods left the stock at no value in the period. The cost of goods sold and the profit are not proven.,خرجت بضاعة من المخزون بقيمة صفر خلال الفترة، فتكلفة المبيعات والربح غير مثبتين.
 "Goods left the stock at no value and their stock ledger is too long to say whether that is right, so the cost of goods sold is not proven: {0}.",خرجت بضاعة من المخزون بقيمة صفر، وسجل مخزونها أطول من أن يُعرف منه هل هذا صحيح، فتكلفة المبيعات غير مثبتة: {0}.
 "Goods left at no value a stock that had one, so their cost is missing from the ledger and the profit is not proven: {0}. Cancel these documents and submit them again with the batch or the bundle named on the row.",خرجت بضاعة بقيمة صفر من مخزون له قيمة، فتكلفتها غير موجودة في الأستاذ والربح غير مثبت: {0}. ألغِ هذه المستندات وسجّلها من جديد مع كتابة رقم التشغيلة أو حزمتها على السطر.
-"The Temporary Allocation of Financial Budget splits cost that was already given here, so the figures after allocation are not final: {0}. Reverse the run or delete the link, or take the cost center out of the Temporary Allocation.",التوزيع المؤقت في الموازنة المالية يوزع تكلفة سبق توزيعها هنا، فأرقام ما بعد التوزيع غير نهائية: {0}. اعكس التشغيلة أو احذف الربط، أو أخرج مركز التكلفة من التوزيع المؤقت.
+"The Temporary Allocation of Financial Budget splits cost that was already given or retained here, so the figures after allocation are not final: {0}. Reverse the run, delete the link or release the retained cost, or take the cost center out of the Temporary Allocation.",التوزيع المؤقت في الموازنة المالية يوزع تكلفة سبق توزيعها أو الاحتفاظ بها هنا، فأرقام ما بعد التوزيع غير نهائية: {0}. اعكس التشغيلة أو احذف الربط أو حرر التكلفة المحتفظ بها، أو أخرج مركز التكلفة من التوزيع المؤقت.
 Whether the Temporary Allocation splits the same cost is not known: {0}.,لا يُعرف هل يوزع التوزيع المؤقت نفس التكلفة: {0}.
 "{0} {1}, {2}, {3} to {4}",{0} {1}، {2}، من {3} إلى {4}
 (you may not read it),(ليست لديك صلاحية قراءته)
@@ -956,3 +956,38 @@ Not Classified,غير مصنف
 Being Prepared,قيد الإعداد
 Account Value,قيمة الحساب
 Rule,قاعدة
+"{0}, {1}: {2} is retained on purpose by {3} and goes to nobody.",{0}، {1}: مبلغ {2} محتفظ به عمدًا بقرار {3} ولا يذهب إلى أحد.
+"{0}, {1}: {2} of what {3} retains waits for evidence too, and is counted with the held cost.",{0}، {1}: مبلغ {2} مما يحتفظ به {3} ينتظر دليلًا أيضًا، ويُحسب ضمن التكلفة المحجوزة.
+"{0}, {1}: {2} of what {3} retains is not free any more: the ledger, the cost on goods or another allocation changed. Review the decision.",{0}، {1}: مبلغ {2} مما يحتفظ به {3} لم يعد متاحًا: تغيّر الدفتر أو التكلفة المحمّلة على البضاعة أو توزيع آخر. راجع القرار.
+"{0}, {1}: the decision of {3} is about a longer period than this run, so all of it ({2}) is left out here. Run the whole month to allocate the rest.",{0}، {1}: قرار {3} عن فترة أطول من هذا التشغيل، لذلك يُستبعد مبلغه كله ({2}) هنا. شغّل الشهر كاملًا لتوزيع الباقي.
+this sheet,هذا الكشف
+Cost is retained by the month: make a sheet for each month.,الاحتفاظ بالتكلفة يكون بالشهر: أنشئ كشفًا لكل شهر.
+Retained row {0},صف الاحتفاظ {0}
+{0} is about the same cost as row {1},{0} عن نفس تكلفة الصف {1}
+{0}: say how much to retain,{0}: حدد المبلغ المطلوب الاحتفاظ به
+{0}: say why,{0}: اكتب السبب
+{0}: {1} is to be retained and only {2} of it is free,{0}: المطلوب الاحتفاظ بمبلغ {1} والمتاح منه {2} فقط
+"({0} on goods, {1} held until it is proven)",({0} محمّل على البضاعة، و{1} محجوز حتى يثبت)
+"Left on its cost center on purpose, by an approved decision: {0}.",متروك على مركز تكلفته عمدًا بقرار معتمد: {0}.
+{0} of {1} on {2} ({3}),{0} من {1} على {2} ({3})
+Retained on Purpose,محتفظ به عمدًا
+Cost an approved Monthly Cost Allocation leaves on its cost center.,تكلفة يتركها كشف توزيع شهري معتمد على مركزها.
+"By an approved decision, this sheet's or another's.",بقرار معتمد من هذا الكشف أو من كشف آخر.
+Free and not allocated yet: another cycle may take it.,متاح ولم يوزّع بعد: يمكن لدورة أخرى أن تأخذه.
+Release Retained Cost,تحرير تكلفة محتفظ بها
+The cost is free again for another allocation. The shares and the run of this sheet stay as they are.,تعود التكلفة متاحة لتوزيع آخر. تبقى أنصبة هذا الكشف وتشغيله كما هي.
+Cost Retained on Purpose,تكلفة محتفظ بها عمدًا
+"What this decision keeps on its cost center. It comes off the cost before the shares above are worked out, and no other allocation takes it. What is only left over needs no row here.",ما يبقيه هذا القرار على مركز تكلفته. يُخصم من التكلفة قبل حساب الأنصبة أعلاه، ولا يأخذه أي توزيع آخر. الباقي الذي لم يوزّع بعد لا يحتاج صفًا هنا.
+"This sheet only retains cost: it is in effect, and there is no run to preview.",هذا الكشف يحتفظ بتكلفة فقط: وهو سارٍ، ولا يوجد تشغيل لمعاينته.
+"Cost this sheet retained was released, so its shares would be of another amount. Cancel it and make a new revision.",حُررت تكلفة كان هذا الكشف يحتفظ بها، فتصبح أنصبته من مبلغ آخر. ألغه وأنشئ مراجعة جديدة.
+This cost is not retained any more,هذه التكلفة لم تعد محتفظًا بها
+Say why it is released,اكتب سبب التحرير
+"The shares of this sheet were approved beside what it retains, and are not applied yet. Cancel the sheet instead and make a new revision.",اعتُمدت أنصبة هذا الكشف مع ما يحتفظ به، ولم تُطبّق بعد. ألغِ الكشف بدلًا من ذلك وأنشئ مراجعة جديدة.
+Released {0} of {1} on {2}: {3},حُرر {0} من {1} على {2}: {3}
+"Of It, Retained on Purpose",منه محتفظ به عمدًا
+Monthly Allocation Retention,احتفاظ التوزيع الشهري
+Amount to Retain,المبلغ المحتفظ به
+It stays on its cost center and no allocation takes it.,يبقى على مركز تكلفته ولا يأخذه أي توزيع.
+Released On,تاريخ التحرير
+Released By,حرره
+Why It Was Released,سبب التحرير

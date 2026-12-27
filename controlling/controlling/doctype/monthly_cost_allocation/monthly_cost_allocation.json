@@ -36,6 +36,8 @@
   "customer_basis",
   "sb2",
   "details",
+  "sb_retained",
+  "retained",
   "tab_documents",
   "documents",
   "tab_checks",
@@ -249,6 +251,18 @@
    "fieldtype": "Table",
    "label": "Shares of the File",
    "options": "Monthly Allocation Detail"
+  },
+  {
+   "fieldname": "sb_retained",
+   "fieldtype": "Section Break",
+   "label": "Cost Retained on Purpose",
+   "description": "What this decision keeps on its cost center. It comes off the cost before the shares above are worked out, and no other allocation takes it. What is only left over needs no row here."
+  },
+  {
+   "fieldname": "retained",
+   "fieldtype": "Table",
+   "label": "Retained",
+   "options": "Monthly Allocation Retention"
   },
   {
    "fieldname": "tab_documents",

@@ -12,12 +12,16 @@ from controlling import allocation, capabilities, management_lines, rules
 class AllocationRun(Document):
 	"""Draft: a preview, recalculated on every save. Submitted: applied. Cancelled: reversed."""
 
+	def check_if_latest(self):
+		"""One approval at a time per company: two cycles, or a sheet that retains cost, may want the same ledger lines. The
+		company is locked before the run, as every approval does, so that none waits for the other for ever."""
+		if self.docstatus:
+			frappe.db.get_value("Company", self.company, "name", for_update=True)
+		super().check_if_latest()
+
 	def validate(self):
 		cycle = self.check_cycle()
 		submitting = self._action == "submit"
-		if submitting:
-			# one approval at a time per company: two cycles may want the same ledger lines
-			frappe.db.get_value("Company", self.company, "name", for_update=True)
 		# the notes are part of the fingerprint: compare them in the language of the preview, not the approver's
 		with print_language(self.preview_language if submitting else None):
 			result = allocation.compute(

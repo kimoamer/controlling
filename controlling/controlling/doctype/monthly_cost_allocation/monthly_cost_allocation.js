@@ -53,7 +53,7 @@
 			value ? format_number(value, get_number_format(frm.doc.currency)) : "–"}</div>`;
 		const voucher = (value, _df, _options, row) =>
 			row && value ? frappe.utils.get_form_link(row.voucher_type, value, true) : value || "";
-		for (const table of ["sources", "details", "checks"]) {
+		for (const table of ["sources", "details", "retained", "checks"]) {
 			const grid = frm.get_field(table).grid;
 			for (const { fieldname, fieldtype } of frappe.meta.get_docfields(grid.doctype)) {
 				const formatter = fieldtype === "Currency" ? amount : fieldname === "voucher_no" ? voucher : null;
@@ -106,6 +106,27 @@
 		});
 	};
 
+	const release = (frm) => {
+		const rows = (frm.doc.retained || []).filter((row) => !row.released_on);
+		const say = (row) => `${row.expense_account} · ${row.source_cost_center} · ${
+			format_number(row.amount, get_number_format(frm.doc.currency))}`;
+		const dialog = new frappe.ui.Dialog({
+			title: __("Release Retained Cost"),
+			fields: [
+				{ fieldtype: "HTML", options: `<p class="text-muted">${__("The cost is free again for another allocation. The shares and the run of this sheet stay as they are.")}</p>` },
+				{ fieldname: "row", label: __("Retained"), fieldtype: "Select", reqd: 1, default: rows[0].name,
+					options: rows.map((row) => ({ value: row.name, label: say(row) })) },
+				{ fieldname: "reason", label: __("Reason"), fieldtype: "Small Text", reqd: 1 },
+			],
+			primary_action_label: __("Release"),
+			primary_action: async (values) => {
+				dialog.hide();
+				await run(frm, "release_retained", values);
+			},
+		});
+		dialog.show();
+	};
+
 	frappe.ui.form.on(DOCTYPE, {
 		setup(frm) {
 			const company = () => ({ filters: { company: frm.doc.company } });
@@ -116,6 +137,9 @@
 				filters: { company: frm.doc.company, root_type: "Expense", is_group: 0 } }));
 			frm.set_query("source_cost_center", "details", leaf);
 			frm.set_query("cost_center", "details", leaf);
+			frm.set_query("expense_account", "retained", () => ({
+				filters: { company: frm.doc.company, root_type: "Expense", is_group: 0 } }));
+			frm.set_query("source_cost_center", "retained", leaf);
 		},
 		refresh(frm) {
 			show_columns(frm);
@@ -134,14 +158,19 @@
 				if ((frm.doc.details || []).some((row) => !row.item_code)) {
 					frm.add_custom_button(__("Divide in the Ledger"), () => split_center(frm));
 				}
-				if (["Ready", "Prepared"].includes(frm.doc.status)) {
+				if (["Ready", "Prepared"].includes(frm.doc.status) && (frm.doc.details || []).length) {
 					const button = frm.add_custom_button(__("Prepare Analysis"), () => run(frm, "prepare_analysis"));
 					if (frm.doc.status === "Ready") button.addClass("btn-primary");
 				}
 			}
 			if (frm.doc.docstatus === 1) {
 				frm.add_custom_button(__("Reconcile Ledger"), async () => show_ledger(await run(frm, "reconcile")));
-				if (frm.doc.status !== "Applied" && frappe.model.can_create("Allocation Run")) {
+				const shares = (frm.doc.documents || []).some((row) => row.document_type === "Allocation Cycle");
+				if ((frm.doc.status === "Applied" || !shares) && frm.perm[0].submit
+					&& (frm.doc.retained || []).some((row) => !row.released_on)) {
+					frm.add_custom_button(__("Release Retained Cost"), () => release(frm));
+				}
+				if (shares && frm.doc.status !== "Applied" && frappe.model.can_create("Allocation Run")) {
 					frm.add_custom_button(__("Preview"), async () => {
 						frappe.set_route("Form", "Allocation Run", await run(frm, "preview"));
 					}).addClass("btn-primary");

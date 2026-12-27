@@ -165,7 +165,7 @@ def given_twice_note(company, from_date, to_date):
 	if len(lines) > SHOWN:
 		lines[SHOWN:] = [_("{0} more").format(len(lines) - SHOWN)]
 	return _(
-		"The Temporary Allocation of Financial Budget splits cost that was already given here, so the figures after allocation are not final: {0}. Reverse the run or delete the link, or take the cost center out of the Temporary Allocation."
+		"The Temporary Allocation of Financial Budget splits cost that was already given or retained here, so the figures after allocation are not final: {0}. Reverse the run, delete the link or release the retained cost, or take the cost center out of the Temporary Allocation."
 	).format("; ".join(lines))
 
 

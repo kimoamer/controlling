@@ -35,6 +35,7 @@ from controlling import (
 	coverage,
 	production,
 	profitability,
+	retained,
 	stock,
 )
 from controlling.allocation import COST_CENTER, apportion
@@ -176,7 +177,8 @@ def read_actual(
 	run of the company inside the period. An empty list is no run at all.
 
 	status: COMPLETE, EMPTY when nothing was posted, or PARTIAL when part of what was asked is hidden or cannot be
-	proven, and `issues` says which. `allocations` lists what each run took from an account and a cost center beside what it gave of it."""
+	proven, and `issues` says which. `retained` lists the cost an approved decision leaves on its cost center: it is in
+	the rows as any cost there, and is no issue. `allocations` lists what each run took from an account and a cost center beside what it gave of it."""
 	if view not in VIEWS:
 		frappe.throw(_("Unknown view {0}").format(view))
 	period_start, period_end = getdate(period_start), getdate(period_end)
@@ -212,6 +214,7 @@ def read_actual(
 		rows=rows,
 		issues=issues,
 		allocations=reader.allocations,
+		retained=reader.retained(),
 	)
 	envelope["fingerprint"] = fingerprint([company, view, envelope["mapping_revision"], reader.runs], rows)
 	return envelope
@@ -307,6 +310,15 @@ class Actual:
 			self.filters.company, self.filters.from_date, self.filters.to_date
 		)
 		return [*self.issues, self.told("DOUBLE_ALLOCATION", ERROR, message)] if message else self.issues
+
+	def retained(self):
+		"""[{document, account, cost_center, amount, reason}] of the period. Nothing for whoever sees part of the ledger."""
+		if self.data.restricted:
+			return []
+		return [
+			{field: row[field] for field in ("document", "account", "cost_center", "amount", "reason")}
+			for row in retained.of_period(self.filters.company, self.filters.from_date, self.filters.to_date)
+		]
 
 	def fiscal_year(self):
 		"""The year that holds the whole period, None when it is of two."""

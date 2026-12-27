@@ -121,7 +121,7 @@ class TestEPMDecisions(TestCase):
 		policy = cycle(50)
 		self.gl.lines = [entry(open=50000, runs="R1")]
 		self.prior.return_value = {(1, "GL1")}
-		db = Mock()
+		db = Mock(**{"sql.return_value": []})
 		db.get_value.side_effect = [None, "R1", None, "R1"]
 		draft = Mock()
 		draft.insert.return_value = D(name="R2")

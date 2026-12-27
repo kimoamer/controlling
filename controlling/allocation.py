@@ -16,7 +16,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, get_last_day, getdate
 
-from controlling import capabilities, channels, classification, coverage, drivers
+from controlling import capabilities, channels, classification, coverage, drivers, retained
 
 COST_CENTER = "Cost Center"
 LEDGER, EARLIER, BOTH = "Ledger", "Earlier Segments", "Ledger and Earlier Segments"
@@ -96,11 +96,13 @@ def spread(groups, shares):
 	return out
 
 
-def compute(cycle, from_date, to_date, lock=False, read_again=False):
+def compute(cycle, from_date, to_date, lock=False, read_again=False, decisions=None):
 	"""{segments, shares, lines, fingerprint, problems} of the cycle for the period.
 
 	Loading a reversed run of the cycle read is read as it recorded it. read_again: with the workstations of
-	today, where they say something else. Either way the review names what differs, and by how much."""
+	today, where they say something else. Either way the review names what differs, and by how much.
+
+	decisions: the cost retained on purpose, for a sheet that is not approved yet; else what is in force, see retained."""
 	# cost is allocated, never a balance: ERPNext puts a cost center on cash, stock and opening lines too
 	data = coverage.read(
 		{
@@ -126,6 +128,8 @@ def compute(cycle, from_date, to_date, lock=False, read_again=False):
 	policy = classification.Policy(cycle.company, lock)
 	calc = Calculation(cycle, from_date, to_date, data, lock, policy)
 	reserved = profitability.reserved_costs(data.lines, calc.units)
+	if decisions is None:
+		decisions = retained.in_force(cycle.company, from_date, to_date, lock)
 	products = any(s.target_type != COST_CENTER for s in cycle.segments)
 	prior = set()
 	if data.history or any(line.runs for line in data.lines):
@@ -136,7 +140,7 @@ def compute(cycle, from_date, to_date, lock=False, read_again=False):
 		loaded = production.loading_credits(data.lines).union(*(row.credits for row in unread))
 
 	def calculate(calc, saved):
-		calc.reserved, calc.prior = reserved, prior
+		calc.reserved, calc.prior, calc.decisions = reserved, prior, decisions
 		if products:
 			calc.credits, calc.unread = loaded, unread
 			rows = production.loading_rows(data.lines, cycle.company, saved)
@@ -276,6 +280,8 @@ class Calculation:
 		# {(department, month): {(component, account): units}} of the open loading whose evidence names the account
 		self.named = defaultdict(lambda: defaultdict(int))
 		self.reserved = {}  # GL Entry: units a sale is directly linked to
+		self.on_purpose = {}  # GL Entry: units somebody decided to leave on the cost center, see retained
+		self.decisions, self.short = [], []
 		# operating cost already put on goods, by the month of its stock entry:
 		# {(department, component, month): units}, {(department, month): units}
 		self.loading, self.loading_unknown, self.loading_nowhere = {}, {}, 0
@@ -333,9 +339,12 @@ class Calculation:
 		self.check_classification()
 		if any(s.target_type != COST_CENTER for s in self.cycle.segments):
 			self.plan_loading()
+		else:
+			self.keep_on_purpose()
 		for segment in sorted(self.cycle.segments, key=lambda s: s.sequence):
 			self.run_segment(segment)
 		out = self.out
+		self.explain_kept()
 		if not out.problems:
 			for (center, account, month), holds in sorted(self.reservation.items()):
 				if sum(holds.values()):
@@ -510,6 +519,9 @@ class Calculation:
 						continue
 					totals["direct"] += direct
 					left -= direct
+					if kept := self.on_purpose.get(line.name, 0):
+						totals["kept_on_purpose"] = totals.get("kept_on_purpose", 0) + kept
+						left -= kept
 					# what an applied run of the cycle decided stays its decision, whatever left it there
 					before = left
 					if (segment.sequence, line.name) not in self.prior:
@@ -534,6 +546,85 @@ class Calculation:
 		if segment.target_type != COST_CENTER:
 			self.leave_out_loaded(segment, pool, totals)
 		return pool, totals
+
+	def left(self, line):
+		"""Units of the line that no run moved, no sale has and nobody decided to leave where they are."""
+		return self.units(line.open) - self.reserved.get(line.name, 0) - self.on_purpose.get(line.name, 0)
+
+	def keep_on_purpose(self):
+		"""Set apart what was decided to stay on its cost center, out of what goods and earlier holds leave of each line.
+
+		After plan_loading, so nothing is taken out twice: a cost on goods or waiting for evidence is counted there."""
+		if not self.decisions:
+			return
+		free, waits = {}, defaultdict(int)
+		for line in self.data.lines:
+			if self.temporary.covers(line) or HELD & set(line.reasons) or line.name in self.credits:
+				continue
+			units = self.left(line)
+			units -= min(max(units, 0), self.held_before.get(line.name, 0)) + self.late_credits.get(
+				line.name, 0
+			)
+			holds = self.tags.get((line.name, line.account, line.cost_center, line.cost_center)) or {}
+			free[line.name] = units - sum(holds.values())
+			waits[line.account, line.cost_center, coverage.month(line.posting_date)] += sum(
+				units for field, units in holds.items() if field != "loaded"
+			)
+		self.on_purpose, short = retained.place(self.decisions, self.data.lines, free, self.units)
+		for decision, units in short:
+			key = decision.account, decision.cost_center, coverage.month(decision.from_date)
+			waiting = min(units, max(waits[key], 0))
+			waits[key] -= waiting
+			whole = getdate(self.from_date) <= getdate(decision.from_date) and getdate(
+				decision.to_date
+			) <= getdate(self.to_date)
+			self.short.append((decision, waiting, units - waiting if whole else 0))
+
+	def explain_kept(self):
+		"""Name the decisions about the cost the steps take from, and what the ledger has no such free cost for now."""
+
+		def tell(text, decision, units):
+			if units and any(self.covers(segment, decision) for segment in self.cycle.segments):
+				self.out.review.append(
+					text.format(
+						self.where(decision.cost_center, coverage.month(decision.from_date)),
+						decision.account,
+						self.money(units),
+						decision.document or _("this sheet"),
+					)
+				)
+
+		for decision in self.decisions:
+			tell(
+				_("{0}, {1}: {2} is retained on purpose by {3} and goes to nobody."),
+				decision,
+				self.units(decision.amount),
+			)
+			if getdate(decision.from_date) < getdate(self.from_date) or getdate(decision.to_date) > getdate(
+				self.to_date
+			):
+				tell(
+					_(
+						"{0}, {1}: the decision of {3} is about a longer period than this run, so all of it ({2}) is left out here. Run the whole month to allocate the rest."
+					),
+					decision,
+					self.units(decision.amount),
+				)
+		for decision, waiting, gone in self.short:
+			tell(
+				_(
+					"{0}, {1}: {2} of what {3} retains waits for evidence too, and is counted with the held cost."
+				),
+				decision,
+				waiting,
+			)
+			tell(
+				_(
+					"{0}, {1}: {2} of what {3} retains is not free any more: the ledger, the cost on goods or another allocation changed. Review the decision."
+				),
+				decision,
+				gone,
+			)
 
 	def covers(self, segment, line):
 		return self.within(COST_CENTER, segment.source, line.cost_center) and (
@@ -981,7 +1072,7 @@ class Calculation:
 		decided = {name for _step, name in self.prior}
 		used = defaultdict(int)  # (origin, step, first day, last day): units taken by credits of this period
 		for line in sorted(self.data.lines, key=lambda line: (str(line.posting_date), line.name)):
-			units = self.units(line.open) - self.reserved.get(line.name, 0)
+			units = self.left(line)
 			if units >= 0 or line.name in decided or line.name in self.credits:
 				continue
 			origin = line.cost_center, line.account, coverage.month(line.posting_date)
@@ -1065,7 +1156,7 @@ class Calculation:
 		for line in self.data.lines:
 			if not self.for_products(line):
 				if self.loading and line.name not in self.credits:
-					left = self.units(line.open) - self.reserved.get(line.name, 0)
+					left = self.left(line)
 					apart[line.cost_center, line.account, coverage.month(line.posting_date)] += max(
 						0, left - self.held_before.get(line.name, 0)
 					)
@@ -1073,7 +1164,7 @@ class Calculation:
 			if line.name in self.credits:
 				credits[line.cost_center, line.account].append(line)
 				continue
-			units = self.units(line.open) - self.reserved.get(line.name, 0)
+			units = self.left(line)
 			units -= min(max(units, 0), self.held_before.get(line.name, 0))
 			units -= self.late_credits.get(line.name, 0)
 			month = coverage.month(line.posting_date)
@@ -1303,6 +1394,7 @@ class Calculation:
 		for origin, holds in self.reservation.items():
 			rest = {key: units for key, units in lines[origin].items() if key not in late[origin]}
 			self.tags.update(place(holds, [late[origin], rest]))
+		self.keep_on_purpose()
 		self.explain_late_invoices(invoices)
 		self.met = {key: units for key, units in self.met.items() if units}
 		self.explain_unmet()
@@ -1513,7 +1605,7 @@ class Calculation:
 			return _("The share of the source is smaller than the smallest unit of the currency.")
 		if any(s.pool_lines and not s.pool_units for s in segments):
 			return _("The source lines add up to zero in this period.")
-		if any(s.temporary or s.loaded or s.held or s.direct for s in segments):
+		if any(s.temporary or s.loaded or s.held or s.direct or s.kept_on_purpose for s in segments):
 			return _("Every amount of the sources is held, direct or split elsewhere; see the steps.")
 		if runs:
 			return _("Nothing is left to allocate. Applied runs of the period: {0}").format(

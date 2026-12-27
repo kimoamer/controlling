@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_years, cint, flt, formatdate, getdate
 
-from controlling import capabilities, classification, profitability, stock
+from controlling import capabilities, classification, profitability, retained, stock
 from controlling.api import epm_v1
 
 BEFORE, AFTER, DETAILED = "Original Cost Centers", "After Allocation", "Detailed Cost Breakdown"
@@ -223,6 +223,10 @@ class Statement:
 				self.of_today.append((issue["severity"], text))
 			else:
 				self.note(issue["severity"], text)
+		if side == ACTUAL and f.view != BEFORE:
+			told = retained.note(reader.retained(), reader.data.currency)
+			if told:  # part of what no item or customer has, and no failure to find one
+				self.note("INFO", told)
 		return reader
 
 	def read_plan(self):

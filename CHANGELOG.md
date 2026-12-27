@@ -13,12 +13,21 @@ Versions follow [Semantic Versioning](https://semver.org). See [docs/integration
   sales, the capacity, the evidence of loading, the sheet, the runs and `epm.v1` read the version in force, by the cost
   center the cost was posted on. An applied run keeps what it read. See "How a cost is classified" in
   [docs/integration.md](docs/integration.md). In a company that is not Active no figure and no preview changes.
+- **Cost retained on purpose** (CO-05). A *Monthly Cost Allocation* can say how much of an account and cost center stays
+  where it is in the month, and why, also without any share. No run takes it and it is told apart from what is only left
+  over and from what waits for evidence, on the sheet, on the run, in *Cost After Allocation* (*Of It, Retained on
+  Purpose*), in a note of the *Advanced Profitability Statement*, and in `read_actual` (`retained`) and `read_allocated`
+  (kind *Monthly Cost Allocation*). *Release Retained Cost* ends one decision and leaves the rest of the sheet. A sheet
+  without such rows and a run beside none of them read as before. See "How the sheet of a month works" in
+  [docs/integration.md](docs/integration.md).
 - `read_actual` names the version it read in `classification_version`, a new key at the end of the head.
 - `controlling.api.allocated_v1.read_allocated`, for an app that divides the same ledger: which cost an applied run or a
   *Sales Cost Link* already gave, by account, cost center and date. Whoever may not read the document gets neither its
   name nor its amount.
 
 ### Fixed
+- An *Allocation Run* locked itself before its company, so of two people who approved at the same moment one could get a
+  deadlock instead of an answer. It takes the company first, like every other approval.
 - **One cost divided in both apps** (INT-01, D-19). A run left out what the Temporary Allocation of Financial Budget
   already split, but that setting could be enabled after the run. Financial Budget 0.11.0 now refuses that. A run is
   approved, and a cost linked to a sale, under the lock of the company that Financial Budget takes too, with the rules
