@@ -283,6 +283,49 @@ class TestStatement(FrappeTestCase):
 		self.assertEqual((profit[("NILE",)], profit[()]), (None, 58000))
 		self.assertEqual(self.cells(data, "GROSS_PROFIT", PLAN)[("NILE",)], 45142.85)
 
+	def test_a_factory_cost_that_is_not_all_given(self):
+		"""160 of a factory cost stayed out of the stock: 75 and 25 are given to items. While nobody says what the other 60
+		are, no item has a whole plan. Once they are kept on purpose, the items have theirs."""
+
+		def shared(coverage):
+			def change(rows):
+				like = next(row for row in rows if row["event"] == "FACTORY_EXPENSE")
+				left = dict(like, event="RETAINED", layer="ATTRIBUTION", parent_key="R")
+				parts = (("H0015", -75, "NO_CUSTOMER"), ("H1029", -25, "NO_CUSTOMER"), (None, -60, coverage))
+				return [
+					*rows,
+					*(
+						dict(
+							left,
+							source_key=f"R{item}",
+							item_code=item and self.month.name(item),
+							signed_base_amount=amount,
+							coverage=said,
+						)
+						for item, amount, said in parts
+					),
+				]
+
+			return change
+
+		self.change = shared("UNALLOCATED")
+		data = self.read(columns_by="Item")
+		factory, profit, gross = (
+			self.cells(data, code, PLAN) for code in ("FACTORY", "NET_RESULT", "GROSS_PROFIT")
+		)
+		self.assertEqual(factory, {("H0015",): None, ("H1029",): None, (None,): -60, (): -160})
+		self.assertEqual((profit[("H0015",)], profit[("H1029",)], profit[()]), (None, None, 51840))
+		self.assertIsNotNone(gross[("H0015",)])  # what does not depend on it stays
+		# one item asked for: its plan is not known either
+		one = self.read(item_code=self.month.name("H0015"))
+		self.assertIsNone(self.cells(one, "FACTORY", PLAN)[()])
+		self.change = shared("RETAINED")
+		data = self.read(columns_by="Item")
+		self.assertEqual(
+			self.cells(data, "FACTORY", PLAN), {("H0015",): -75, ("H1029",): -25, (None,): -60, (): -160}
+		)
+		self.assertEqual(self.cells(data, "NET_RESULT", PLAN)[("H0015",)], 28895.59)
+
 	def test_a_sale_nobody_planned(self):
 		"""Inside a complete plan a new customer has a plan of nothing: the whole sale is variance."""
 		self.change = lambda rows: [
@@ -409,6 +452,25 @@ class TestStatement(FrappeTestCase):
 		self.assertFalse([c for c in columns if c["fieldname"].endswith(("_plan", "_variance", "_percent"))])
 		self.assertEqual([card["value"] for card in cards], [36000])
 		self.assertEqual(rows[-1]["m0_actual"], 36000)
+
+	def test_a_plan_that_cannot_be_divided_is_not_compared(self):
+		"""The plan as posted is right, and its shares do not lead to their costs: Financial Budget then answers with a
+		conflict and without rows, which is not a plan of nothing."""
+
+		def released(company, from_date, to_date, release=None, view=None, **book):
+			if view == epm_v1.ORIGINAL:
+				return {**self.answer, "rows": plan_rows(self.month, view)}, None
+			issue = {"code": "SHARES_DETACHED", "severity": "ERROR", "message": "Shares without a cost"}
+			return {**self.answer, "status": "CONFLICT", "issues": [issue], "rows": []}, None
+
+		with patch.object(capabilities, "released_plan", released):
+			after, before = self.read(), self.read(view=BEFORE)
+		self.assertIsNone(after.plan)
+		self.assertIsNone(after.lines[-1].cells[()][PLAN])
+		self.assertIn("Shares without a cost", " ".join(text for _severity, text in after.notes))
+		self.assertEqual(
+			(after.lines[-1].cells[()][ACTUAL], before.lines[-1].cells[()][PLAN]), (36000, 52000)
+		)
 
 	def test_a_plan_that_changed_is_not_compared(self):
 		self.answer = {

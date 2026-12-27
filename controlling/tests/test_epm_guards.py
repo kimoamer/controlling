@@ -1,5 +1,6 @@
 """Deterministic tests of the accounting decisions. Database inputs are replaced at their boundaries."""
 
+import sys
 from datetime import date
 from fractions import Fraction
 from random import Random
@@ -23,6 +24,7 @@ from controlling.controlling.report.production_cost import production_cost
 
 D = frappe._dict
 START, END = date(2026, 3, 1), date(2026, 3, 31)
+CONTRACT = "financial_budget.api.temporary_allocation_v1"
 TEMPORARY_ALLOCATION = capabilities.temporary_allocation  # the real one, before setUp replaces it
 
 
@@ -71,6 +73,9 @@ def catalog(doctype, **kwargs):
 
 class TestEPMDecisions(TestCase):
 	def setUp(self):
+		# read once before frappe.get_all and get_meta are replaced: flt() rounds by it, and gives 0 when it cannot read it
+		frappe.get_system_settings("rounding_method")
+
 		def stub(obj, name, **options):
 			change = patch.object(obj, name, create=True, **options)
 			self.addCleanup(change.stop)
@@ -119,7 +124,7 @@ class TestEPMDecisions(TestCase):
 		policy = cycle(50)
 		self.gl.lines = [entry(open=50000, runs="R1")]
 		self.prior.return_value = {(1, "GL1")}
-		db = Mock()
+		db = Mock(**{"sql.return_value": []})
 		db.get_value.side_effect = [None, "R1", None, "R1"]
 		draft = Mock()
 		draft.insert.return_value = D(name="R2")
@@ -449,6 +454,20 @@ class TestEPMDecisions(TestCase):
 			self.addCleanup(change.stop)
 		return doc
 
+	def before_the_contract(self):
+		"""Financial Budget before 0.11.0: its rules are read from inside it."""
+		change = patch.dict("sys.modules", {CONTRACT: None})
+		change.start()
+		self.addCleanup(change.stop)
+
+	def test_temporary_allocation_of_an_older_financial_budget(self):
+		self.before_the_contract()
+		self.test_temporary_allocation_is_decided_line_by_line()
+
+	def test_temporary_allocation_states_of_an_older_financial_budget(self):
+		self.before_the_contract()
+		self.test_temporary_allocation_states()
+
 	def test_temporary_allocation_is_decided_line_by_line(self):
 		"""A08: the temporary allocation shares Pool's salaries until 15 March. Salaries inside its dates are
 		left to it; marketing of the same center, and salaries after the 15th, are allocated."""
@@ -561,30 +580,43 @@ class TestLoadedCostAcrossSteps(TestCase):
 		)
 		policy.targets.append(D(sequence=2, target_type="Item", target="SKU-C", value=100, fixed_amount=0))
 
+	def months(self):
+		"""What waits of the 20,000 no operation loaded: all of it, or nothing in a month whose cost on goods is all
+		proven (0.12.0)."""
+		for proven, held in ((False, 20000), (True, 0)):
+			with (
+				self.subTest(proven=proven),
+				patch.object(allocation.Calculation, "proven", return_value=proven),
+			):
+				yield held
+
 	def test_control_single_step_with_other_cost(self):
 		self.fx.gl.lines.append(entry("R", 30000, account="Rent"))
-		result = self.preview(self.policy())
-		step = result.segments[0]
-		self.assertEqual((step.loaded, step.held, result.moved), (80000, 20000, 30000))
-		self.assertEqual({r.gl_entry for r in result.lines if r.gl_entry}, {"R"})
+		for held in self.months():
+			result = self.preview(self.policy())
+			step = result.segments[0]
+			self.assertEqual((step.loaded, step.held, result.moved), (80000, held, 50000 - held))
+			self.assertEqual({r.gl_entry for r in result.lines if r.gl_entry}, {"R"} if held else {"R", "W"})
 
 	def test_same_cost_revisited_by_second_step(self):
 		policy = self.policy()
 		self.item_step(policy)
-		result = self.preview(policy)
-		self.assertEqual((result.segments[0].loaded, result.segments[0].held), (80000, 20000))
-		self.assertEqual(result.segments[1].allocated, 0)
+		for held in self.months():
+			result = self.preview(policy)
+			self.assertEqual((result.segments[0].loaded, result.segments[0].held), (80000, held))
+			self.assertEqual(result.segments[1].allocated, 0)
 
 	def test_department_then_item_keeps_the_origin(self):
 		policy = self.policy("Cost Center")
 		policy.targets = [D(sequence=1, target_type="Cost Center", target="A", value=100, fixed_amount=0)]
 		self.item_step(policy, "A", allocation.EARLIER)
-		result = self.preview(policy)
-		# the move to A is a management transfer, allowed; the item step finds what goods already carry
-		self.assertEqual(result.segments[0].allocated, 100000)
-		self.assertEqual((result.segments[1].loaded, result.segments[1].held), (80000, 20000))
-		self.assertEqual(result.segments[1].allocated, 0)
-		self.assertEqual(result.moved, 100000)  # shown once, not 200,000
+		for held in self.months():
+			result = self.preview(policy)
+			# the move to A is a management transfer, allowed; the item step finds what goods already carry
+			self.assertEqual(result.segments[0].allocated, 100000)
+			self.assertEqual((result.segments[1].loaded, result.segments[1].held), (80000, held))
+			self.assertEqual(result.segments[1].allocated, 20000 - held)
+			self.assertEqual(result.moved, 100000)  # shown once, not 200,000
 
 	def test_unclassified_account_is_held_and_named(self):
 		self.fx.components["Wages"] = None
@@ -598,6 +630,7 @@ class TestLoadedCostAcrossSteps(TestCase):
 			patch.dict("sys.modules", {"financial_budget.financial_budget.advanced_statements": None}),
 			patch.object(frappe, "log_error", create=True),  # the offline kit's frappe has none
 		):
+			sys.modules.pop(CONTRACT, None)  # imported before: it is asked for again
 			found = TEMPORARY_ALLOCATION("Demo", START, END)
 		self.assertTrue(found.problem)
 		self.fx.temporary.return_value = found

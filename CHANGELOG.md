@@ -2,6 +2,120 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.13.0 - 2026-12-27
+
+### Added
+- *Monthly Cost Allocation*: the approval keeps the key and the values of every ledger entry of the sheet's sources
+  (*Ledger at the Approval*, a hidden field).
+- **What a cost is, by its cost center and month** (CO-03, CO-04). *Classification Rules* on an account, a *Controlling
+  Classification Version* that another person approves, the setting *Cost Classification* of the company (Legacy, Compare
+  or Active; Legacy unless changed) and the report *Cost Classification*. In a company that is Active the statement, the
+  sales, the capacity, the evidence of loading, the sheet, the runs and `epm.v1` read the version in force, by the cost
+  center the cost was posted on. An applied run keeps what it read. See "How a cost is classified" in
+  [docs/integration.md](docs/integration.md). In a company that is not Active no figure and no preview changes.
+- **Cost retained on purpose** (CO-05). A *Monthly Cost Allocation* can say how much of an account and cost center stays
+  where it is in the month, and why, also without any share. No run takes it and it is told apart from what is only left
+  over and from what waits for evidence, on the sheet, on the run, in *Cost After Allocation* (*Of It, Retained on
+  Purpose*), in a note of the *Advanced Profitability Statement*, and in `read_actual` (`retained`) and `read_allocated`
+  (kind *Monthly Cost Allocation*). *Release Retained Cost* ends one decision and leaves the rest of the sheet. A sheet
+  without such rows and a run beside none of them read as before. See "How the sheet of a month works" in
+  [docs/integration.md](docs/integration.md).
+- `read_actual` names the version it read in `classification_version`, a new key at the end of the head.
+- `controlling.api.allocated_v1.read_allocated`, for an app that divides the same ledger: which cost an applied run or a
+  *Sales Cost Link* already gave, by account, cost center and date. Whoever may not read the document gets neither its
+  name nor its amount.
+
+### Fixed
+- *Reconcile Ledger* of an approved *Monthly Cost Allocation* works for who prepared the sheet. It was refused to everyone
+  without the right to submit, because Frappe asks that right for the page's copy of an approved document. *Preview* writes
+  on the approved sheet and is offered only to who may submit it.
+- A new group on a customer's card changed *Customer Group* in the lines of runs that were applied long before (INT-02).
+  ERPNext writes it into every document that links both, so the lines keep it as text now. It still follows a new name of
+  the group. Lines that were changed before this version are not put back: nothing says what they had.
+- An install asked `api.github.com` who owns ERPNext and stopped where that address is closed (INT-03, D-10). It names the
+  owner itself now.
+- **What a limited user could read** (CO-06). A user limited to some items saw the other items in the shares of runs, in the
+  line items, in *Beneficiaries* and in the lines of *Cost Center and Statement Coverage*. The rows of a table inside a run,
+  a cycle, a reading or a sheet could be asked for without the document, by a user limited to customers too. A prepared
+  result of another user was given to whoever knew its name. All follow one rule now. A report whose figures do not name
+  what limits the user is refused with the reason: see the table under rule 27 in [docs/integration.md](docs/integration.md).
+- **A factory cost of the plan that was given to items only in part** (FB-03, D-11). While the plan says that a part is
+  neither given nor kept on purpose, the *Advanced Profitability Statement* shows no planned cost and no planned profit for
+  an item, a customer or a channel it could belong to. The undecided part and the whole company stay.
+- An *Allocation Run* locked itself before its company, so of two people who approved at the same moment one could get a
+  deadlock instead of an answer. It takes the company first, like every other approval.
+- **One cost divided in both apps** (INT-01, D-19). A run left out what the Temporary Allocation of Financial Budget
+  already split, but that setting could be enabled after the run. Financial Budget 0.11.0 now refuses that. A run is
+  approved, and a cost linked to a sale, under the lock of the company that Financial Budget takes too, with the rules
+  read as they are committed then, so of two people at once one decides and the other is told why not. Overlaps from
+  before are named with their document, cost center and dates in *Cost After Allocation*, *Cost Center and Statement
+  Coverage* and the *Advanced Profitability Statement*, whose view after allocation is *PARTIAL* until they are resolved.
+  Nothing is deleted, and the views of the ledger are not affected.
+- The cost of goods sold named the batch on the delivery as its own, also when the goods share one value with other batches
+  of the stock. `batch_no` and `manufacturing_document` of a *COGS_COMPONENT* row are now those the cost came from, and
+  empty when it came from several. The amounts are the same. Two fields are added to the row, see
+  [docs/integration.md](docs/integration.md): `issued_batch_no`, the batches that left, and `cost_source`.
+- Goods that left at no value a stock that had one are named, and the answer is *PARTIAL* (`ZERO_COST`): in the actual of
+  the contract, *Sales Profitability* and the *Advanced Profitability Statement*. ERPNext v15.62.0 does so when it picks
+  the batch itself, since it values the entry before it makes the bundle. Nothing is put in place of the missing cost.
+- *Reconcile Ledger* did not notice an entry posted after the run was applied: it looked only at the entries the run had
+  moved. It now reads the sources again and compares the keys first, then the values. New, changed and cancelled entries
+  are listed with their voucher and the difference, also when they add up to nothing. Nothing is applied from there. A
+  setting, a link to a sale or evidence that changed is told apart from the ledger. A sheet approved by an earlier version
+  kept no list: it says so and is never called unchanged.
+
+### Changed
+- A migration adds the fields that are missing and no longer puts back the label, the options or the place a site gave
+  to one of ours. A field of the same name that is not ours is left as it is and logged.
+
+## 0.12.0 - 2026-12-27
+
+No new field or document, and nothing is posted. Applied runs keep their figures; a preview made by an earlier version
+is refreshed before it is approved when its figures are others now.
+
+### Added
+- *Advanced Profitability Statement*, by the lines of a *Financial Statement Template*: the filter *Classification*. *As
+  Published*, the default, puts the plan and the actual on the lines the plan was published with, so a mapping changed
+  since then moves neither. *Current* puts both on today's lines and names what moved. Needs Financial Budget 0.10.0;
+  with an older one, or for a release made by one, the report reads as before and says so. See rule 27 in
+  [docs/integration.md](docs/integration.md).
+
+### Fixed
+- *Allocation Run*: the loading an approved *Loading Evidence* names an account for was shared among all accounts of the
+  same component by their cost. 80 of gas on the goods, beside 300 of maintenance and 100 of gas, held 60 of the
+  maintenance and 20 of the gas. It is now held on the gas alone. Loading that ERPNext marks names no account and is
+  shared as before. What the evidence names over the account's cost in the ledger is said and holds as much other cost
+  of the department, on nobody's name.
+- An applied run records which account it held that loading on. A run approved before does not say, and none is made up
+  for it: see rule 25 in [docs/integration.md](docs/integration.md).
+
+### Changed
+- *Allocation Run*: what is left of a cost loaded on goods is allocated once every cost on goods of its month is proven,
+  by ERPNext's marks or *Loading Evidence*, and the run has the whole month. 240 of 400 on the goods leaves 160 for the
+  products instead of holding it. In any other month it waits for review as before. **This changes the figures of new
+  runs** on every version of ERPNext, for cycles that give such an account to products: rule 26 in
+  [docs/integration.md](docs/integration.md) says what is proven and how to keep idle cost off the products.
+- Starting a period that is applied already says so when goods made since then carry cost that nothing answers for.
+
+## 0.11.2 - 2026-12-27
+
+No new field or document, and nothing is posted.
+
+### Fixed
+- *Allocation Run*: **Cancel** on the form of a run that a *Monthly Cost Allocation* made asked to cancel the sheet first,
+  which the sheet refuses while its run is applied, so the run could be reversed from the list only. The form now leaves
+  the sheet out: the run is reversed with the same rights and checks, and the sheet says *Reversed* and can be run again.
+- *Advanced Profitability Statement*: a plan that *Financial Budget* gives as posted but cannot divide (status *CONFLICT*
+  after allocation) was shown as a plan of zero. It is now no plan, and the message says why.
+- *Advanced Profitability Statement*: a cost ratio that rose was green, because the colour followed the sign of the
+  number. The colour now says better or worse for the profit, and a ratio, for which no template says which way is
+  better, has none.
+- *Advanced Profitability Statement* by the lines of a *Financial Statement Template* shows that template as *Financial
+  Budget* does. Costs were negative although the template says they are positive, a *Detail Only* line had a row, an
+  ordinary line of nothing had none, ratios had a difference, and rows of quantities, stocks and cost centers stood
+  among the lines of the template; those rows are with the *Profitability Lines*, which did not change. Sums, entries
+  and the data contract keep the effect on profit.
+
 ## 0.11.1 - 2026-12-26
 
 Corrections for ERPNext v15.62.0. No new field or document, and nothing is posted.

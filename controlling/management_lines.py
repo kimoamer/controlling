@@ -12,8 +12,14 @@ from controlling import permissions
 
 LINE = permissions.LINE
 HOLDS = ("loaded", "pending_review", "unclassified_held")
-# of the beneficiary, kept with the line: changing an item or a customer later does not change a closed month
+# of the beneficiary, kept with the line: changing an item or a customer later does not change a closed month. The group of a
+# customer is a text there, because ERPNext writes a new one into every document that links both
 CLASSES = ("item_group", "brand", "customer_group", "territory")
+
+
+def group_renamed(doc, method, old, new, merge=False):
+	"""A new name of the group is followed, as Frappe does in the links beside it."""
+	frappe.db.set_value(LINE, {"customer_group": old}, "customer_group", new, update_modified=False)
 
 
 def used_by_cycle(cycle, from_date, to_date, lock=False):
@@ -38,7 +44,9 @@ def history(company, cycle, from_date, to_date, lock=False):
 	answer for; None when it was approved before 0.7.0, which recorded neither. `loading` is all the loading of
 	its period as the run read it, in the same form; None when approved before 0.7.1. `dates` is {stock entry of
 	loading_met: posting date}; empty when approved before 0.7.2. `received` is [[origin, account, month, amount]],
-	what it held of cost received from other centers; None when approved before 0.8.0.
+	what it held of cost received from other centers; None when approved before 0.8.0. `accounts` is [[stock entry,
+	department, component, account, amount]], the part of loading_met held on the account its evidence names; None when
+	approved before 0.12.0, which did not say.
 
 	rows: what each step of each run moved out of a ledger line and held of it, over the whole period of the run,
 	and what it held of cost received from other centers, of no gl_entry. `met` is the part of `held` that
@@ -84,6 +92,7 @@ def read_record(run):
 	run.loading_met, run.loading = (record["met"], record["loading"]) if recorded else (record, None)
 	run.dates = record.get("dates", {}) if recorded else {}
 	run.received = record.get("received") if recorded else None
+	run.accounts = record.get("accounts") if recorded else None
 
 
 def reversed_runs(cycle, from_date, to_date):
@@ -177,11 +186,11 @@ def applied(company, from_date, to_date, by_entry=False):
 	return lines, sorted({r.name for r in runs} - set(inside))
 
 
-def hides_customers(company, from_date, to_date):
-	"""Whether the user is limited to some customers and runs of the period gave cost to others. What applied()
-	gives such a user does not add up."""
+def hides_shares(company, from_date, to_date):
+	"""Whether the user is limited to some customers or items and runs of the period gave cost to others. What
+	applied() gives such a user does not add up."""
 	filters = {"company": company, "posting_date": ("between", [from_date, to_date])}
-	if not permissions.customers():
+	if not (permissions.customers() or permissions.items()):
 		return False
 	seen = frappe.get_list(LINE, filters=filters, pluck="name", limit_page_length=0)
 	return len(seen) != frappe.db.count(LINE, filters)

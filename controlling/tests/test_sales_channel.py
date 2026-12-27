@@ -303,7 +303,30 @@ class TestClosedMonth(ChannelCase):
 			item_group_name="_Test Sc Group",
 			parent_item_group="All Item Groups",
 		)
-		frappe.db.set_value("Item", H, "item_group", group)
-		frappe.db.set_value("Customer", NILE, "customer_group", "All Customer Groups")
+		# saved as a person saves it: ERPNext writes the new group into every document that links both
+		item.update(
+			{"item_group": group, "brand": sales.master("Brand", "_Test Sc Brand", brand="_Test Sc Brand")}
+		)
+		item.save()
+		buyer.update(
+			{
+				"customer_group": sales.master(
+					"Customer Group",
+					"_Test Sc Buyers",
+					customer_group_name="_Test Sc Buyers",
+					parent_customer_group="All Customer Groups",
+				),
+				"territory": sales.master(
+					"Territory",
+					"_Test Sc Land",
+					territory_name="_Test Sc Land",
+					parent_territory="All Territories",
+				),
+			}
+		)
+		buyer.save()
 		self.assertEqual(seen(), {before})
+		# a new name of the group is followed, as Frappe does for the other groups
+		frappe.rename_doc("Customer Group", before[1], "_Test Sc Renamed", force=True)
+		self.assertEqual(seen(), {(before[0], "_Test Sc Renamed", before[2])})
 		self.assertEqual(allocation.CHANNEL_SALES, run.segments[0].customer_allocation_scope)

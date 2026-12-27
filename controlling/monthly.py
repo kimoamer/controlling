@@ -16,7 +16,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, cstr, flt, getdate, now_datetime
 
-from controlling import allocation, coverage, profitability, rules
+from controlling import allocation, classification, coverage, profitability, retained, rules
 from controlling.allocation import COST_CENTER, DRIVER, EQUAL, LEDGER, apportion
 
 SHEET = "Monthly Cost Allocation"
@@ -50,14 +50,15 @@ NUMBERS = ("quantity", "tariff", "value")
 STATES = {"Draft": 0, "Submitted": 1, "Cancelled": 2}
 
 
-def calculate(doc):
+def calculate(doc, lock=False):
 	"""Fill the shares, the checks and the notes of the sheet. Reads only."""
-	return Sheet(doc).run()
+	return Sheet(doc, lock).run()
 
 
 class Sheet:
-	def __init__(self, doc):
-		self.doc = doc
+	def __init__(self, doc, lock=False):
+		"""lock: the sheet is being approved, so what others committed meanwhile counts."""
+		self.doc, self.lock = doc, lock
 		self.digits = coverage.currency_precision(
 			frappe.get_cached_value("Company", doc.company, "default_currency")
 		)
@@ -75,15 +76,22 @@ class Sheet:
 		for row in self.doc.details:
 			row.amount = 0
 			self.groups[row.expense_account, row.source_cost_center].append(row)
+		self.kept = {
+			(row.expense_account, row.source_cost_center): row
+			for row in self.doc.get(retained.FIELD) or []
+			if not row.released_on
+		}
 		self.check_rows()
-		if self.groups and not self.problems:
+		self.check_retained()
+		if (self.groups or self.kept) and not self.problems:
 			self.divide()
 			self.prove_sales()
 		return self
 
 	# the ledger
 
-	def read_ledger(self):
+	def read_ledger(self, book=None):
+		"""book: the finance book to read beside the entries of none, when it is not the default one of today."""
 		data = coverage.read(
 			{
 				"company": self.doc.company,
@@ -91,6 +99,8 @@ class Sheet:
 				"to_date": self.doc.to_date,
 				"statement": coverage.PL,
 				"mapping": 0,
+				"lock": self.lock,
+				**({} if book is None else {"finance_book": book, "include_default_book_entries": 0}),
 			}
 		)
 		if data.restricted:
@@ -119,7 +129,11 @@ class Sheet:
 			asked = (not doc.account or within(accounts, doc.account, line.account)) and (
 				not doc.cost_center or within(centers, doc.cost_center, line.cost_center)
 			)
-			if not asked and (line.account, line.cost_center) not in self.groups:
+			if (
+				not asked
+				and (line.account, line.cost_center) not in self.groups
+				and (line.account, line.cost_center) not in self.kept
+			):
 				continue
 			linked = self.linked.get(line.name, 0)
 			held = allocation.HELD & set(line.reasons)
@@ -224,6 +238,43 @@ class Sheet:
 						)
 					)
 
+	def check_retained(self):
+		"""The rows of the cost to be left where it is. Whether there is so much of it, check_room says."""
+		rows = [row for row in self.doc.get(retained.FIELD) or [] if not row.released_on]
+		if not rows:
+			return
+		problem, seen = self.problems.append, {}
+		if coverage.month(self.doc.from_date) != coverage.month(self.doc.to_date):
+			problem(_("Cost is retained by the month: make a sheet for each month."))
+		accounts = coverage.get_accounts(self.doc.company)
+		for row in rows:
+			where = _("Retained row {0}").format(row.idx)
+			key = row.expense_account, row.source_cost_center
+			if key in seen:
+				problem(_("{0} is about the same cost as row {1}").format(where, seen[key]))
+			seen[key] = row.idx
+			account = accounts.get(row.expense_account)
+			if (
+				not account
+				or account.root_type != "Expense"
+				or frappe.db.get_value("Account", row.expense_account, "is_group")
+			):
+				problem(
+					_("{0}: {1} is not an expense account of {2}").format(
+						where, row.expense_account, self.doc.company
+					)
+				)
+			if row.source_cost_center:
+				try:
+					rules.check_target(COST_CENTER, row.source_cost_center, self.doc.company, where)
+				except frappe.ValidationError as e:
+					frappe.clear_last_message()
+					problem(str(e))
+			if self.units(row.amount) <= 0:
+				problem(_("{0}: say how much to retain").format(where))
+			if not cstr(row.reason).strip():
+				problem(_("{0}: say why").format(where))
+
 	# the shares
 
 	def divide(self):
@@ -234,9 +285,14 @@ class Sheet:
 		}
 		plain = {key: rows for key, rows in self.groups.items() if key not in splits}
 		moves = {key: self.differences(key, posted) for key, posted in splits.items()}
+		if self.kept and not self.check_room():
+			return
 		self.trial(plain, moves)
 		for key, rows in plain.items():
 			self.divide_source(key, rows)
+		for key in self.kept.keys() - plain.keys():
+			if pool := self.pools.get(key):
+				self.add_check(key, pool, 0, "Analytical Only")
 		for key, found in moves.items():
 			self.move_differences(key, splits[key], found)
 
@@ -300,9 +356,55 @@ class Sheet:
 			eligible = round(eligible * total / 100)
 		return apportion(eligible, values)
 
+	def check_room(self):
+		"""Whether the cost to be retained is free: not on goods, not waiting for evidence, not given to anyone. It is asked
+		as a step to items would find it, whoever gets the rest, for only that step looks at what goods carry."""
+		keys = [(*key, True, cint(self.doc.include_ledger_allocated)) for key in sorted(self.kept)]
+		others = retained.in_force(
+			self.doc.company, self.doc.from_date, self.doc.to_date, self.lock, leave_out=self.doc.name
+		)
+		before = len(self.problems)
+		for key, pool in zip(keys, self.compute(keys, others).segments, strict=True):
+			asked = self.units(self.kept[key[:2]].amount)
+			if asked > abs(pool.pool_units):
+				self.problems.append(
+					_("{0}: {1} is to be retained and only {2} of it is free").format(
+						", ".join(key[:2]), self.money(asked), self.money(abs(pool.pool_units))
+					)
+					+ (
+						" " + _("({0} on goods, {1} held until it is proven)").format(pool.loaded, pool.held)
+						if pool.loaded or pool.held
+						else ""
+					)
+				)
+		return len(self.problems) == before
+
+	def compute(self, keys, decisions):
+		"""The run's own figures of these sources: [(account, center, to items, with what the ledger divided)]."""
+		cycle = frappe.get_doc(
+			doctype=CYCLE,
+			company=self.doc.company,
+			valid_from=self.doc.from_date,
+			segments=[
+				self.segment(
+					number,
+					account,
+					center,
+					"Item" if items else COST_CENTER,
+					included,
+					method=EQUAL,
+					title=center,
+				)
+				for number, (account, center, items, included) in enumerate(keys, 1)
+			],
+		)
+		return allocation.compute(
+			cycle, self.doc.from_date, self.doc.to_date, lock=self.lock, decisions=decisions
+		)
+
 	def trial(self, plain, moves):
 		"""{(account, center): the run's own figures of the source}, from a cycle that is never saved."""
-		segments, self.pools = [], {}
+		self.pools = {}
 		keys = [
 			(
 				account,
@@ -311,6 +413,10 @@ class Sheet:
 				cint(self.doc.include_ledger_allocated),
 			)
 			for (account, center), rows in plain.items()
+		]
+		keys += [
+			(*key, True, cint(self.doc.include_ledger_allocated))
+			for key in sorted(self.kept.keys() - plain.keys())
 		]
 		keys += [
 			(account, center, False, 1)
@@ -326,16 +432,10 @@ class Sheet:
 			)
 		if twice or not keys:
 			return
-		for number, (account, center, items, included) in enumerate(keys, 1):
-			kind = "Item" if items else COST_CENTER
-			segments.append(self.segment(number, account, center, kind, included, method=EQUAL, title=center))
-		cycle = frappe.get_doc(
-			doctype=CYCLE,
-			company=self.doc.company,
-			valid_from=self.doc.from_date,
-			segments=segments,
+		others = retained.in_force(
+			self.doc.company, self.doc.from_date, self.doc.to_date, self.lock, leave_out=self.doc.name
 		)
-		result = allocation.compute(cycle, self.doc.from_date, self.doc.to_date)
+		result = self.compute(keys, others + retained.of_sheet(self.doc))
 		for key, row in zip(keys, result.segments, strict=True):
 			self.pools[key[:2]] = row
 		self.notes += [note for note in result.review if note not in self.notes]
@@ -471,6 +571,7 @@ class Sheet:
 	def add_check(self, key, pool, given, treatment):
 		ledger, moved, eligible = pool.ledger, pool.consumed, self.money(pool.pool_units)
 		linked, loaded, held = pool.direct, pool.loaded, pool.held
+		kept = flt(pool.kept_on_purpose)
 		self.checks.append(
 			{
 				"account": key[0],
@@ -481,7 +582,8 @@ class Sheet:
 				"linked": linked,
 				"loaded": loaded,
 				"held": held,
-				"other": flt(ledger - moved - linked - loaded - held - eligible, self.digits),
+				"retained": kept,
+				"other": flt(ledger - moved - linked - loaded - held - kept - eligible, self.digits),
 				"eligible": eligible,
 				"given": self.money(given),
 				"remaining": self.money(pool.pool_units - given),
@@ -524,7 +626,16 @@ class Sheet:
 				).format(", ".join(missing[:20]) + (" …" if len(missing) > 20 else ""))
 			)
 
+	def classified(self):
+		"""What the rules in force say of the sources, in a company that has them."""
+		policy = classification.Policy(self.doc.company)
+		if not policy.active:
+			return []
+		sources = {(part.account, part.center) for part in self.parts} | self.kept.keys()
+		return [classification.cells(policy, sources, self.doc.from_date, self.doc.to_date)]
+
 	def fingerprint(self):
+		sources = {(part.account, part.center) for part in self.parts} | self.kept.keys()
 		return digest(
 			[
 				self.doc.company,
@@ -540,10 +651,14 @@ class Sheet:
 				sorted(
 					[line.name, self.units(line.amount), self.units(line.open)]
 					for line in self.lines
-					if any(
-						(line.account, line.cost_center) == (part.account, part.center) for part in self.parts
-					)
+					if (line.account, line.cost_center) in sources
 				),
+				*(
+					[sorted([*key, self.units(row.amount), row.reason] for key, row in self.kept.items())]
+					if self.kept
+					else []
+				),
+				*self.classified(),
 			]
 		)
 

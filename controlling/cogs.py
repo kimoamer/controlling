@@ -21,6 +21,7 @@ USING = "Material Consumption for Manufacture"
 BATCH = 1000
 LIMIT = 300000  # ledger entries one reading follows; more would hold the site for minutes
 CENT = 0.0051
+LEAVING = ("Delivery Note", "Sales Invoice", "Stock Entry")
 
 
 class TooMany(Exception):
@@ -31,9 +32,47 @@ def trace(company, to_date, items):
 	"""{sold: {document row: Sold}, stock: {(item, warehouse): {part: amount}}} of the items until the date.
 
 	A Sold has `parts`, {part: amount}, positive for goods that left and negative for goods that came back, `entries`
-	of the stock ledger, each once, `made_by`, the stock entries that made them, `batch`, the batches they are known to
-	be of, and `unbatched` when some are of none. Raises TooMany."""
+	of the stock ledger, each once, `batch`, the batches that physically left, and `unbatched` when some are of none.
+	What the amount came from is told apart: `made_by`, the stock entries that made the goods whose value it is, `of`,
+	their batches, None standing for goods of no batch, and `unproven` when part of it came from no stock that is known.
+	See source_of. `at_nothing` are the entries that left at no value a stock that had one. Raises TooMany."""
 	return Trace(company, to_date, items).run()
+
+
+ONE, MIXED, UNPROVEN = "SINGLE", "MIXED", "UNPROVEN"
+
+
+def source_of(goods):
+	"""(what the cost of the goods came from, its batch, the entry that made it). Goods that share one value have a cost
+	of them all: the batch on the delivery says which of them left, not whose cost it is. A batch or an entry is named
+	only when it is the only one whose value this can be."""
+	if goods.unproven or not goods.made_by:
+		return UNPROVEN, None, None
+	batch = next(iter(goods.of)) if len(goods.of) == 1 else None
+	maker = next(iter(goods.made_by)) if len(goods.made_by) == 1 else None
+	return ONE if batch or maker else MIXED, batch, maker
+
+
+def left_at_nothing(company, from_date, to_date):
+	"""(entries of the period that took goods at no value out of a stock that had one, whether that could be checked).
+
+	The cost of such goods is missing from the ledger, whatever agrees with it. ERPNext v15.62.0 does so when it picks the
+	batches itself: it values the entry before their bundle is made. Goods whose stock is worth nothing are none of them."""
+	found = frappe.db.sql(
+		"""select name, item_code, warehouse, voucher_type, voucher_no, voucher_detail_no, posting_date
+		from `tabStock Ledger Entry` where company = %s and posting_date between %s and %s and is_cancelled = 0
+			and actual_qty < 0 and abs(stock_value_difference) < %s and voucher_type in %s
+		order by posting_date, voucher_no, name""",
+		(company, from_date, to_date, CENT, LEAVING),
+		as_dict=True,
+	)
+	if not found:
+		return [], True
+	try:
+		wrong = set(trace(company, to_date, {row.item_code for row in found}).at_nothing)
+	except TooMany:
+		return found, False
+	return [row for row in found if row.name in wrong], True
 
 
 class Trace:
@@ -42,10 +81,11 @@ class Trace:
 		self.followed = set(items)
 		self.pools = {}
 		self.sold = defaultdict(
-			lambda: frappe._dict(parts=defaultdict(float), entries=[], made_by=set(), batch=set())
+			lambda: frappe._dict(parts=defaultdict(float), entries=[], made_by=set(), batch=set(), of=set())
 		)
 		# document row: {(item, batch or serial number with a value of its own): what its goods were made of when they
 		# left, and who made them}, for the other side of a transfer and for a return
+		self.at_nothing = []  # entries that took goods of some value out of a stock at none
 		self.moved = defaultdict(dict)
 		self.used = defaultdict(lambda: defaultdict(float))  # stock entry or work order: materials used
 
@@ -58,7 +98,7 @@ class Trace:
 		for (item, warehouse, _batch), pool in self.pools.items():
 			for part, amount in pool.total().items():
 				stock[item, warehouse][part] += amount
-		return frappe._dict(sold=self.sold, stock=stock)
+		return frappe._dict(sold=self.sold, stock=stock, at_nothing=self.at_nothing)
 
 	# what made the goods
 
@@ -254,20 +294,23 @@ class Trace:
 				layered = own is None and self.method.get(entry.item_code) != "Moving Average"
 				pool = self.pools[key] = Pool(self.method[entry.item_code] if layered else None)
 			if qty > 0:
-				parts, made_by = self.origin(entry, value, own)
-				pool.put(qty, parts, made_by)
+				parts, made_by, of = self.origin(entry, value, own, batches)
+				pool.put(qty, parts, made_by, of)
 				if entry.voucher_detail_no in self.returns:
-					self.sell(entry, {part: -amount for part, amount in parts.items()}, made_by, batches)
+					self.sell(entry, {part: -amount for part, amount in parts.items()}, made_by, batches, of)
 			elif qty < 0:
-				parts, made_by = pool.take(-qty, -value)
-				gone, makers = self.moved[entry.voucher_detail_no].setdefault(
-					(entry.item_code, own), (defaultdict(float), set())
+				parts, made_by, of = pool.take(-qty, -value)
+				if abs(value) <= CENT < pool.worth:
+					self.at_nothing.append(entry.name)
+				gone, makers, theirs = self.moved[entry.voucher_detail_no].setdefault(
+					(entry.item_code, own), (defaultdict(float), set(), set())
 				)
 				add(gone, parts)
 				makers |= made_by
+				theirs |= of
 				self.use(entry, parts)
 				if entry.voucher_type in ("Sales Invoice", "Delivery Note"):
-					self.sell(entry, parts, made_by, batches)
+					self.sell(entry, parts, made_by, batches, of)
 			elif value:
 				pool.revalue(value)
 
@@ -277,28 +320,34 @@ class Trace:
 			whole = maker.work_order if maker.purpose == USING and maker.work_order else entry.voucher_no
 			add(self.used[whole], parts)
 
-	def sell(self, entry, parts, made_by, batches):
+	def sell(self, entry, parts, made_by, batches, of=()):
 		sale = self.sold[entry.voucher_detail_no]
 		add(sale.parts, parts)
 		if entry.name not in sale.entries:
 			sale.entries.append(entry.name)
 		sale.made_by |= made_by
+		sale.of |= set(of) or {None}
+		if not made_by:
+			sale.unproven = True
 		sale.batch |= batches
 		if not batches:
 			sale.unbatched = True
 
 	def left(self, row, item, own=None):
-		"""What the goods of a document row were made of when they left, and who made them: those of the same batch or
-		serial number when it has a value of its own and left there, else all of the item."""
+		"""What the goods of a document row were made of when they left, who made them, and the batches of those: of the
+		same batch or serial number when it has a value of its own and left there, else all of the item."""
 		gone = {key: found for key, found in self.moved[row].items() if key[0] == item}
-		parts, made_by = defaultdict(float), set()
-		for found, makers in [gone[item, own]] if (item, own) in gone else gone.values():
+		parts, made_by, of = defaultdict(float), set(), set()
+		for found, makers, theirs in [gone[item, own]] if (item, own) in gone else gone.values():
 			add(parts, found)
 			made_by |= makers
-		return parts, made_by
+			of |= theirs
+		return parts, made_by, of
 
-	def origin(self, entry, value, own):
-		"""({part: amount}, the stock entries that made them) of goods that came in, adding up to the value."""
+	def origin(self, entry, value, own, batches):
+		"""({part: amount}, the stock entries that made them, their batches) of goods that came in, adding up to the
+		value. batches: those of this entry, which are the goods' own but for what came from elsewhere."""
+		new = batches or {None}
 		if entry.voucher_type == "Stock Entry":
 			maker, row = self.entries.get(entry.voucher_no), self.rows.get(entry.voucher_detail_no)
 			if maker and row and maker.purpose in MAKING:
@@ -313,50 +362,52 @@ class Trace:
 					self.loaded[entry.voucher_no], flt(row.additional_cost) * min(share, 1)
 				).items():
 					parts[part] += amount
-				return complete(parts, value), {entry.voucher_no}
+				return complete(parts, value), {entry.voucher_no}, new
 			if entry.voucher_detail_no in self.moved:  # the other side of a transfer
-				parts, made_by = self.left(entry.voucher_detail_no, entry.item_code, own)
+				parts, made_by, of = self.left(entry.voucher_detail_no, entry.item_code, own)
 				if own and abs(sum(parts.values()) - value) > CENT:
 					# several batches in one row: ERPNext brings them in at one rate, so each has the mix of the row
-					parts, made_by = self.left(entry.voucher_detail_no, entry.item_code)
+					parts, made_by, of = self.left(entry.voucher_detail_no, entry.item_code)
 					whole = flt(entry.stock_value_difference)
 					parts = scaled(complete(limited(parts, whole), whole), value)
-				return complete(limited(parts, value), value), made_by
+				return complete(limited(parts, value), value), made_by, of
 		elif entry.voucher_type in ("Purchase Receipt", "Purchase Invoice"):
-			return {PURCHASED: value}, {entry.voucher_no}
+			return {PURCHASED: value}, {entry.voucher_no}, new
 		elif self.returns.get(entry.voucher_detail_no) in self.moved:
-			parts, made_by = self.left(self.returns[entry.voucher_detail_no], entry.item_code, own)
-			return complete(scaled(parts, value), value), made_by
-		return {UNIDENTIFIED: value}, {entry.voucher_no}
+			parts, made_by, of = self.left(self.returns[entry.voucher_detail_no], entry.item_code, own)
+			return complete(scaled(parts, value), value), made_by, of
+		return {UNIDENTIFIED: value}, {entry.voucher_no}, new
 
 
 class Pool:
 	"""The stock of an item in a warehouse, or of one batch of it. method: None for an average of all, else FIFO or
-	LIFO. A layer is [quantity, {part: value}, entries that made it]."""
+	LIFO. A layer is [quantity, {part: value}, entries that made it, their batches]."""
 
 	def __init__(self, method=None):
 		self.method = method
 		self.layers = deque()
+		self.worth = 0  # what the goods last taken were worth here, whatever the ledger took for them
 
 	def total(self):
 		out = defaultdict(float)
-		for _qty, parts, _made in self.layers:
+		for _qty, parts, *_whose in self.layers:
 			for part, amount in parts.items():
 				out[part] += amount
 		return out
 
-	def put(self, qty, parts, made_by):
+	def put(self, qty, parts, made_by, of=()):
 		if self.layers and not self.method:
 			layer = self.layers[0]
 			if layer[0] <= 1e-9 and not any(abs(amount) > CENT for amount in layer[1].values()):
-				layer[2] = set()  # empty: what comes now has nothing of what was before
+				layer[2], layer[3] = set(), set()  # empty: what comes now has nothing of what was before
 				layer[1].clear()
 			layer[0] += qty
 			layer[2] |= made_by
+			layer[3] |= set(of)
 			for part, amount in parts.items():
 				layer[1][part] += amount
 		else:
-			self.layers.append([qty, defaultdict(float, parts), set(made_by)])
+			self.layers.append([qty, defaultdict(float, parts), set(made_by), set(of)])
 
 	def revalue(self, value):
 		if not self.layers:
@@ -364,8 +415,8 @@ class Pool:
 		self.layers[-1][1][UNIDENTIFIED] += value
 
 	def take(self, qty, value):
-		"""({part: amount} adding up to the value, the entries that made them). The stock keeps the rest."""
-		out, made_by = defaultdict(float), set()
+		"""({part: amount} adding up to the value, the entries that made them, their batches). The stock keeps the rest."""
+		out, made_by, of = defaultdict(float), set(), set()
 		left = qty
 		while left > 1e-9 and self.layers:
 			layer = self.layers[-1 if self.method == "LIFO" else 0]
@@ -380,11 +431,12 @@ class Pool:
 				out[part] += amount
 				layer[1][part] -= amount
 			made_by |= layer[2]
+			of |= layer[3]
 			left -= layer[0] * share
 			layer[0] *= 1 - share
 			if share == 1 and len(self.layers) > 1:
 				self.carry(layer)
-		known = sum(out.values())
+		self.worth = known = sum(out.values())
 		proven = left <= 1e-9 and all(amount >= -CENT for amount in out.values())
 		parts = limited(out, value) if proven else {}
 		parts = complete(parts, value)
@@ -402,7 +454,7 @@ class Pool:
 			if not self.layers:
 				self.put(0, {}, set())
 			self.layers[0][0] -= left
-		return parts, made_by if known and proven else set()
+		return (parts, made_by, of) if known and proven else (parts, set(), set())
 
 	def carry(self, layer):
 		"""Drop an empty layer; cents left in it stay in the stock."""

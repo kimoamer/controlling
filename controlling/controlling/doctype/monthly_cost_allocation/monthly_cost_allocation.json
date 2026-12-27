@@ -17,6 +17,7 @@
   "cb2",
   "approved_by",
   "fingerprint",
+  "ledger_baseline",
   "amended_from",
   "sb_problems",
   "problems",
@@ -35,6 +36,8 @@
   "customer_basis",
   "sb2",
   "details",
+  "sb_retained",
+  "retained",
   "tab_documents",
   "documents",
   "tab_checks",
@@ -129,6 +132,16 @@
    "label": "Fingerprint",
    "no_copy": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "ledger_baseline",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "Ledger at the Approval",
+   "no_copy": 1,
+   "print_hide": 1,
+   "read_only": 1,
+   "report_hide": 1
   },
   {
    "fieldname": "amended_from",
@@ -240,6 +253,18 @@
    "options": "Monthly Allocation Detail"
   },
   {
+   "fieldname": "sb_retained",
+   "fieldtype": "Section Break",
+   "label": "Cost Retained on Purpose",
+   "description": "What this decision keeps on its cost center. It comes off the cost before the shares above are worked out, and no other allocation takes it. What is only left over needs no row here."
+  },
+  {
+   "fieldname": "retained",
+   "fieldtype": "Table",
+   "label": "Retained",
+   "options": "Monthly Allocation Retention"
+  },
+  {
    "fieldname": "tab_documents",
    "fieldtype": "Tab Break",
    "label": "Generated Documents"
@@ -270,7 +295,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-26 12:00:00.000000",
+ "modified": "2026-12-27 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Monthly Cost Allocation",

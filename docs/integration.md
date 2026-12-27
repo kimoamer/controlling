@@ -40,6 +40,17 @@ what is available.
 | 0.11.0 | `controlling.api.epm_v1.read_actual` | `coverage.read`, the runs in effect, the sales rows | Rows of the contract `epm.v1` |
 | 0.11.0 | `read_actual(stocks=1)` | The stock ledger: its last balance before each day, and what stock entries made | Rows `OPENING_STOCK`, `PRODUCTION`, `CLOSING_STOCK` without an effect on profit, for the whole company only |
 | 0.11.0 | Report *Advanced Profitability Statement* | `read_actual`, and `read_released_plan` of Financial Budget when it is installed | Plan, actual and variance |
+| 0.13.0 | `read_actual(components=1)`: `issued_batch_no`, `cost_source` | The stock ledger | `batch_no` and `manufacturing_document` name what the cost came from; `issued_batch_no` the batches that left; `cost_source` is `SINGLE`, `MIXED` (goods that share one value) or `UNPROVEN` |
+| 0.13.0 | Issue `ZERO_COST` of `read_actual` | Entries of the stock ledger with a quantity out and no value, of a stock that had one | The answer is `PARTIAL`, the documents are named |
+| 0.13.0 | `controlling.api.allocated_v1.read_allocated` (`controlling.allocated.v1`) | Applied runs and *Sales Cost Links* | The cost already given, for Financial Budget's check of its Temporary Allocation |
+| 0.13.0 | Issue `DOUBLE_ALLOCATION` of `read_actual(view="AFTER")` | `given_twice` | Cost that the Temporary Allocation splits as well; the answer is `PARTIAL` |
+| 0.13.0 | Company · `controlling_classification_mode` | Set by who may approve a version: Legacy (the default), Compare or Active | Whether the readers use the account's own value or the approved rules |
+| 0.13.0 | Account · `controlling_classification_rules` (rows of *Controlling Classification Rule*) | Written by who may prepare a version, on the account or from the version | What a cost is on a cost center from a month on. In preparation: no reader uses it |
+| 0.13.0 | Controlling Classification Version | The rules and the own values of the company's accounts, approved by another person | The rules in force. The last approved version, and nothing else, is read when the company is Active |
+| 0.13.0 | Allocation Run · `classification` (hidden) | Calculated | What the run read for each account, cost center and month it decided about; it stays so until the run is reversed |
+| 0.13.0 | Report *Cost Classification* | `coverage.read`, the rules in force or those in preparation | What each cost is, what it was, by which rule and why |
+| 0.13.0 | `read_actual`: `classification_version` | The version in force | Empty unless the company is Active |
+| 0.12.0 | Report *Advanced Profitability Statement* · *Classification* | `read_classification` of Financial Budget (`epm.classification.v1`) when it is installed | Plan and actual on the lines of the release, or both on those of today |
 | later, only if the report proves the need | Derivation Rule | Lines with `CC_DEFAULT` or `CC_MISSING` | Proposed cost center |
 | in Financial Budget | Plan Version | Run results by contract | Plan and its release |
 
@@ -76,8 +87,10 @@ what is available.
    When nothing moves, the run says why: taken by an earlier run, below one coin, or sources adding up to zero.
 10. To products (any beneficiary that is not a cost center), a department's cost of one component (labour,
     say) is matched with what its operations loaded on goods for that component in the period. That part is
-    already in the value of goods, sold or in stock, and goes to no product again; the difference is held for
-    review, never allocated in silence. This is decided once, before the steps (0.6.2): cost any step may take
+    already in the value of goods, sold or in stock, and goes to no product again. The difference is allocated in a
+    month that is proven whole, and held for review in any other, never in silence: the review notes give the
+    cost, what the goods carry of it and the rest (0.12.0, see 26; until then it was held in every month).
+    This is decided once, before the steps (0.6.2): cost any step may take
     is summed by the department it was posted in, account and component, and what is reserved goes with the
     cost, wherever earlier steps move it (13).
     What one step leaves out stays out for the rest of the cycle. An account with no
@@ -172,18 +185,96 @@ what is available.
     default one. *Cost After Allocation* can show another book; a run that allocated entries the choice leaves out is
     then left out as a whole and named, for its shares do not say which entry they came from.
 
+25. Loading that an approved *Loading Evidence* proves is held on the account the evidence names, before the rest of its
+    component is shared by cost (0.12.0), whatever component the account has now. Evidence of more than the account
+    cost in its department and month is named in the review notes: as much other cost of the department waits, and it
+    answers for no loading, so a bill that comes later still meets it. An account no step of the cycle takes keeps its
+    loading: nothing of another account is held for it. The run records the account beside the loading it met. A run
+    approved before kept only the component: what may still be open of one account is what is left had the run met all
+    of it, and the remainder is shared by cost as before.
+
+26. A month is proven whole for a department when the run's period has all of its days, every operating cost put on
+    goods in it is marked by ERPNext with a known department and component or proven by *Loading Evidence*, and no
+    mark is a corrective cost without its operation (0.12.0). What is left of a loaded cost is then on no goods: idle
+    hours, a rate below the cost. It is an expense of the month, and a cycle that takes the account gives it to the
+    products. One entry nobody proved holds the rest again, for all departments; loading of an unknown component,
+    for its department. A part of a month always waits, since its other days may load more.
+    - Never more than the cost less all that goods carry: where goods carry more of one account or component than the
+      ledger has, the rest of the department's other loaded cost waits for as much, and the notes say so.
+    - To keep idle cost off the products, leave the account out of the cycle, or give it to a cost center.
+    - Prove and close production before the run. Goods made after it take cost the run already gave away. Starting the
+      period again names those entries; reverse the run and run the period again.
+    - Applied runs change nothing, and what a run of an earlier version held stays held until it is reversed. A preview
+      with other figures now is refused at approval, as after any other change, until it is refreshed.
+27. By the lines of a *Financial Statement Template*, the *Advanced Profitability Statement* puts plan, actual and last
+    year on the lines the plan was published with (*Classification* = *As Published*, 0.12.0). They come from
+    `financial_budget.api.classification_v1.read_classification`, looked up at run time; the fields of `epm.v1` are the
+    same. An account or a cost center made after the plan was approved has no line in it, and is named. *Current* puts
+    both on today's mapping and names each amount of the plan that is on another line than when it was published.
+    - Rows are put on lines in memory. No document, share or ledger entry is changed.
+    - A release from before Financial Budget 0.10.0 has nothing to read them from. Its plan stays as it was read until
+      now and the actual on today's lines, and the message says *Legacy Unverified*.
+    - The same holds, with the reason, for an older Financial Budget, for a user who may not read the whole plan and
+      for another *Template* than the published one.
+    - *Profitability Lines* and `read_actual` do not use it.
+
 A user who cannot read the whole ledger of the company cannot run an allocation. Dividing among customers also needs
 every sales invoice of the period.
 
 A user limited to some customers, by a User Permission on Customer, Customer Group or Territory, sees only their line
-items and their documents, and the reports say that the result is not the whole company. The rule is in
-`controlling/permissions.py`, and lists, exports and the API follow it (0.10.1). It covers this app only:
+items and their documents, and the reports say that the result is not the whole company. The same holds for a user limited
+to some items, by Item, Item Group or Brand (0.13.0). A run, a cycle or a sheet that names another customer or item is one
+document: such a user sees neither it nor the rows of its tables. The rule is in `controlling/permissions.py`, and
+lists, exports, files and the API follow it (0.10.1).
+
+A limit on what the figures do not name cannot be applied to them, so the report is refused and says why (0.13.0):
+
+| The user is limited by | *Cost After Allocation*, *Cost Center and Statement Coverage*, *Cost Classification*, *Department Capacity* | *Sales Profitability*, *Advanced Profitability Statement*, the other views of *Production Cost* |
+|---|---|---|
+| Customer, Customer Group, Territory | Without the documents of other customers | Their part |
+| Item, Item Group, Brand, Sales Channel | Refused | Their part |
+| Sales Person, Supplier or another party but an employee | Refused | Refused |
+
+This covers this app only:
 - ERPNext's own GL Entry list and General Ledger show a role that reads them every party, whatever its customers are.
 - What was moved off a cost center is still shown there, without who received it. Its total can be guessed from that.
-- The Frappe role *Prepared Report User* opens reports prepared by others. Do not give it to such a user.
+- A limited user is given no result of this app's reports that was prepared for another user, or for them before they were
+  limited, also by its name and with the role *Prepared Report User*. Reports of other apps are as Frappe has them.
+- On Frappe 15.69.0 the rows of the tables of ERPNext's own documents can be asked for without the document, and Frappe
+  does not look at the User Permissions of the person then. That needs a newer Frappe.
 
 Not in 0.2.0: filtering a source by item, rate times quantity, meter differences, reciprocal allocation,
 allocation of plans, and journal entries from a run.
+
+## How a cost is classified
+
+Three things are said of a cost: its *Profitability Component*, its *Cost Behavior*, and as what it goes on goods. Until
+0.13.0 each account said them, for all its cost centers and for ever. A company may now decide them by cost center and
+month. Nothing changes for a company that does not (*Cost Classification* = Legacy).
+
+1. A rule is a row on an account: for one cost center, a group of them or all, from the first day of a month to the
+   last day of another. It says any of the three, or *Never on Goods*, or a code and a label of the finance team's own.
+   What it leaves blank it does not say.
+2. For each of the three by itself the search starts on the account of the ledger line: the rule of the line's cost
+   center, of the nearest group around it, of every cost center, then the account's own value. Then the same on the
+   account above, and so on. A general value of the account is before a rule of its parent for this very cost center.
+   *Never on Goods* ends the search of what goes on goods, not the others.
+3. The cost center is the one the cost was posted on. What a run moves stays what it was where it came from.
+4. Two rules of one place and one month that say different things have no order: the version cannot be approved. The same
+   rule twice counts once and is named; a new one is refused.
+5. The rows on the accounts are in preparation. A *Controlling Classification Version* copies all of them, with the
+   accounts' own values, and shows what is new and what is gone. Another person approves it, under the lock of the
+   company and only if nothing changed since. The last one approved is in force; a draft changes nothing. Whoever may
+   prepare a version may change the rules from there, without the right to change the chart of accounts. While a company
+   is Active, a change of an account's own value waits for a version too.
+6. *Compare* changes no result. Open *Cost Classification* to see each cost by the rules beside what it is now, with the
+   rule that counts, those it hides, and the statement line of Financial Budget when that is installed. The statement
+   line comes from the *Financial Statement Mapping* alone and never from these rules.
+7. An applied run keeps what it read. Its accounts and cost centers stay so in its months, in every report, until it is
+   reversed. A run made before 0.13.0 keeps the account's own values. A run over several months whose classification
+   changes inside them is blocked: its lines are dated at the end.
+8. ERPNext copies a new account of a parent company to its children with all its rows. The rules are left out of the
+   copy: they name cost centers of one company.
 
 ## How the sheet of a month works
 
@@ -197,8 +288,25 @@ allocation of plans, and journal entries from a run.
    proves, and moves the difference from those that got too much.
 5. Approval submits the reading and the cycle with the approver's own rights, all or nothing. Cancelling the sheet
    cancels its own reading; a cycle or a rule others may use stays.
-6. The vouchers are kept as text: the sheet never keeps a document from being cancelled. *Reconcile Ledger* says when
-   the ledger moved.
+6. The vouchers are kept as text: the sheet never keeps a document from being cancelled.
+7. The approval keeps the key and the values of every entry of its sources: those on the center, and those a *Cost Center
+   Allocation* of it put on others. *Reconcile Ledger* reads the same sources again, in the finance book of the approval,
+   and compares the two sets of keys, then the values. What is left of an entry is not compared, since the sheet's own run
+   changes it. An entry that is gone was cancelled, or moved out of the sources, or cannot be told. What reads the same
+   entries differently, such as a setting of the account, a link to a sale or a *Loading Evidence*, is listed apart.
+8. What is left of a source is one of three things, each in its own column. *Left on the Source* is free and only not
+   allocated yet: any cycle may take it. *Held* waits until it is known what goods carry of it. *Retained on Purpose* is
+   a row of *Cost Retained on Purpose*: an amount of one account and cost center, with its reason, on a sheet of one month.
+9. A row is in force from the approval of its sheet, by another person where the company wants that, with shares beside it
+   or with none. It comes off the cost once, before weights and percentages are worked out, after what goods carry and
+   what waits. Every run leaves it, the sheet's own, the same cycle's again and any other's, and the *Temporary
+   Allocation* of Financial Budget cannot start to split it. More than is free is refused. If the cost falls later, or
+   goods take it, the run says how much of the decision has no cost any more and gives nothing back.
+10. It moves nothing and posts nothing: the cost stays on its center in every profit, and the reports name the decision.
+    `read_actual` lists the decisions of the period in `retained`, a key at the end of the head. It is no issue there.
+11. *Release Retained Cost* ends one row, with a reason; the shares, the run and the other rows stay. While the shares are
+    approved and not applied the sheet is cancelled instead, for they were divided beside that row. Cancelling the sheet,
+    once its run is reversed, ends all its rows.
 
 ## How an amount finds its sale
 

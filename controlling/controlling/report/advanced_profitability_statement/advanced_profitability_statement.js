@@ -40,6 +40,10 @@
 				fieldtype: "Link", options: "Financial Statement Template",
 				depends_on: "eval:doc.lines == 'Financial Statement Template'",
 				get_query: () => ({ filters: { statement_type: "Profit and Loss" } }) }] : []),
+			// the lines of the template a plan was published with, or those the company has today
+			{ fieldname: "classification", label: __("Classification"), fieldtype: "Select", default: "As Published",
+				options: choices(["As Published", "Current"]),
+				depends_on: "eval:doc.lines == 'Financial Statement Template' && doc.show_plan" },
 			{ fieldname: "customer", label: __("Customer"), fieldtype: "Link", options: "Customer" },
 			{ fieldname: "item_code", label: __("Item"), fieldtype: "Link", options: "Item" },
 			{ fieldname: "center", label: __("Cost Center"), fieldtype: "Link", options: "Cost Center",
@@ -52,7 +56,7 @@
 			check("show_variance", "Variance", 1),
 			check("show_variance_percent", "Variance %", 1),
 			check("show_last_year", "Last Year", 0),
-			check("show_stock", "Stock of the Items", 0),
+			check("show_stock", "Stock of the Items", 0, { depends_on: "eval:doc.lines != 'Financial Statement Template'" }),
 			check("show_details", "Entries Behind the Figures", 0, {
 				on_change() {
 					if (!frappe.query_report.get_filter_value("show_details")) {
@@ -82,7 +86,11 @@
 			} else if (data.kind === "heading") {
 				return "";
 			} else if (value === null || value === undefined) {
-				return measure === "percent" ? "" : `<div class="text-muted" style="text-align: right">${__("N/A")}</div>`;
+				// a ratio has no difference, and is empty with nothing to divide by: neither is a missing plan
+				const empty = data.kind === "ratio"
+					? !(measure === "plan" && data[column.fieldname.replace(/_plan$/, "_unplanned")])
+					: measure === "percent";
+				return empty ? "" : `<div class="text-muted" style="text-align: right">${__("N/A")}</div>`;
 			} else if (!value) {
 				return `<div class="text-muted" style="text-align: right">–</div>`;
 			} else if (data.kind === "ratio" || measure === "percent") {
@@ -96,10 +104,12 @@
 						data-member="${frappe.utils.escape_html(JSON.stringify(column.member))}">${html}</a>`;
 				}
 			}
-			if (["variance", "percent"].includes(measure) && !data.stock && Math.abs(value) > 0.004) {
-				html = `<span class="${value > 0 ? "text-success" : "text-danger"}">${html}</span>`;
+			// better or worse for the profit is what the server says; the sign of the amount shown does not say it
+			const better = data[column.fieldname.replace(/_(variance|percent)$/, "_favourable")];
+			if (["variance", "percent"].includes(measure) && Math.abs(value) > 0.004 && [0, 1].includes(better)) {
+				html = `<span class="${better ? "text-success" : "text-danger"}">${html}</span>`;
 			}
-			return ["total", "heading"].includes(data.kind) ? `<b>${html}</b>` : html;
+			return data.bold ? `<b>${html}</b>` : html;
 		},
 		onload(report) {
 			report.page.wrapper.on("click", "a.cost-entries", (event) => {

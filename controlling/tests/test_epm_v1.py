@@ -162,6 +162,61 @@ class TestActual(FrappeTestCase):
 		self.assertEqual(total(rows, event="LINE_DISCOUNT"), -10000)
 		self.assertEqual(sum(flt(row["qty"]) for row in rows), 7900)
 
+	def test_a_discount_and_a_return_in_another_currency(self):
+		"""Ten units at 10 less 1 each, and two come back: 72 of the customer's currency is 3,600 at 50, in the ledger, by
+		event and by item. The same figures as the plan's, in Financial Budget's test_revenue_integration (INT-02)."""
+		buyer = sales.customer("_TA Abroad")
+		parent = frappe.db.get_value(
+			"Account", {"company": COMPANY, "account_type": "Receivable"}, "parent_account"
+		)
+		receivable = frappe.get_doc(
+			doctype="Account",
+			account_name="_TA Debtors USD",
+			company=COMPANY,
+			parent_account=parent,
+			account_type="Receivable",
+			account_currency="USD",
+		).insert()
+		before = {r["source_key"] for r in self.read()["rows"]}
+		bill = sales.document(
+			"Sales Invoice",
+			COMPANY,
+			"2027-01-20",
+			customer=buyer,
+			currency="USD",
+			conversion_rate=50,
+			debit_to=receivable.name,
+			ignore_pricing_rule=1,
+			items=[
+				{
+					"item_code": self.month.name("H0015"),
+					"qty": 10,
+					"price_list_rate": 10,
+					"discount_amount": 1,
+					"rate": 9,
+					"cost_center": self.month.center("7101"),
+				}
+			],
+		)
+		self.assertEqual((bill.net_total, bill.base_net_total), (90, 4500))
+		sales.give_back(bill, "2027-01-28", {1: 2})
+		rows = [r for r in self.read()["rows"] if r["source_key"] not in before]
+		posted = [r for r in rows if r["layer"] == POSTING]
+		self.assertEqual(
+			{event: total(posted, event=event) for event in {r["event"] for r in posted}},
+			{"SALES_GROSS": 5000, "LINE_DISCOUNT": -500, "SALES_RETURN": -900},
+		)
+		self.assertEqual(total(posted), 3600)
+		# the ledger has the net of the invoice in dollars, and not its price and discount apart: those say so
+		self.assertEqual(
+			{r["event"]: r["source_amount"] for r in posted},
+			{"SALES_GROSS": None, "LINE_DISCOUNT": None, "SALES_RETURN": -18},
+		)
+		self.assertEqual(flt(sum(r["signed_base_amount"] / r["exchange_rate"] for r in posted), 2), 72)
+		self.assertEqual({(r["source_currency"], r["exchange_rate"]) for r in posted}, {("USD", 50)})
+		self.assertEqual(sum(flt(r["qty"]) for r in rows if r["layer"] == DRIVER), 8)
+		self.assertEqual({(r["customer"], r["item_code"]) for r in rows}, {(buyer, self.month.name("H0015"))})
+
 	def test_a_month_without_entries(self):
 		answer = self.read(start="2027-06-01", end="2027-06-30")
 		self.assertEqual((answer["status"], answer["rows"]), ("EMPTY", []))

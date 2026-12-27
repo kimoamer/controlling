@@ -6,7 +6,11 @@
 
 	const run = async (frm, method, args = {}) => {
 		if (frm.is_dirty()) await frm.save();
-		const { message } = await frm.call({ doc: frm.doc, method, args, freeze: true });
+		// An approved sheet is called by its name: for the page's copy of it Frappe asks the right to submit,
+		// which who prepared the sheet does not have. The method checks what it needs itself.
+		const { message } = frm.doc.docstatus === 0
+			? await frm.call({ doc: frm.doc, method, args, freeze: true })
+			: await frappe.call({ method: "run_doc_method", args: { dt: DOCTYPE, dn: frm.docname, method, args }, freeze: true });
 		await frm.reload_doc();
 		return message;
 	};
@@ -53,13 +57,78 @@
 			value ? format_number(value, get_number_format(frm.doc.currency)) : "–"}</div>`;
 		const voucher = (value, _df, _options, row) =>
 			row && value ? frappe.utils.get_form_link(row.voucher_type, value, true) : value || "";
-		for (const table of ["sources", "details", "checks"]) {
+		for (const table of ["sources", "details", "retained", "checks"]) {
 			const grid = frm.get_field(table).grid;
 			for (const { fieldname, fieldtype } of frappe.meta.get_docfields(grid.doctype)) {
 				const formatter = fieldtype === "Currency" ? amount : fieldname === "voucher_no" ? voucher : null;
 				if (formatter) grid.update_docfield_property(fieldname, "formatter", formatter);
 			}
 		}
+	};
+
+	// What the ledger holds now beside what the sheet was approved on. Nothing is applied from here.
+	const show_ledger = (out) => {
+		const text = (value) => frappe.utils.escape_html(String(value ?? ""));
+		const money = (value) => format_number(value, get_number_format(out.currency));
+		const kinds = { New: __("New Entry"), Changed: __("Changed Entry"), Gone: __("Entry No Longer There") };
+		const parts = [];
+		if (out.changed === false) {
+			parts.push(`<p>${__("The {0} entries of the sources are as they were approved.", [out.entries])}</p>`);
+		}
+		if (out.broken_run) {
+			parts.push(`<p>${__("Entries that {0} moved changed or were cancelled.", [text(out.broken_run)])}</p>`);
+		}
+		if (out.rows.length) {
+			const found = Object.entries(out.counts).filter(([, count]) => count)
+				.map(([kind, count]) => `${kinds[kind]}: ${count}`).join(" · ");
+			parts.push(`<p>${found}<br>${__("Difference in the ledger")}: <b dir="ltr">${money(out.difference)}</b></p>
+				<div style="overflow-x: auto"><table class="table table-bordered table-sm">
+				<thead><tr>${[__("Finding"), __("Voucher"), __("Posting Date"), __("Account"), __("Cost Center"),
+					__("At the Approval"), __("Now"), __("Details")].map((head) => `<th>${head}</th>`).join("")}</tr></thead>
+				<tbody>${out.rows.map((row) => `<tr><td>${kinds[row.kind]}</td>
+					<td>${frappe.utils.get_form_link(row.voucher_type, row.voucher_no, true)}</td>
+					<td>${frappe.datetime.str_to_user(row.posting_date)}</td><td>${text(row.account)}</td>
+					<td>${text(row.cost_center)}</td><td dir="ltr" class="text-right">${money(row.before)}</td>
+					<td dir="ltr" class="text-right">${money(row.after)}</td><td>${text(row.what)}</td></tr>`).join("")}</tbody></table></div>`);
+			const all = Object.values(out.counts).reduce((sum, count) => sum + count, 0);
+			if (all > out.rows.length) {
+				parts.push(`<p>${__("The first {0} of {1} are listed; the difference is of them all.", [out.rows.length, all])}</p>`);
+			}
+		}
+		if (out.rules.length) {
+			parts.push(`<p><b>${__("The entries are read differently now")}</b></p>
+				<ul>${out.rules.map((rule) => `<li>${text(rule)}</li>`).join("")}</ul>`);
+		}
+		if (out.next_step) parts.push(`<p><b>${__("Next Step")}</b>: ${text(out.next_step)}</p>`);
+		const title = out.changed ? __("Changed since the approval")
+			: out.changed === false ? __("No change since the approval") : __("Cannot be compared");
+		frappe.msgprint({
+			title,
+			message: parts.join(""),
+			indicator: out.changed ? "orange" : out.changed === false ? "green" : "gray",
+			wide: out.rows.length > 0,
+		});
+	};
+
+	const release = (frm) => {
+		const rows = (frm.doc.retained || []).filter((row) => !row.released_on);
+		const say = (row) => `${row.expense_account} · ${row.source_cost_center} · ${
+			format_number(row.amount, get_number_format(frm.doc.currency))}`;
+		const dialog = new frappe.ui.Dialog({
+			title: __("Release Retained Cost"),
+			fields: [
+				{ fieldtype: "HTML", options: `<p class="text-muted">${__("The cost is free again for another allocation. The shares and the run of this sheet stay as they are.")}</p>` },
+				{ fieldname: "row", label: __("Retained"), fieldtype: "Select", reqd: 1, default: rows[0].name,
+					options: rows.map((row) => ({ value: row.name, label: say(row) })) },
+				{ fieldname: "reason", label: __("Reason"), fieldtype: "Small Text", reqd: 1 },
+			],
+			primary_action_label: __("Release"),
+			primary_action: async (values) => {
+				dialog.hide();
+				await run(frm, "release_retained", values);
+			},
+		});
+		dialog.show();
 	};
 
 	frappe.ui.form.on(DOCTYPE, {
@@ -72,6 +141,9 @@
 				filters: { company: frm.doc.company, root_type: "Expense", is_group: 0 } }));
 			frm.set_query("source_cost_center", "details", leaf);
 			frm.set_query("cost_center", "details", leaf);
+			frm.set_query("expense_account", "retained", () => ({
+				filters: { company: frm.doc.company, root_type: "Expense", is_group: 0 } }));
+			frm.set_query("source_cost_center", "retained", leaf);
 		},
 		refresh(frm) {
 			show_columns(frm);
@@ -90,20 +162,20 @@
 				if ((frm.doc.details || []).some((row) => !row.item_code)) {
 					frm.add_custom_button(__("Divide in the Ledger"), () => split_center(frm));
 				}
-				if (["Ready", "Prepared"].includes(frm.doc.status)) {
+				if (["Ready", "Prepared"].includes(frm.doc.status) && (frm.doc.details || []).length) {
 					const button = frm.add_custom_button(__("Prepare Analysis"), () => run(frm, "prepare_analysis"));
 					if (frm.doc.status === "Ready") button.addClass("btn-primary");
 				}
 			}
 			if (frm.doc.docstatus === 1) {
-				frm.add_custom_button(__("Reconcile Ledger"), async () => {
-					const out = await run(frm, "reconcile");
-					frappe.msgprint(out.changed
-						? (out.applied ? __("Entries behind the applied run changed. Reverse the run and repeat it.")
-							: __("The ledger changed since the approval. Cancel this sheet and make a new revision."))
-						: __("The ledger is as it was approved."));
-				});
-				if (frm.doc.status !== "Applied" && frappe.model.can_create("Allocation Run")) {
+				frm.add_custom_button(__("Reconcile Ledger"), async () => show_ledger(await run(frm, "reconcile")));
+				const shares = (frm.doc.documents || []).some((row) => row.document_type === "Allocation Cycle");
+				if ((frm.doc.status === "Applied" || !shares) && frm.perm[0].submit
+					&& (frm.doc.retained || []).some((row) => !row.released_on)) {
+					frm.add_custom_button(__("Release Retained Cost"), () => release(frm));
+				}
+				// the preview writes its run on the approved sheet, which takes the right to submit
+				if (shares && frm.doc.status !== "Applied" && frm.perm[0].submit && frappe.model.can_create("Allocation Run")) {
 					frm.add_custom_button(__("Preview"), async () => {
 						frappe.set_route("Form", "Allocation Run", await run(frm, "preview"));
 					}).addClass("btn-primary");

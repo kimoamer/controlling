@@ -27,7 +27,17 @@ import frappe
 from frappe import _
 from frappe.utils import cint, cstr, flt, formatdate, getdate
 
-from controlling import channels, cogs, coverage, production, profitability, stock
+from controlling import (
+	capabilities,
+	channels,
+	classification,
+	cogs,
+	coverage,
+	production,
+	profitability,
+	retained,
+	stock,
+)
 from controlling.allocation import COST_CENTER, apportion
 from controlling.permissions import permitted
 
@@ -50,6 +60,7 @@ ENVELOPE = (
 	"manifest",
 	"policy_id",
 	"mapping_revision",
+	"classification_version",
 	"fingerprint",
 	"status",
 	"rows",
@@ -96,8 +107,13 @@ ROW = (
 	"stock_ledger_entry",
 	"manufacturing_document",
 	"batch_no",
+	"issued_batch_no",
+	"cost_source",
 )
 NOTES = ("reason",)  # written in the language of the reader, so not in the fingerprint
+# since 0.13.0, of a COMPONENT row: batch_no is the batch whose cost it is, these are the batches that left the stock and
+# whether the cost came from one source. In the fingerprint only where they say something: other answers keep theirs
+LATER = ("issued_batch_no", "cost_source")
 OF_SALE = ("sales_channel", "item_code", "item_group", "brand", "customer", "customer_group", "territory")
 EVENTS = {
 	profitability.SALES: "SALES_OTHER",
@@ -161,7 +177,8 @@ def read_actual(
 	run of the company inside the period. An empty list is no run at all.
 
 	status: COMPLETE, EMPTY when nothing was posted, or PARTIAL when part of what was asked is hidden or cannot be
-	proven, and `issues` says which. `allocations` lists what each run took from an account and a cost center beside what it gave of it."""
+	proven, and `issues` says which. `retained` lists the cost an approved decision leaves on its cost center: it is in
+	the rows as any cost there, and is no issue. `allocations` lists what each run took from an account and a cost center beside what it gave of it."""
 	if view not in VIEWS:
 		frappe.throw(_("Unknown view {0}").format(view))
 	period_start, period_end = getdate(period_start), getdate(period_end)
@@ -176,6 +193,7 @@ def read_actual(
 		stocks,
 	)
 	rows = reader.rows if view == ORIGINAL else reader.after
+	issues = reader.issues_of(view)
 	envelope = dict.fromkeys(ENVELOPE)
 	envelope.update(
 		schema_version=SCHEMA,
@@ -191,10 +209,12 @@ def read_actual(
 		manifest={"runs": reader.runs},
 		policy_id=", ".join(sorted({run["cycle"] for run in reader.runs})) or None,
 		mapping_revision=reader.data.mapping_version,
-		status=reader.status(),
+		classification_version=reader.policy.version,
+		status=reader.status(issues),
 		rows=rows,
-		issues=reader.issues,
+		issues=issues,
 		allocations=reader.allocations,
+		retained=reader.retained(),
 	)
 	envelope["fingerprint"] = fingerprint([company, view, envelope["mapping_revision"], reader.runs], rows)
 	return envelope
@@ -229,9 +249,13 @@ def read_both(
 
 def fingerprint(head, rows):
 	"""The same for the same rows in any order, and in any language."""
-	fields = [f for f in ROW if f not in NOTES]
+	fields = [f for f in ROW if f not in (*NOTES, *LATER)]
 	body = sorted(
-		[f"{row[f]:.9f}" if isinstance(row[f], float) else cstr(row[f]) for f in fields] for row in rows
+		[
+			*(f"{row[f]:.9f}" if isinstance(row[f], float) else cstr(row[f]) for f in fields),
+			*(f"{f}={row[f]}" for f in LATER if row.get(f)),
+		]
+		for row in rows
 	)
 	return hashlib.sha256(frappe.as_json([head, body], indent=None).encode()).hexdigest()
 
@@ -262,21 +286,39 @@ class Actual:
 		)
 		self.rows, self.after, self.issues, self.runs, self.allocations = [], [], [], [], []
 
-	def status(self):
-		if any(issue["severity"] == ERROR for issue in self.issues):
+	def status(self, issues=None):
+		if any(issue["severity"] == ERROR for issue in (self.issues if issues is None else issues)):
 			return "PARTIAL"
 		return "COMPLETE" if self.rows else "EMPTY"
 
 	def issue(self, name, severity, message, ref=None):
-		self.issues.append(
-			{
-				"code": name,
-				"severity": severity,
-				"period_start": cstr(self.filters.from_date),
-				"ref": ref,
-				"message": message,
-			}
+		self.issues.append(self.told(name, severity, message, ref))
+
+	def told(self, name, severity, message, ref=None):
+		return {
+			"code": name,
+			"severity": severity,
+			"period_start": cstr(self.filters.from_date),
+			"ref": ref,
+			"message": message,
+		}
+
+	def issues_of(self, view):
+		"""The ledger itself is whole, so its view has no issue of a cost another app divides as well. What was divided
+		is not final then."""
+		message = view == AFTER and capabilities.given_twice_note(
+			self.filters.company, self.filters.from_date, self.filters.to_date
 		)
+		return [*self.issues, self.told("DOUBLE_ALLOCATION", ERROR, message)] if message else self.issues
+
+	def retained(self):
+		"""[{document, account, cost_center, amount, reason}] of the period. Nothing for whoever sees part of the ledger."""
+		if self.data.restricted:
+			return []
+		return [
+			{field: row[field] for field in ("document", "account", "cost_center", "amount", "reason")}
+			for row in retained.of_period(self.filters.company, self.filters.from_date, self.filters.to_date)
+		]
 
 	def fiscal_year(self):
 		"""The year that holds the whole period, None when it is of two."""
@@ -336,7 +378,7 @@ class Actual:
 		self.data = data = coverage.read(self.filters)
 		found = self.found = profitability.posted(self.filters, data)
 		self.allowed = permitted()
-		self.accounts = coverage.get_accounts(self.filters.company)
+		self.policy = classification.Policy(self.filters.company)
 		self.loading = production.loading_credits(data.lines)
 		self.loaded = self.loaded_parts(data.lines)
 		self.statement = {(line.account, line.cost_center): line.statement_line for line in data.lines}
@@ -360,6 +402,7 @@ class Actual:
 				self.add_posting(line, direct.get(line.name, []), found.taken.get(line.name, 0.0))
 		self.add_shares(shared)
 		self.explain(shared)
+		self.explain_goods_at_nothing()
 
 	def units(self, amount):
 		return round(flt(amount, self.digits) * 10**self.digits)
@@ -441,7 +484,7 @@ class Actual:
 		return ", ".join(sorted(set(cstr(line.runs).split(",")) - {""})) or None
 
 	def row(self, line, key, amount, part=None):
-		account = self.accounts[line.account]
+		account = self.policy.of_line(line)
 		amount = self.money(amount)
 		row = dict.fromkeys(ROW)
 		foreign = line.transaction_currency and line.transaction_currency != self.data.currency
@@ -641,8 +684,9 @@ class Actual:
 		if not self.components or part.component != profitability.COGS:
 			return
 		goods = (self.goods or {}).get(part.row.name) or frappe._dict(
-			parts={}, entries=[], made_by=(), batch=()
+			parts={}, entries=[], made_by=(), batch=(), of=()
 		)
+		source, batch, maker = cogs.source_of(goods)
 		weights = {
 			name: Fraction(str(round(abs(amount), 6)))
 			for name, amount in goods.parts.items()
@@ -653,11 +697,13 @@ class Actual:
 		units = self.units(part.amount)
 		known = min(abs(units), abs(self.units(value))) * (1 if units > 0 else -1)
 		shares = apportion(known, weights) if sum(weights.values()) else {}
-		shares[cogs.UNIDENTIFIED] = shares.get(cogs.UNIDENTIFIED, 0) + units - sum(shares.values())
+		beyond = units - sum(shares.values())  # posted for the row, and of no goods that left
+		shares[cogs.UNIDENTIFIED] = shares.get(cogs.UNIDENTIFIED, 0) + beyond
 		for name, share in sorted(shares.items()):
 			if not share:
 				continue
 			amount = self.money(-share / 10**self.digits)
+			sure = not (beyond and name == cogs.UNIDENTIFIED)
 			self.rows.append(
 				dict(
 					posting,
@@ -671,10 +717,10 @@ class Actual:
 					qty=None,
 					coverage=UNIDENTIFIED if name == cogs.UNIDENTIFIED else posting["coverage"],
 					stock_ledger_entry=", ".join(sorted(goods.entries)) or None,
-					manufacturing_document=next(iter(goods.made_by)) if len(goods.made_by) == 1 else None,
-					batch_no=next(iter(goods.batch))
-					if len(goods.batch) == 1 and not goods.unbatched
-					else None,
+					manufacturing_document=maker if sure else None,
+					batch_no=batch if sure else None,
+					issued_batch_no=", ".join(sorted(goods.batch)) or None,
+					cost_source=source if sure else cogs.UNPROVEN,
 				)
 			)
 
@@ -827,6 +873,12 @@ class Actual:
 					),
 					run,
 				)
+
+	def explain_goods_at_nothing(self):
+		"""The ledger agrees with itself, and still lacks the cost of goods that left at no value."""
+		message = profitability.goods_at_nothing(self.filters)
+		if message:
+			self.issue("ZERO_COST", ERROR, message)
 
 	def explain_mapping(self):
 		if not self.data.mapped:

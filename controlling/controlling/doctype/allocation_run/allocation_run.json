@@ -31,6 +31,7 @@
   "versions",
   "preview_language",
   "loading_met",
+  "classification",
   "amended_from"
  ],
  "fields": [
@@ -215,6 +216,15 @@
    "read_only": 1
   },
   {
+   "fieldname": "classification",
+   "fieldtype": "Long Text",
+   "label": "Classification Read",
+   "hidden": 1,
+   "no_copy": 1,
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "amended_from",
    "fieldtype": "Link",
    "label": "Amended From",
@@ -226,7 +236,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-23 18:50:00.000000",
+ "modified": "2026-12-27 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Allocation Run",

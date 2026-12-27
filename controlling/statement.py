@@ -4,7 +4,9 @@ Both sides come as rows of the contract epm.v1, which carry the effect on profit
 every column adds up, and a positive difference is always better than the plan.
 
 An amount is put on a line by its account and cost center, the same way on both sides. A plan is compared only as far
-down as it goes: a member the plan does not name has no plan (None), which is not a plan of zero."""
+down as it goes: a member the plan does not name has no plan (None), which is not a plan of zero.
+
+The lines of a statement template keep these signs here. `Line.display` is what the page multiplies by, once."""
 
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -13,11 +15,13 @@ import frappe
 from frappe import _
 from frappe.utils import add_years, cint, flt, formatdate, getdate
 
-from controlling import capabilities, coverage, profitability, stock
+from controlling import capabilities, classification, permissions, profitability, retained, stock
 from controlling.api import epm_v1
 
 BEFORE, AFTER, DETAILED = "Original Cost Centers", "After Allocation", "Detailed Cost Breakdown"
 MANAGEMENT, TEMPLATE = "Profitability Lines", "Financial Statement Template"
+# the lines of a template: those the plan was published with, or those of today
+PUBLISHED, CURRENT = "As Published", "Current"
 PLAN, ACTUAL, LAST_YEAR = SIDES = ("plan", "actual", "last_year")
 DIMENSIONS = {  # choice: field of a row; a cost center depends on the view
 	"Cost Center": "center",
@@ -116,6 +120,7 @@ STOCK = (  # code, label, the event of the contract that has it
 	("STOCK_CLOSING", "Closing Stock", "CLOSING_STOCK"),
 )
 OF_ITEM = ("item_code", "item_group", "brand", "product_cost_center")  # dimensions a stock can be told by
+UNDECIDED = "UNALLOCATED"  # of a cost the plan started to give to items: what nobody has said yet
 OPENING = "OPENING"  # stock of an earlier time whose parts the plan does not know
 BRIDGED = tuple(code for code, _label, parts in BRIDGE if not parts)
 
@@ -128,6 +133,11 @@ class Line:
 	kind: str = "line"  # line, total, heading, ratio, part, quantity
 	indent: int = 0
 	ratio: tuple = ()  # numerator, denominator
+	display: int = 1  # -1 where the template shows a cost as a positive amount
+	bold: bool = False  # as the template says
+	hidden: bool = (
+		False  # the template gives it no row; it counts in its totals and its entries open from them
+	)
 	cells: dict = field(default_factory=dict)  # member: {side: amount or None}
 
 
@@ -151,7 +161,10 @@ class Statement:
 				1 if f.include_default_book_entries is None else f.include_default_book_entries
 			),
 		}
+		if f.classification and f.classification not in (PUBLISHED, CURRENT):
+			frappe.throw(_("Unknown classification {0}").format(f.classification))
 		self.notes, self.entries, self.stock_rows, self.stock = [], [], [], []
+		self.of_today = []  # what is said of today's mapping, which is not always the one that is shown
 		self.fixed = [
 			(name, f[name]) for name in ("customer", "item_code", "sales_channel", "center") if f.get(name)
 		]
@@ -164,8 +177,10 @@ class Statement:
 		self.dimensions = [*([] if f.periodicity not in PERIODS else ["period"]), *self.by]
 
 	def run(self):
+		permissions.refuse_unnamed()
 		f = self.filters
-		self.accounts = coverage.get_accounts(f.company)
+		self.policy = classification.Policy(f.company)
+		self.accounts = self.policy.accounts
 		self.groups = dict(
 			frappe.get_all(
 				"Cost Center", {"company": f.company}, ["name", "parent_cost_center"], as_list=True, limit=0
@@ -180,7 +195,7 @@ class Statement:
 		self.place()
 		self.fold()
 		self.add_up()
-		if cint(f.show_stock):
+		if cint(f.show_stock) and not self.definition:
 			self.add_stock()
 		return self
 
@@ -202,13 +217,18 @@ class Statement:
 		)
 		rows = reader.rows if f.view == BEFORE else reader.after
 		self.add(side, rows, reader.rows)
-		for issue in reader.issues:
-			if issue["code"] in ("NO_MAPPING", "UNMAPPED") and f.lines != TEMPLATE:
-				continue  # of the template's lines only
+		for issue in reader.issues_of(epm_v1.ORIGINAL if f.view == BEFORE else epm_v1.AFTER):
 			text = issue["message"]
 			if side == LAST_YEAR:
 				text = _("Last year: {0}").format(text)
-			self.note(issue["severity"], text)
+			if issue["code"] in ("NO_MAPPING", "UNMAPPED"):
+				self.of_today.append((issue["severity"], text))
+			else:
+				self.note(issue["severity"], text)
+		if side == ACTUAL and f.view != BEFORE:
+			told = retained.note(reader.retained(), reader.data.currency)
+			if told:  # part of what no item or customer has, and no failure to find one
+				self.note("INFO", told)
 		return reader
 
 	def read_plan(self):
@@ -219,15 +239,13 @@ class Statement:
 		plan, reason = capabilities.released_plan(
 			f.company, f.from_date, f.to_date, f.release or None, view=epm_v1.ORIGINAL, **self.book
 		)
-		if plan and f.view != BEFORE:
-			self.originals = plan["rows"]
-			after, reason = capabilities.released_plan(
+		originals = plan["rows"] if plan else None
+		if (
+			plan and f.view != BEFORE
+		):  # what the answer after allocation says holds for its rows, also that it has none
+			plan, reason = capabilities.released_plan(
 				f.company, f.from_date, f.to_date, plan["release_id"], view=epm_v1.AFTER, **self.book
 			)
-			rows = after["rows"] if after else None
-			plan = plan if after else None
-		elif plan:
-			rows = plan["rows"]
 		if plan and any(issue["code"] == "FINANCE_BOOK" for issue in plan["issues"]):
 			reason, plan = next(i["message"] for i in plan["issues"] if i["code"] == "FINANCE_BOOK"), None
 		if plan and plan["status"] == "CONFLICT":
@@ -237,7 +255,7 @@ class Statement:
 			self.reason = reason
 			return self.note("WARNING", _("There is no comparison with the plan: {0}").format(reason))
 		self.plan = plan
-		self.add(PLAN, rows, plan["rows"])
+		self.add(PLAN, plan["rows"], originals)
 		for issue in plan["issues"]:
 			self.note(issue["severity"], _("Plan: {0}").format(issue["message"]))
 
@@ -290,9 +308,12 @@ class Statement:
 		"""What line each account belongs to, the same for both sides."""
 		self.definition = None
 		if self.filters.lines == TEMPLATE:
-			self.definition, reason = capabilities.statement_definition(
+			published = self.classify()
+			self.definition, reason = published or capabilities.statement_definition(
 				self.filters.company, self.filters.template
 			)
+			for severity, text in () if published else self.of_today:
+				self.note(severity, text)
 			if not self.definition:
 				self.note(
 					"WARNING",
@@ -308,6 +329,8 @@ class Statement:
 					kind=row.kind if row.kind in ("total", "heading", "ratio") else "line",
 					indent=row.indent,
 					ratio=(row.numerator_line, row.denominator_line) if row.kind == "ratio" else (),
+					display=1 if row.kind == "ratio" else row.display,  # its amounts have their signs already
+					bold=bool(row.highlight),
 				)
 				for row in self.definition.rows
 			]
@@ -315,6 +338,9 @@ class Statement:
 			for line in self.lines:
 				line.parts = tuple(totals.get(line.code, ()))
 			self.order = [code for code, _parts in self.definition.totals]
+			self.entries = [
+				row for row in self.entries if row.line != QUANTITY
+			]  # no template has a line for it
 			return
 		self.lines = [
 			Line(code, _(label), parts, "total" if parts else "line", 0 if parts else 1)
@@ -335,6 +361,70 @@ class Statement:
 				cells[row.account, row.original_cost_center].add(line)
 				accounts[row.account].add(line)
 
+	def classify(self):
+		"""Beside a plan, both sides are put on the lines the plan was published with, or both on those of today. The
+		rows read are not changed anywhere else. (definition, None) of the published statement, or None."""
+		f = self.filters
+		if not self.plan:
+			return None
+		release = self.plan["release_id"]
+		if f.classification == CURRENT:
+			self.classify_plan_today(release)
+			return None
+		published, reason = capabilities.published_classification(f.company, release)
+		if published and f.template and f.template != published.definition.name:
+			published, reason = (
+				None,
+				_("{0} was published with another template than {1}").format(release, f.template),
+			)
+		if reason:
+			self.note(
+				"WARNING",
+				_("The actual amounts are on the lines of today's mapping: {0}").format(reason),
+			)
+		if not published:
+			return None
+		later = set()
+		for row in self.entries:
+			if row.side == PLAN or not row.account:
+				continue
+			row.statement_line = published.resolve(row.account, row.original_cost_center).code
+			if published.is_later(row.account, row.original_cost_center):
+				later.add(f"{row.account}, {row.original_cost_center or _('no cost center')}")
+		self.note("INFO", _("The plan and the actual are on the lines as published by {0}.").format(release))
+		if later:
+			self.note(
+				"WARNING",
+				_("Made after the plan was approved, so without a line in it: {0}").format(first(later)),
+			)
+		return published.definition, None
+
+	def classify_plan_today(self, release):
+		mapping, reason = capabilities.statement_mapping(self.filters.company)
+		if not mapping:
+			return self.note("WARNING", _("The plan stays on the lines of its release: {0}").format(reason))
+		moved = defaultdict(float)
+		for row in self.entries:
+			if row.side != PLAN or not row.account:
+				continue
+			code = mapping.resolve(row.account, row.original_cost_center).code
+			if code != row.statement_line:
+				center = row.original_cost_center or _("no cost center")
+				moved[f"{row.account}, {center}: {row.statement_line} → {code}"] += row.amount
+				row.statement_line = code
+		self.note(
+			"WARNING",
+			_("Today's classification, not the one {0} was published with.").format(release)
+			+ " "
+			+ (
+				_("These amounts of the plan are on another line than when it was published: {0}").format(
+					first({f"{key}, {flt(amount, self.digits)}" for key, amount in moved.items()})
+				)
+				if moved
+				else _("No amount of the plan changed its line.")
+			),
+		)
+
 	def line_of_event(self, row):
 		component = row.component or ""
 		if row.event == "RETAINED" and component.endswith("_EXPENSE"):
@@ -352,18 +442,21 @@ class Statement:
 			return self.definition.unclassified[
 				"Income" if account and account.root_type == "Income" else "Expense"
 			]
-		line = self.class_of(row.account, row.original_cost_center)
+		line = self.class_of(
+			row.account, row.original_cost_center, row.period_start or self.filters.from_date
+		)
 		if line != SALES:
 			return line
 		if row.event in OF_SALE:
 			return OF_SALE[row.event]
 		return COMMERCIAL if row.account in self.commercial else OTHER_SALES
 
-	def class_of(self, account, center):
-		known = self.classes.get((account, center))
+	def class_of(self, account, center, when):
+		key = account, center, str(when)[:7]
+		known = self.classes.get(key)
 		if known:
 			return known
-		details = self.accounts.get(account) or frappe._dict()
+		details = self.policy.of(account, center, when) if account in self.accounts else frappe._dict()
 		line = OF_COMPONENT.get(details.component)
 		for side in (PLAN, ACTUAL):
 			cells, accounts = self.known[side]
@@ -382,7 +475,7 @@ class Statement:
 			)
 			if line in (OTHER_INCOME, OTHER_EXPENSE):
 				self.unsaid.add(account)
-		self.classes[account, center] = line
+		self.classes[key] = line
 		return line
 
 	# the members
@@ -470,7 +563,8 @@ class Statement:
 		opened = defaultdict(lambda: {side: defaultdict(float) for side in SIDES})
 		# line: planned members with a value the plan does not say; None for one of the members asked for
 		self.partly = defaultdict(set)
-		bridged = self.filters.view != BEFORE and set(self.by) & set(CENTERS)
+		self.undecided = defaultdict(set)  # line: where a cost of the plan was given to items only in part
+		bridged = self.filters.view != BEFORE and set(self.by) & set(CENTERS) and not self.definition
 		units = defaultdict(set)
 		opened_lines = {row.line for row in self.entries if row.parts}
 		for row in self.entries:
@@ -480,11 +574,15 @@ class Statement:
 				# the plan does not say whether it is of the member asked for, so it is not in that member's sums
 				for code in (row.line, *BRIDGED):
 					self.partly[code].add(None)
+				if self.is_undecided(row):
+					self.undecided[row.line].add(None)
 				continue
 			for key in keys:
 				sums[row.side][row.line][key] += row.amount
 				if row.side == PLAN and None in key:
 					self.partly[row.line].add(key)
+					if self.is_undecided(row):
+						self.undecided[row.line].add(key)
 			if row.line == QUANTITY:
 				for key in keys:
 					units[key].add(row.uom)
@@ -500,11 +598,15 @@ class Statement:
 		self.members = self.sort(
 			{key for side in sums.values() for line in side.values() for key in line} | {()}
 		)
-		self.lines.insert(0, Line(QUANTITY, _("Net Quantity"), kind="quantity"))
+		if not self.definition:
+			self.lines.insert(0, Line(QUANTITY, _("Net Quantity"), kind="quantity"))
 		self.fill(self.lines, sums)
-		self.leave_mixed_units(units)
+		if not self.definition:
+			self.leave_mixed_units(units)
 		self.total_up(self.lines, self.order)
 		self.insert_parts(opened)
+		if self.definition:
+			self.hide()
 		self.bridge = []
 		if bridged:
 			self.bridge = [
@@ -513,6 +615,24 @@ class Statement:
 			]
 			self.fill(self.bridge, sums)
 			self.total_up(self.bridge, [line.code for line in self.bridge if line.parts])
+
+	def hide(self):
+		"""The lines that the template gives no row, as in Financial Budget's own statement: one for the details only,
+		and one that hides at zero when no member and no side has anything on it."""
+		for line in self.lines:
+			row = self.definition.by_code[line.code.split("|")[0]]
+			if row.kind in ("heading", "ratio"):
+				continue
+			line.hidden = bool(row.detail_only) or (
+				bool(row.line_type == "System" or row.hide_if_zero)
+				and not any(amount for cell in line.cells.values() for amount in cell.values())
+			)
+
+	def unplanned(self, line, member):
+		"""Whether the plan does not say this member. A ratio can also be empty for having nothing to divide by."""
+		codes = line.ratio or (line.code,)
+		lines = [one for one in self.lines if one.code in codes] or [line]
+		return any(one.cells.get(member) and one.cells[member][PLAN] is None for one in lines)
 
 	def leave_mixed_units(self, units):
 		"""Boxes and kilograms have no sum."""
@@ -631,14 +751,26 @@ class Statement:
 			return True
 		if any(name not in self.owned for name, _value in self.fixed):
 			return True
+		if self.may_have(self.undecided[code], member):
+			return True  # its share, if it has one, is not known to be all of it
 		if plan is not None or not actual:
 			return False
-		return None in self.partly[code] or any(
+		return self.may_have(self.partly[code], member)
+
+	@staticmethod
+	def may_have(keys, member):
+		"""Whether an amount that does not name its member, under one of these keys, could be of this one."""
+		return None in keys or any(
 			len(key) == len(member)
 			and all(known in (None, value) for known, value in zip(key, member, strict=True))
-			for key in self.partly[code]
+			for key in keys
 			if key is not None and key != member
 		)
+
+	@staticmethod
+	def is_undecided(row):
+		"""A part of a factory cost of the plan that is neither given to an item nor kept with a reason."""
+		return row.event == "RETAINED" and row.coverage == UNDECIDED
 
 	def total_up(self, lines, order):
 		"""A total with a part whose plan is unknown has no plan either: a smaller one would be believed."""
@@ -692,7 +824,13 @@ class Statement:
 		for line in self.lines:
 			known = sorted(names.get(line.code, ()), key=lambda name: (name == NOT_DETAILED, part_name(name)))
 			parts = [
-				Line(f"{line.code}|{name}", part_name(name), kind="part", indent=line.indent + 1)
+				Line(
+					f"{line.code}|{name}",
+					part_name(name),
+					kind="part",
+					indent=line.indent + 1,
+					display=line.display,
+				)
 				for name in known
 			]
 			for member in self.members:
@@ -739,6 +877,11 @@ class Statement:
 		]
 
 
+def first(names, shown=10):
+	names = sorted(names)
+	return "; ".join(names[:shown]) + (" …" if len(names) > shown else "")
+
+
 def part_name(code):
 	"""What a component is called in the language of the reader."""
 	for end, text in (("_EXPENSE", _("{0}, Expense")), ("_ABSORBED", _("{0}, Loaded on Goods"))):
@@ -773,3 +916,10 @@ def variance(cell):
 		return None, None
 	difference = cell[ACTUAL] - cell[PLAN]
 	return difference, difference / abs(cell[PLAN]) * 100 if abs(cell[PLAN]) > 0.004 else None
+
+
+def favourable(cell):
+	"""1 where the difference from the plan is better for the profit, 0 where it is worse, else None. It is asked of the
+	effects on profit: the sign of the amount shown does not say it."""
+	difference, _percent = variance(cell)
+	return None if difference is None or abs(difference) <= 0.004 else int(difference > 0)

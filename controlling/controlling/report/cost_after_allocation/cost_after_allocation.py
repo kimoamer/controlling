@@ -12,7 +12,16 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
-from controlling import allocation, capabilities, coverage, loading, production, profitability
+from controlling import (
+	allocation,
+	capabilities,
+	coverage,
+	loading,
+	permissions,
+	production,
+	profitability,
+	retained,
+)
 from controlling.controlling.report.cost_center_and_statement_coverage.cost_center_and_statement_coverage import (
 	column,
 	money,
@@ -22,6 +31,7 @@ BY_ACCOUNT, BY_BENEFICIARY = "Cost Centers and Accounts", "Beneficiaries"
 
 
 def execute(filters=None):
+	permissions.refuse_unnamed(ledger=True)
 	filters = frappe._dict(filters or {})
 	data = coverage.read(
 		{
@@ -77,6 +87,13 @@ def execute(filters=None):
 	for (group, _run, _sequence), amount in moves.items():
 		totals[group]["received" if amount > 0 else "given"] += amount
 
+	# part of what is left on the center, not a movement
+	data.kept = (
+		[] if data.restricted else retained.of_period(filters.company, filters.from_date, filters.to_date)
+	)
+	kept = defaultdict(float)
+	for row in data.kept if filters.statement in (None, "", coverage.PL) else ():
+		kept[key(row)] += row.amount
 	rows = [
 		{
 			"cost_center": center,
@@ -85,16 +102,18 @@ def execute(filters=None):
 			"beneficiary": name,
 			**amounts,
 			"result": sum(amounts.values()),
+			"retained": kept.get((center, account, kind, name), 0.0),
 			"currency": data.currency,
 		}
 		for (center, account, kind, name), amounts in sorted(totals.items())
 		# a beneficiary that passed everything on is already counted in those it passed it to
 		if any(abs(amount) > 0.00001 for amount in ([sum(amounts.values())] if name else amounts.values()))
 	]
-	return columns(filters.view, bool(loads)), rows, message(data, cut, bool(loads), unknown)
+	data.given_twice = capabilities.given_twice_note(filters.company, filters.from_date, filters.to_date)
+	return columns(filters.view, bool(loads), bool(kept)), rows, message(data, cut, bool(loads), unknown)
 
 
-def columns(view, loaded):
+def columns(view, loaded, kept):
 	out = [column("cost_center", _("Cost Center"), "Link", 240, "Cost Center")]
 	if view == BY_ACCOUNT:
 		out.append(column("account", _("Account"), "Link", 260, "Account"))
@@ -110,6 +129,7 @@ def columns(view, loaded):
 		money("given", _("Allocated to Others")),
 		money("received", _("Received From Others")),
 		money("result", _("After Allocation")),
+		*([money("retained", _("Of It, Retained on Purpose"))] if kept else []),
 		column("currency", _("Currency"), width=90),
 	]
 
@@ -138,6 +158,10 @@ def message(data, cut, loaded, unknown):
 				", ".join(sorted(data.other_book))
 			)
 		)
+	if data.kept:
+		notes.append(retained.note(data.kept, data.currency))
+	if data.given_twice:
+		notes.append(data.given_twice)
 	if data.conflicts:
 		notes.append(profitability.conflict_note(data.conflicts))
 	if data.changed_runs:

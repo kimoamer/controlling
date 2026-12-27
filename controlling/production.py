@@ -20,8 +20,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, date_diff, flt, getdate
 
-from controlling import coverage, loading, profitability
-from controlling.permissions import permitted
+from controlling import classification, coverage, loading, permissions, profitability
 
 PRODUCED, OPEN = "Produced in the Period", "Open at Period End"
 MAKE, USE, UNMAKE = "Manufacture", "Material Consumption for Manufacture", "Disassemble"
@@ -73,12 +72,11 @@ def read(filters):
 	out = frappe._dict(
 		currency=frappe.get_cached_value("Company", filters.company, "default_currency"), restricted=False
 	)
-	allowed = permitted()
-	for field in ("item_code", "item_group"):
-		if allowed.get(field):
-			seen = {name: o for name, o in orders.items() if o[field] in allowed[field]}
-			out.restricted = out.restricted or len(seen) != len(orders)
-			orders = seen
+	if own := permissions.items():
+		own = set(frappe.db.sql_list(f"select name from `tabItem` where name in {own}"))
+		seen = {name: o for name, o in orders.items() if o.item_code in own}
+		out.restricted = len(seen) != len(orders)
+		orders = seen
 	if orders:
 		add_stock(orders, filters)
 		add_operations(orders, filters)
@@ -610,6 +608,16 @@ def proven_cells(vouchers, company):
 	return cells
 
 
+def named_accounts(vouchers, company):
+	"""{(stock entry, department, component): {account: units}} of the approved evidence: the account each cost was first
+	posted on, as its paper says. What ERPNext marked names none and is not here."""
+	unit = 10 ** coverage.currency_precision(frappe.get_cached_value("Company", company, "default_currency"))
+	out = defaultdict(lambda: defaultdict(int))
+	for row in loading.approved(vouchers, company):
+		out[row.voucher, row.center, row.component][row.account] += round(flt(row.amount) * unit)
+	return out
+
+
 def still_stands(units, now, proven):
 	"""Whether what an applied run read of an entry can be read again: of the same amount, and with all that evidence
 	proves today, but for the coin whole_coins may take."""
@@ -849,7 +857,7 @@ def add_actual(centers, filters):
 			"mapping": 0,
 		}
 	)
-	accounts = coverage.get_accounts(filters.company)
+	policy = classification.Policy(filters.company)
 	# what production loaded on the goods is the other side of these costs, not a smaller cost
 	stock = {line.voucher_no for line in data.lines if line.voucher_type == "Stock Entry"}
 	made = {
@@ -863,7 +871,7 @@ def add_actual(centers, filters):
 	moves, cut, conflicts = profitability.reviewed_moves(data, period)
 	lines = [line for line in data.lines if line.voucher_type != "Stock Entry" or line.voucher_no not in made]
 	for line in [*lines, *moves]:
-		account = accounts[line.account]
+		account = policy.of_line(line)
 		if account.root_type == "Expense" and line.cost_center in centers:
 			kind = {FIXED: "actual_fixed", VARIABLE: "actual_variable"}.get(account.behavior, "unclassified")
 			centers[line.cost_center][kind] += flt(line.amount)

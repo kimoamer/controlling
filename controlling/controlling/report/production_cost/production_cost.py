@@ -7,7 +7,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from controlling import capabilities, production, profitability
+from controlling import capabilities, permissions, production, profitability
 from controlling.controlling.report.cost_center_and_statement_coverage.cost_center_and_statement_coverage import (
 	column,
 	money,
@@ -28,6 +28,8 @@ PRICED = (
 
 def execute(filters=None):
 	filters = frappe._dict(filters or {})
+	# an order names its item, the hours and cost of a department are of all items
+	permissions.refuse_unnamed(ledger=filters.view == "Department Capacity")
 	if filters.view == "Department Capacity":
 		data = production.capacity(filters)
 		columns, rows, sums = capacity_view(data)

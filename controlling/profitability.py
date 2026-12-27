@@ -16,7 +16,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, today
 
-from controlling import channels, coverage, management_lines
+from controlling import channels, classification, coverage, management_lines
 from controlling.allocation import COST_CENTER, apportion
 from controlling.permissions import permitted
 
@@ -29,6 +29,7 @@ SALES, COGS, FREIGHT, COMMISSION, SERVICE, OTHER = (
 	"Overhead and Other",
 )
 POSTING, SALE = "Posting Period", "Sales of the Period"
+SHOWN = 20  # documents a note names
 INVOICE, DELIVERY, SHIPMENT = "Sales Invoice", "Delivery Note", "Shipment"
 LINK = "Sales Cost Link"
 # how an amount found its sale
@@ -52,6 +53,12 @@ DIMENSIONS = (
 	"brand",
 	"sales_channel",
 )
+WHOSE = {
+	"customer_group": "customer",
+	"territory": "customer",
+	"item_group": "item_code",
+	"brand": "item_code",
+}
 OF_ROW = DIMENSIONS[4:]  # of the sale's row; the others are of its customer
 EVER = "1900-01-01"
 
@@ -66,7 +73,32 @@ def read(filters):
 		seen = [part for part in out.parts if visible(part, allowed)]
 		out.restricted = out.restricted or len(seen) != len(out.parts)
 		out.parts = seen
+	out.at_nothing = goods_at_nothing(filters)
 	return out
+
+
+def goods_at_nothing(filters):
+	"""Says which documents of the period took goods of some value out of the stock at none, or None. Their cost of goods
+	sold is in no ledger, so nothing that agrees with the ledger proves it."""
+	from controlling import cogs  # it reads production, which reads this module
+
+	found, checked = cogs.left_at_nothing(filters.company, filters.from_date, filters.to_date)
+	if not found:
+		return None
+	names = list(dict.fromkeys(f"{row.voucher_no} ({row.item_code})" for row in found))
+	if len(names) > SHOWN:
+		names[SHOWN:] = [_("{0} more").format(len(names) - SHOWN)]
+	if permitted():  # the names would tell of documents of others
+		return _(
+			"Goods left the stock at no value in the period. The cost of goods sold and the profit are not proven."
+		)
+	if not checked:
+		return _(
+			"Goods left the stock at no value and their stock ledger is too long to say whether that is right, so the cost of goods sold is not proven: {0}."
+		).format(", ".join(names))
+	return _(
+		"Goods left at no value a stock that had one, so their cost is missing from the ledger and the profit is not proven: {0}. Cancel these documents and submit them again with the batch or the bundle named on the row."
+	).format(", ".join(names))
 
 
 def posted(filters, data=None):
@@ -114,7 +146,7 @@ def posted(filters, data=None):
 	return frappe._dict(
 		parts=engine.parts,
 		currency=data.currency,
-		restricted=data.restricted or management_lines.hides_customers(*period),
+		restricted=data.restricted or management_lines.hides_shares(*period),
 		changed_runs=data.changed_runs,
 		conflicts=conflicts,
 		cut_runs=cut,
@@ -223,7 +255,7 @@ def reserved_costs(lines, units):
 def reviewed_moves(data, period):
 	"""Keep the same conflict policy in the cost center and capacity views."""
 	moves, cut = management_lines.applied(*period, by_entry=True)
-	data.restricted = data.restricted or management_lines.hides_customers(*period)
+	data.restricted = data.restricted or management_lines.hides_shares(*period)
 	invalid = set(data.changed_runs or ())
 	moves = [m for m in moves if m.allocation_run not in invalid]
 	if not moves:
@@ -291,7 +323,12 @@ def cost_parts(line, units, links, references):
 
 
 def visible(row, allowed):
-	return all(not row[field] or row[field] in names for field, names in allowed.items())
+	"""A row that names an item without a brand is not of the brands the user is limited to; one that names no item is
+	of none."""
+	return all(
+		row[field] in names or not (row[field] or (field in WHOSE and row[WHOSE[field]]))
+		for field, names in allowed.items()
+	)
 
 
 class Attribution:
@@ -299,7 +336,8 @@ class Attribution:
 
 	def __init__(self, company, currency):
 		self.company = company
-		self.accounts = coverage.get_accounts(company)
+		self.policy = classification.Policy(company)
+		self.accounts = self.policy.accounts
 		precision = frappe.get_precision("GL Entry", "debit", currency=currency)
 		self.precision = 2 if precision is None else precision
 		self.basis = frappe.get_cached_value("Company", company, "controlling_service_basis") or "Weight"
@@ -372,7 +410,7 @@ class Attribution:
 		out = []
 		for link, reference, part in cost_parts(line, self.units, self.links, self.references):
 			if link:
-				out += self.divide(link.target_type, link.target, part, self.accounts[line.account].component)
+				out += self.divide(link.target_type, link.target, part, self.policy.of_line(line).component)
 			else:
 				rows = self.rows.get((INVOICE, reference.reference_name), [])
 				exact = [r for r in rows if r.name == reference.reference_detail_no]
@@ -409,7 +447,7 @@ class Attribution:
 		return [row for name in sorted(documents) for row in self.rows.get((kind, name), [])]
 
 	def component(self, line, method=None):
-		account = self.accounts[line.account]
+		account = self.policy.of_line(line)
 		if account.component:
 			return account.component
 		rows = self.rows.get((line.voucher_type, line.voucher_no), [])
@@ -706,7 +744,7 @@ class SalesOfPeriod:
 		for link in self.source_links:
 			if getdate(link.posting_date) > self.as_of or link.account not in engine.accounts:
 				continue
-			kind = engine.accounts[link.account].component
+			kind = engine.policy.of_line(link).component
 			if kind not in (COMMISSION, FREIGHT):
 				continue
 			# a credit note or a reversal releases what it takes back
@@ -842,10 +880,14 @@ def read_links(names, target_type=None):
 	where = "l.target_type = %(type)s and l.target" if target_type else "l.source_row"
 	return frappe.db.sql(
 		f"""select l.name, l.source_type, l.source, l.source_row, l.target_type, l.target, l.share, l.covers,
-			l.account, l.amount, coalesce(pi.posting_date, je.posting_date) posting_date
+			l.account, l.amount, coalesce(pi.posting_date, je.posting_date) posting_date,
+			coalesce(pii.cost_center, ptc.cost_center, jea.cost_center) cost_center
 		from `tab{LINK}` l
 		left join `tabPurchase Invoice` pi on l.source_type = 'Purchase Invoice' and pi.name = l.source
 		left join `tabJournal Entry` je on l.source_type = 'Journal Entry' and je.name = l.source
+		left join `tabPurchase Invoice Item` pii on pii.name = l.source_row and pii.parent = pi.name
+		left join `tabPurchase Taxes and Charges` ptc on ptc.name = l.source_row and ptc.parent = pi.name
+		left join `tabJournal Entry Account` jea on jea.name = l.source_row and jea.parent = je.name
 		where coalesce(pi.docstatus, je.docstatus) = 1 and {where} in %(names)s order by l.name""",
 		{"type": target_type, "names": names},
 		as_dict=True,

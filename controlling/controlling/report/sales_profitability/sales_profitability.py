@@ -9,7 +9,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from controlling import capabilities, profitability
+from controlling import capabilities, permissions, profitability
 from controlling.controlling.report.cost_center_and_statement_coverage.cost_center_and_statement_coverage import (
 	ROW_LIMIT,
 	column,
@@ -39,6 +39,7 @@ COLUMN_OF = {
 
 
 def execute(filters=None):
+	permissions.refuse_unnamed()
 	filters = frappe._dict(filters or {})
 	data = profitability.read(filters)
 	for part in data.parts:
@@ -221,6 +222,8 @@ def message(data, shown, by_sale):
 		if by_sale
 		else _("The ledger of the period: the operating profit is that of the Profit and Loss statement.")
 	]
+	if data.at_nothing:
+		notes.append(data.at_nothing)
 	if flt(data.uninvoiced, 2):
 		notes.append(
 			_("Delivered with these sales and not invoiced yet, so not included: {0}.").format(

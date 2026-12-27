@@ -75,7 +75,11 @@ def statement_columns(data, filters):
 
 def statement_rows(data, fields):
 	rows = []
-	lines = [line for line in data.lines if line.kind != "line" or has_amounts(line)]
+	lines = [
+		line
+		for line in data.lines
+		if (not line.hidden if data.definition else line.kind != "line" or has_amounts(line))
+	]
 	for line in lines:
 		rows.append(statement_row(line, fields, data))
 	if data.bridge:
@@ -91,23 +95,38 @@ def has_amounts(line):
 
 
 def statement_row(line, fields, data):
+	"""A row of the page. The amounts of a template's line take its signs here and nowhere else, and the difference is
+	that of the amounts shown."""
+	of_template = bool(data.definition)
+	folded = (
+		1 if line.kind == "part" else 0
+	)  # of the lines of profitability only a cost over its parts can be folded
 	row = {
 		"label": line.label,
 		"line": line.code,
 		"kind": line.kind,
-		"indent": 1 if line.kind == "part" else 0,  # only a cost over its parts can be folded
+		"indent": line.indent if of_template else folded,
 		"depth": line.indent,
+		"bold": int(line.bold if of_template else line.kind in ("total", "heading")),
 		"currency": None if line.kind in QUANTITIES else data.currency,
 	}
 	for name, member in fields:
 		cell = line.cells.get(member) or {}
 		# None, not a missing key: the grid would show a missing amount as zero
-		difference, percent = statement.variance(cell) if cell else (None, None)
-		if line.kind == "ratio":  # points between two percentages have no percentage
-			percent = None
-		row.update({f"{name}_{side}": cell.get(side) for side in (PLAN, ACTUAL, LAST_YEAR)})
+		shown = {side: signed(cell.get(side), line.display) for side in (PLAN, ACTUAL, LAST_YEAR)}
+		# two ratios have no difference here, as in Financial Budget's own statement
+		difference, percent = statement.variance(shown) if line.kind != "ratio" else (None, None)
+		row.update({f"{name}_{side}": amount for side, amount in shown.items()})
 		row.update({f"{name}_variance": difference, f"{name}_percent": percent})
+		row[f"{name}_unplanned"] = int(data.unplanned(line, member))
+		# nothing says whether a higher ratio or a higher stock is better
+		neutral = not cell or line.kind in ("ratio", "stock", "stock_quantity")
+		row[f"{name}_favourable"] = None if neutral else statement.favourable(cell)
 	return row
+
+
+def signed(amount, display):
+	return None if amount is None else amount * display + 0.0  # and no negative zero
 
 
 DETAILS = (
@@ -216,11 +235,23 @@ def cards(data):
 
 
 def message(data, filters, shown=0):
-	notes = [
-		_(
-			"Amounts are effects on profit: costs are negative, and a positive variance is better than the plan."
+	if data.definition and not cint(filters.show_details):
+		notes = [_("Amounts carry the signs of the template.")]
+		if data.plan:
+			notes.append(
+				_("Green is better for the profit than the plan and red is worse; a ratio takes no side.")
+			)
+		notes.append(
+			_(
+				"Quantities, the stock of the items and what the cost centers gave each other are with the Profitability Lines."
+			)
 		)
-	]
+	else:
+		notes = [
+			_(
+				"Amounts are effects on profit: costs are negative, and a positive variance is better than the plan."
+			)
+		]
 	if data.stock:
 		notes.append(
 			_("The stock is told for the company and for items. Its variance says only what is more or less.")

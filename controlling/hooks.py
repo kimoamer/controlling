@@ -5,30 +5,64 @@ app_description = "Cost center coverage, allocation and management accounting on
 app_email = "farisamer2040@gmail.com"
 app_license = "mit"
 
-required_apps = ["frappe", "erpnext"]
+# with its owner: for a name alone Frappe asks api.github.com whose it is, and an install without that address stops
+required_apps = ["frappe/erpnext"]
 
 after_install = "controlling.install.sync_custom_fields"
 after_migrate = "controlling.install.sync_custom_fields"
 before_uninstall = "controlling.install.remove_custom_fields"
 
-# Documents that name a customer where a User Permission is not looked for
-permission_query_conditions = {
-	doctype: "controlling.permissions.query_conditions"
-	for doctype in (
-		"Allocation Cycle",
-		"Allocation Run",
-		"Key Figure Reading",
-		"Monthly Cost Allocation",
-		"Management Accounting Line Item",
-		"Sales Cost Link",
-	)
+# Documents that name a customer or an item where a User Permission is not looked for
+_NAMING = (
+	"Allocation Cycle",
+	"Allocation Run",
+	"Key Figure Reading",
+	"Loading Evidence",
+	"Monthly Cost Allocation",
+	"Management Accounting Line Item",
+	"Sales Cost Link",
+)
+# and tables, whose rows can be asked for without their document
+_TABLES = (
+	"Allocation Segment",
+	"Allocation Segment Target",
+	"Allocation Run Segment",
+	"Allocation Run Share",
+	"Allocation Run Customer Share",
+	"Key Figure Reading Value",
+	"Loading Evidence Row",
+	"Monthly Allocation Source",
+	"Monthly Allocation Detail",
+	"Monthly Allocation Retention",
+	"Monthly Allocation Document",
+	"Monthly Allocation Check",
+	"Controlling Classification Rule",
+)
+permission_query_conditions = dict.fromkeys(_NAMING + _TABLES, "controlling.permissions.query_conditions")
+has_permission = {
+	**dict.fromkeys(_NAMING, "controlling.permissions.has_permission"),
+	"Prepared Report": "controlling.permissions.prepared_report_permission",
 }
-has_permission = dict.fromkeys(permission_query_conditions, "controlling.permissions.has_permission")
+override_whitelisted_methods = {
+	"frappe.desk.query_report.run": "controlling.query_report.run",
+	"frappe.desk.query_report.export_query": "controlling.query_report.export_query",
+}
 
 # The channel of a sale is on its own row
 doc_events = {
+	"Account": {
+		"before_validate": "controlling.classification.before_account",
+		"validate": "controlling.classification.check_account",
+		"after_rename": "controlling.classification.renamed",
+	},
+	"Company": {"validate": "controlling.classification.check_company"},
+	"Cost Center": {"after_rename": "controlling.classification.renamed"},
+	"Customer Group": {"after_rename": "controlling.management_lines.group_renamed"},
 	"Cost Center Allocation": {"before_submit": "controlling.monthly.before_split_rule"},
 	"Sales Order": {"before_submit": "controlling.channels.require"},
+	"User Permission": dict.fromkeys(
+		("after_insert", "on_update", "on_trash"), "controlling.permissions.limits_changed"
+	),
 	**{
 		doctype: {
 			"validate": "controlling.channels.fill_returns",
@@ -126,8 +160,10 @@ controlling_voucher_sources = {
 
 # Offers the link on the documents that carry the cost
 doctype_js = {
+	"Account": "public/js/account.js",
 	"Purchase Invoice": "public/js/sales_cost_source.js",
 	"Journal Entry": "public/js/sales_cost_source.js",
 }
 # An analysis must not keep a document from being deleted; a link to a missing one counts for nothing
-ignore_links_on_delete = ["Sales Cost Link"]
+# nor must an old version of the rules keep an account from being deleted
+ignore_links_on_delete = ["Sales Cost Link", "Controlling Classification Version"]

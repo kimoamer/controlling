@@ -7,7 +7,9 @@ or offer to cancel the carrier's invoice with it."""
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import flt
+from frappe.utils import flt, formatdate
+
+from controlling import capabilities
 
 PL = "Profit and Loss"
 
@@ -16,6 +18,7 @@ class SalesCostLink(Document):
 	def validate(self):
 		self.check_source()
 		self.check_target()
+		self.check_not_divided()
 		self.check_shares()
 
 	def check_source(self):
@@ -32,6 +35,27 @@ class SalesCostLink(Document):
 				_("Choose a row of {0} that is a cost of the Profit and Loss statement").format(self.source)
 			)
 		self.company, self.account, self.amount = source.company, row.account, row.amount
+
+	def check_not_divided(self):
+		"""A cost the Temporary Allocation of Financial Budget splits among cost centers is not a sale's as well.
+
+		Decided with the lock an allocation run and that setting take too, before the row of the source is locked."""
+		if not self.has_value_changed("source_row") and not self.has_value_changed("share"):
+			return
+		frappe.db.get_value("Company", self.company, "name", for_update=True)
+		(row,) = [r for r in cost_rows(self.source_type, self.source) if r.value == self.source_row]
+		line = frappe._dict(row, report_type=PL)
+		temporary = capabilities.temporary_allocation(
+			self.company, line.posting_date, line.posting_date, lock=True
+		)
+		if temporary.covers(line):
+			frappe.throw(
+				temporary.problem
+				or _(
+					"The Temporary Allocation of Financial Budget splits the cost of {0} on {1} among other cost centers, so this row cannot belong to a sale as well. Take the cost center or the date out of it first."
+				).format(line.cost_center, formatdate(line.posting_date)),
+				title=_("Divided already"),
+			)
 
 	def check_target(self):
 		frappe.has_permission(self.target_type, "read", doc=self.target, throw=True)
@@ -78,9 +102,14 @@ def cost_rows(source_type: str, source: str):
 		if source_type == "Purchase Invoice"
 		else ("Journal Entry Account", "account", "debit - credit", "user_remark")
 	)
+	center = (
+		"coalesce(r.cost_center, p.cost_center)" if source_type == "Purchase Invoice" else "r.cost_center"
+	)
 	rows = frappe.db.sql(
-		f"""select r.name value, r.idx, r.{account} account, {amount} amount, r.{text} text
-		from `tab{table}` r join `tabAccount` a on a.name = r.{account} and a.report_type = %s
+		f"""select r.name value, r.idx, r.{account} account, {amount} amount, r.{text} text,
+			{center} cost_center, p.posting_date
+		from `tab{table}` r join `tab{source_type}` p on p.name = r.parent
+		join `tabAccount` a on a.name = r.{account} and a.report_type = %s
 		where r.parent = %s and r.parenttype = %s order by r.idx""",
 		(PL, source, source_type),
 		as_dict=True,

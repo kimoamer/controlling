@@ -308,7 +308,10 @@ class TestSharedValue(Batches):
 		item = self.two()
 		doc = self.sell(item, [("A", 10)])
 		self.assertEqual(self.titles(self.goods(doc)), {"A"})
-		self.assertEqual({row["batch_no"] for row in self.children(doc)}, {f"{item} A"})
+		# A left, at the average of A and B: the cost is not A's alone
+		self.assertEqual(
+			{(row["batch_no"], row["issued_batch_no"]) for row in self.children(doc)}, {(None, f"{item} A")}
+		)
 
 	def test_b03_no_batch(self):
 		item = self.item(is_stock_item=1)
@@ -339,7 +342,7 @@ class TestSharedValue(Batches):
 		self.assertEqual(self.rounded(goods.parts), {"Raw Material": -14, "Electricity": -6})
 		rows = self.children(back)
 		self.assertEqual(self.amounts(rows), {"RAW": 14, "POWER": 6})
-		self.assertEqual({row["batch_no"] for row in rows}, {f"{item} A"})
+		self.assertEqual({(row["batch_no"], row["issued_batch_no"]) for row in rows}, {(None, f"{item} A")})
 		self.assertEqual(self.postings()["COGS"], -80)
 
 	def test_b06_moved_then_sold(self):
@@ -449,8 +452,8 @@ class TestOwnValue(Batches):
 			self.assertEqual((self.rounded(goods.parts), goods.made_by), (parts, {made.name}), title)
 
 	def test_b05_two_batches_move_in_one_row(self):
-		"""240 of A and 240 of B leave, and ERPNext brings the 50 in at 9.60 each. The ledger decides: a piece of either has
-		the mix of the row there, and nothing of the 480 becomes unknown."""
+		"""240 of A and 240 of B leave in one row. ERPNext 15.62 brings the 50 in at 9.60 each, 15.129 each batch at its
+		own 8 and 12. The ledger decides: a piece has the mix of the row, or its own, and nothing of the 480 becomes unknown."""
 		item = self.two(first=("A", 100, 800, 0), second=("B", 100, 600, 600), own_value=True)
 		self.move(item, [("A", 30), ("B", 20)])
 		stores = self.name("Stores")
@@ -458,10 +461,15 @@ class TestOwnValue(Batches):
 		self.assertEqual(self.rounded(found[item, stores]), {"Raw Material": 360, "Electricity": 120})
 		self.assertEqual(self.rounded(found[item, self.finished]), {"Raw Material": 1040, "Electricity": 480})
 		doc = self.sell(item, [("A", 10)], warehouse=stores)
-		self.assertEqual(self.entry(doc).stock_value_difference, -96)
+		by_ledger = {
+			-96: ({"Raw Material": 72, "Electricity": 24}, {made.name for made in self.made}),
+			-80: ({"Raw Material": 80}, {self.made[0].name}),
+		}
+		value = self.entry(doc).stock_value_difference
+		self.assertIn(value, by_ledger)
 		goods = self.goods(doc)
-		self.assertEqual(self.rounded(goods.parts), {"Raw Material": 72, "Electricity": 24})
-		self.assertEqual((self.titles(goods), goods.made_by), ({"A"}, {made.name for made in self.made}))
+		self.assertEqual((self.rounded(goods.parts), goods.made_by), by_ledger[value])
+		self.assertEqual(self.titles(goods), {"A"})
 
 	def test_b05_serial_numbers(self):
 		item = self.item(own_value=True, has_serial_no=1, serial_no_series=f"TBT{next(NUMBERS)}.####")
@@ -515,7 +523,8 @@ class TestTheStep(FrappeTestCase):
 	SALE = "row"
 
 	def tell(self, *rows, own=(), entry=None, qty=-10, value=-100, stock=None):
-		"""The goods and the reader's rows of one sale, whose bundle has these rows: (batch, serial, qty, value)."""
+		"""The goods and the reader's rows of one sale, whose bundle has these rows: (batch, serial, qty, value). The stock
+		has those batches and no other."""
 		trace = cogs.Trace(COMPANY, JAN[1], {"X"})
 		trace.returns, trace.entries, trace.rows, trace.own_value = {}, {}, {}, set(own)
 		trace.method, trace.material = {"X": "Moving Average"}, {}
@@ -528,7 +537,12 @@ class TestTheStep(FrappeTestCase):
 		keys = {row[1] or (row[0] if row[0] in trace.own_value else None) for row in rows} or {None}
 		for key in stock or keys:
 			pool = trace.pools["X", "W", key] = cogs.Pool()
-			pool.put(100, {"Raw Material": 700.0, "Electricity": 300.0}, {"MADE"})
+			lying = (
+				{key}
+				if key in trace.own_value
+				else {row[0] for row in rows} or {(entry or {}).get("batch_no")}
+			)
+			pool.put(100, {"Raw Material": 700.0, "Electricity": 300.0}, {"MADE"}, lying)
 		step = frappe._dict(
 			name="SLE",
 			item_code="X",

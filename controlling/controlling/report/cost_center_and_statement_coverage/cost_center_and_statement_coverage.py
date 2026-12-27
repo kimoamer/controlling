@@ -7,18 +7,20 @@ import frappe
 from frappe import _
 from frappe.utils import fmt_money, now_datetime
 
-from controlling import capabilities, coverage, profitability
+from controlling import capabilities, coverage, permissions, profitability
 
 ROW_LIMIT = 5000  # shown rows; the measures always use every line
 
 
 def execute(filters=None):
+	permissions.refuse_unnamed(ledger=True)
 	filters = frappe._dict(filters or {}, own_customers=1)
 	data = coverage.read(filters)
 	measures = coverage.measures(data)
 	view = {"Accounts": accounts_view, "Lines": lines_view}.get(filters.view, summary_view)
 	columns, rows = view(data, measures, filters)
 	total = len(rows)
+	data.given_twice = capabilities.given_twice_note(filters.company, filters.from_date, filters.to_date)
 	return columns, rows[:ROW_LIMIT], message(data, total), None, cards(measures)
 
 
@@ -229,6 +231,8 @@ def message(data, total):
 		notes.append(_("Statement mapping version: {0}.").format(data.mapping_version))
 	if data.temporary_problem:
 		notes.append(frappe.utils.escape_html(data.temporary_problem))
+	elif data.given_twice:
+		notes.append(data.given_twice)
 	if data.cut_runs:
 		notes.append(
 			_("Not included, their period is only partly inside this one: {0}.").format(

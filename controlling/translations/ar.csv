@@ -607,9 +607,6 @@ Import Allocation,استيراد ملف التوزيع
 Divide in the Ledger,تقسيم في الأستاذ
 Prepare Analysis,تجهيز التحليل
 Reconcile Ledger,مطابقة الأستاذ
-Entries behind the applied run changed. Reverse the run and repeat it.,تغيرت قيود اعتمد عليها التشغيل النافذ. اعكس التشغيل وأعده.
-The ledger changed since the approval. Cancel this sheet and make a new revision.,تغير الأستاذ بعد الاعتماد. ألغِ هذا الكشف واعمل نسخة جديدة منه.
-The ledger is as it was approved.,الأستاذ كما كان وقت الاعتماد.
 Monthly Cost Allocation,التوزيع الشهري للتكاليف
 Ready,جاهز للتجهيز
 Prepared,مجهز للاعتماد
@@ -661,6 +658,9 @@ Member,العضو
 Advanced Profitability Statement,قائمة الربحية المتقدمة
 From the Posted Cost Centers to Those Who Have the Result,من المراكز المسجل عليها إلى أصحاب النتيجة
 "Amounts are effects on profit: costs are negative, and a positive variance is better than the plan.",المبالغ هي الأثر على الربح: التكاليف بالسالب، والانحراف الموجب أفضل من الخطة.
+Amounts carry the signs of the template.,المبالغ بإشارات القالب.
+Green is better for the profit than the plan and red is worse; a ratio takes no side.,الأخضر أفضل للربح من الخطة والأحمر أسوأ، والنسب من غير لون.
+"Quantities, the stock of the items and what the cost centers gave each other are with the Profitability Lines.",الكميات ومخزون الأصناف وما انتقل بين مراكز التكلفة موجودة مع بنود الربحية.
 Actual Result,النتيجة الفعلية
 Only the entries behind one cell are shown.,المعروض هو القيود وراء خلية واحدة فقط.
 Variance %,نسبة الانحراف %
@@ -796,3 +796,212 @@ Cost Center in the Ledger,المركز في الأستاذ
 Coverage,التغطية
 Source Key,مفتاح المصدر
 Parent Key,مفتاح الأصل
+"{0}, {1}: approved evidence says {2} of this account is on goods, {3} more than its cost of the month. Reconcile the evidence with the ledger.",{0}، {1}: دليل التحميل المعتمد يقول إن {2} من هذا الحساب محمّلة على البضاعة، بزيادة {3} عن تكلفته في الشهر. طابق الدليل مع الأستاذ.
+"{0}: {1} held for review, since goods carry more than the ledger's cost of the accounts it came from.",{0}: {1} محتجزة للمراجعة، لأن البضاعة تحمل أكثر من تكلفة الحسابات التي جاء منها التحميل في الأستاذ.
+"{0}, {1}: {2} in the ledger, {3} of it already in the value of goods. Every cost on goods of the month is proven, so the rest, {4}, is an expense of the month and may be allocated.",{0}، {1}: {2} في الأستاذ، منها {3} محمّلة بالفعل على قيمة البضاعة. كل تكلفة على بضاعة الشهر مثبتة، لذلك فالباقي {4} مصروف للشهر ويمكن توزيعه.
+"Goods made after {0} may carry cost that it gave to the products. Reverse it and run the period again.",قد تحمل البضاعة المصنّعة بعد {0} تكلفة وزّعها على المنتجات بالفعل. اعكسه ثم شغّل الفترة من جديد.
+Loading Without Cost,تحميل بلا تكلفة مقابلة
+"{0}, {1}: {2} came after an applied run met the loading of its period. Every cost on goods of the month is proven, so it is allocated.",{0}، {1}: {2} وصلت بعد تشغيل مطبّق غطّى تحميل فترته. كل تكلفة على بضاعة الشهر مثبتة، لذلك تُوزَّع.
+"{0}, {1}: approved evidence says {2} of this account is on goods already.",{0}، {1}: دليل التحميل المعتمد يقول إن {2} من هذا الحساب محمّلة على البضاعة بالفعل.
+The plan and the actual are on the lines as published by {0}.,الخطة والفعلي على بنود القائمة كما نُشرت في {0}.
+no cost center,بدون مركز تكلفة
+No amount of the plan changed its line.,لم يتغير بند أي مبلغ في الخطة.
+Unknown classification {0},تصنيف غير معروف {0}
+{0} was published with another template than {1},نُشر {0} بقالب غير {1}
+The actual amounts are on the lines of today's mapping: {0},المبالغ الفعلية على بنود الربط الحالي: {0}
+"Made after the plan was approved, so without a line in it: {0}",أُنشئ بعد اعتماد الخطة، لذلك ليس له بند فيها: {0}
+The plan stays on the lines of its release: {0},تبقى الخطة على بنود إصدارها: {0}
+"Today's classification, not the one {0} was published with.",التصنيف الحالي، وليس التصنيف الذي نُشر به {0}.
+These amounts of the plan are on another line than when it was published: {0},هذه المبالغ من الخطة على بند غير الذي نُشرت به: {0}
+this version of Financial Budget does not keep the statement of a release,هذا الإصدار من Financial Budget لا يحفظ قائمة الإصدار المنشور
+"Financial Budget answered in the format {0}, and this app reads {1}",أجاب Financial Budget بالصيغة {0}، وهذا التطبيق يقرأ {1}
+Classification,التصنيف
+As Published,كما نُشر
+Current,الحالي
+"No longer in the ledger: reposted under another name, or deleted. It cannot be said which.",لم يعد في الأستاذ: أعيد ترحيله باسم آخر أو حُذف، ولا يمكن تحديد أيهما.
+Posted after the approval,رُحّل بعد الاعتماد
+not set,غير محدد
+The currency of {0} has other decimals than at the approval.,عدد الكسور العشرية لعملة {0} غير ما كان وقت الاعتماد.
+The default finance book of the company was {0} and is {1},كان دفتر الشركة الافتراضي {0} وهو الآن {1}
+"{0}: {1} at the approval, {2} now",{0}: كان {1} وقت الاعتماد وهو الآن {2}
+No longer in the sources of the sheet: {0},لم يعد ضمن مصادر الكشف: {0}
+"{0}: {1} of it was linked to a sale at the approval, {2} now",{0}: كان {1} منه مربوطًا ببيع وقت الاعتماد، والآن {2}
+"{0}: read as {1} at the approval, as {2} now",{0}: كان يُقرأ وقت الاعتماد «{1}» ويُقرأ الآن «{2}»
+"{0}: {1} of its cost was on goods at the approval, {2} now",{0}: كان {1} من تكلفته محمّلًا على البضاعة وقت الاعتماد، والآن {2}
+"{0}, {1}: {2} at the approval, {3} now",{0}، {1}: كان {2} وقت الاعتماد وهو الآن {3}
+proven,مثبت
+"Cancel this sheet, make a new revision and review its preview.",ألغِ هذا الكشف واعمل نسخة جديدة منه وراجع معاينتها.
+"This sheet was approved by a version that kept no list of its entries, so what was posted since cannot be said. To have it checked: {0}",اعتُمد هذا الكشف بإصدار لم يكن يحفظ قائمة قيوده، فلا يمكن معرفة ما رُحّل بعده. لفحصه: {0}
+"Reverse {0}, cancel this sheet, make a new revision and review its preview.",اعكس {0} وألغِ هذا الكشف واعمل نسخة جديدة منه وراجع معاينتها.
+New Entry,قيد جديد
+Changed Entry,قيد تغيّر
+Entry No Longer There,قيد لم يعد موجودًا
+The {0} entries of the sources are as they were approved.,قيود المصادر ({0}) كما كانت وقت الاعتماد.
+Entries that {0} moved changed or were cancelled.,تغيرت أو أُلغيت قيود نقلها {0}.
+Difference in the ledger,الفرق في الأستاذ
+Finding,النتيجة
+At the Approval,وقت الاعتماد
+The first {0} of {1} are listed; the difference is of them all.,المعروض أول {0} من {1}، والفرق محسوب عليها كلها.
+The entries are read differently now,القيود تُقرأ الآن بشكل مختلف
+Next Step,الخطوة التالية
+Changed since the approval,حدث تغيير بعد الاعتماد
+No change since the approval,لا تغيير بعد الاعتماد
+Cannot be compared,تتعذر المقارنة
+Ledger at the Approval,الأستاذ وقت الاعتماد
+Goods left the stock at no value in the period. The cost of goods sold and the profit are not proven.,خرجت بضاعة من المخزون بقيمة صفر خلال الفترة، فتكلفة المبيعات والربح غير مثبتين.
+"Goods left the stock at no value and their stock ledger is too long to say whether that is right, so the cost of goods sold is not proven: {0}.",خرجت بضاعة من المخزون بقيمة صفر، وسجل مخزونها أطول من أن يُعرف منه هل هذا صحيح، فتكلفة المبيعات غير مثبتة: {0}.
+"Goods left at no value a stock that had one, so their cost is missing from the ledger and the profit is not proven: {0}. Cancel these documents and submit them again with the batch or the bundle named on the row.",خرجت بضاعة بقيمة صفر من مخزون له قيمة، فتكلفتها غير موجودة في الأستاذ والربح غير مثبت: {0}. ألغِ هذه المستندات وسجّلها من جديد مع كتابة رقم التشغيلة أو حزمتها على السطر.
+"The Temporary Allocation of Financial Budget splits cost that was already given or retained here, so the figures after allocation are not final: {0}. Reverse the run, delete the link or release the retained cost, or take the cost center out of the Temporary Allocation.",التوزيع المؤقت في الموازنة المالية يوزع تكلفة سبق توزيعها أو الاحتفاظ بها هنا، فأرقام ما بعد التوزيع غير نهائية: {0}. اعكس التشغيلة أو احذف الربط أو حرر التكلفة المحتفظ بها، أو أخرج مركز التكلفة من التوزيع المؤقت.
+Whether the Temporary Allocation splits the same cost is not known: {0}.,لا يُعرف هل يوزع التوزيع المؤقت نفس التكلفة: {0}.
+"{0} {1}, {2}, {3} to {4}",{0} {1}، {2}، من {3} إلى {4}
+(you may not read it),(ليست لديك صلاحية قراءته)
+Divided already,موزع من قبل
+"The Temporary Allocation of Financial Budget splits the cost of {0} on {1} among other cost centers, so this row cannot belong to a sale as well. Take the cost center or the date out of it first.",التوزيع المؤقت في الموازنة المالية يوزع تكلفة {0} بتاريخ {1} على مراكز أخرى، فلا يمكن أن يخص هذا السطر عملية بيع أيضًا. أخرج مركز التكلفة أو التاريخ منه أولًا.
+rule of {0} for {1} ({2}),قاعدة على {0} لـ {1} ({2})
+every cost center,كل مراكز التكلفة
+Business Classification,تصنيف الأعمال
+say from which month the rule is valid,حدد الشهر الذي تسري منه القاعدة
+a rule starts on the first day of a month and ends on the last day of one,القاعدة تبدأ أول يوم في الشهر وتنتهي آخر يوم في شهر
+the rule ends before it starts,القاعدة تنتهي قبل أن تبدأ
+Classification rule {0},قاعدة التصنيف {0}
+only an account of the profit and loss has one,القاعدة لحسابات الأرباح والخسائر فقط
+it says nothing,القاعدة لا تحدد أي تصنيف
+a label needs its code,اسم التصنيف يحتاج إلى كوده
+a cost that never goes on goods has no component there,التكلفة التي لا تُحمّل على البضاعة أبدًا ليس لها مكوّن تحميل
+a cost behavior and what is loaded on goods are of an expense account,سلوك التكلفة ومكوّن التحميل لحسابات المصروفات فقط
+say why,اكتب السبب
+value of {0},قيمة الحساب {0}
+No approved rules,لا توجد قواعد معتمدة
+The approved rules cannot be used now,لا يمكن استخدام القواعد المعتمدة الآن
+Nothing on the account or above it,لا توجد قيمة على الحساب ولا على الحسابات الأعلى منه
+The classification rules of an account of {0} cannot be given to one of {1}.,لا يمكن نقل قواعد تصنيف حساب في {0} إلى حساب في {1}.
+You may not write classification rules. That needs the right to create a {0}.,ليست لديك صلاحية كتابة قواعد التصنيف. يلزم لها صلاحية إنشاء {0}.
+"The accounts have a field {0} of another kind, so there are no classification rules.",يوجد على الحسابات حقل {0} من نوع آخر، لذلك لا توجد قواعد تصنيف.
+Someone changed the rules of {0} meanwhile. Open them again.,عدّل شخص آخر قواعد {0} في هذه الأثناء. افتحها من جديد.
+Approve a {0} of {1} first: with an Active classification only approved rules are read.,اعتمد أولًا {0} للشركة {1}: عند تفعيل التصنيف تُقرأ القواعد المعتمدة فقط.
+As the applied {0} read it,كما قرأها التوزيع المعتمد {0}
+{0}: the cost center {1} is not of {2},{0}: مركز التكلفة {1} لا يتبع {2}
+"{0}, {1}",{0}، {1}
+The classification {0} has more than one label: {1},التصنيف {0} له أكثر من اسم: {1}
+{0} is not a cost center of {1},{0} ليس مركز تكلفة في {1}
+Classification rule {0} repeats rule {1},قاعدة التصنيف {0} تكرر القاعدة {1}
+The Cost Classification of {0} is Active and it has no approved version.,تصنيف التكاليف مفعّل في {0} ولا توجد له نسخة معتمدة.
+{0}: two rules of the same months say another {1}. Neither is before the other.,{0}: قاعدتان لنفس الشهور تعطيان {1} مختلفًا، ولا أولوية لإحداهما على الأخرى.
+{0}: the same rule is there twice and counts once,{0}: القاعدة نفسها مكررة وتُحسب مرة واحدة
+before {0},قبل {0}
+Never on Goods,لا تُحمّل على البضاعة
+These are the rules in force.,هذه هي القواعد السارية.
+"A rule, an account or the version in force changed since this preview. Save it again and review the changes.",تغيّرت قاعدة أو حساب أو النسخة السارية بعد هذه المعاينة. احفظها من جديد وراجع التغييرات.
+"You wrote {0}, so someone else must approve it.",أنت من كتب {0}، فيجب أن يعتمدها شخص آخر.
+"This version is in force. Approve another one instead, or set the Cost Classification of {0} to Legacy first.",هذه النسخة سارية. اعتمد نسخة أخرى بدلًا منها، أو أعد تصنيف التكاليف في {0} إلى الوضع السابق أولًا.
+New: {0},جديد: {0}
+Removed: {0},محذوف: {0}
+Choose the company and save: the rules are read from its accounts.,اختر الشركة واحفظ: تُقرأ القواعد من حساباتها.
+What the Rules Change,ما الذي تغيّره القواعد
+Change the Rules of an Account,تعديل قواعد حساب
+Read the Rules Again,قراءة القواعد من جديد
+These rules cannot be approved yet. See what to resolve below.,لا يمكن اعتماد هذه القواعد بعد. راجع المطلوب حله بالأسفل.
+Preview only: the rules in force stay as they are until this version is submitted.,معاينة فقط: تبقى القواعد السارية كما هي حتى تُعتمد هذه النسخة.
+Classification Rules,قواعد التصنيف
+Controlling Classification Version,نسخة تصنيف التكاليف
+The decision or the meeting this is based on.,القرار أو الاجتماع الذي تستند إليه.
+In Force,سارية
+Replaced,مستبدلة
+In Force Before,السارية قبلها
+Approved On,تاريخ الاعتماد
+Compared with the version in force when this one was prepared.,مقارنة بالنسخة السارية وقت إعداد هذه النسخة.
+Rules and Account Values,القواعد وقيم الحسابات
+"Read from the accounts at every save. To change a rule, change it on its account.",تُقرأ من الحسابات عند كل حفظ. لتعديل قاعدة عدّلها على حسابها.
+Fingerprint of the Rules,بصمة القواعد
+Controlling Classification Rule,قاعدة تصنيف تكلفة
+Filled by the program: the account the rule is written on.,يملؤه البرنامج: الحساب المكتوبة عليه القاعدة.
+"Where the cost was first posted, or a group of cost centers. Blank: every cost center.",المركز الذي سُجلت عليه التكلفة أصلًا، أو مجموعة مراكز. فارغ: كل المراكز.
+The first day of a month.,أول يوم في شهر.
+The last day of a month. Blank: until another decision.,آخر يوم في شهر. فارغ: حتى قرار آخر.
+Kind,النوع
+Blank: this rule says nothing about it.,فارغ: هذه القاعدة لا تحدده.
+"This cost is not put on goods here, whatever the account above says. The other kinds of value are still looked for.",هذه التكلفة لا تُحمّل على البضاعة هنا مهما كانت قيمة الحساب الأعلى. باقي القيم يستمر البحث عنها.
+Classification Code,كود التصنيف
+"A code of your own, such as PRODUCT-DEV. One code has one label in the company.",كود خاص بكم مثل PRODUCT-DEV. لكل كود اسم واحد في الشركة.
+Classification Label,اسم التصنيف
+Why this cost is classified so here.,لماذا صُنفت هذه التكلفة هكذا هنا.
+Prepared By,أعدها
+Only What Changes,المتغير فقط
+Include Default Book Entries,تضمين قيود الدفتر الافتراضي
+Cost Classification,تصنيف التكاليف
+Compared With Before,مقارنة بالسابق
+The rules shown are those on the accounts now. Nothing reads them before a version is approved.,القواعد المعروضة هي الموجودة على الحسابات الآن، ولا يستخدمها أي تقرير قبل اعتماد نسخة.
+"Your permissions narrow the ledger, so some of its cost is not here.",صلاحياتك تعرض جزءًا من الدفتر، فبعض تكلفته غير ظاهر هنا.
+{0} has no approved version of its classification rules.,لا توجد نسخة معتمدة من قواعد التصنيف للشركة {0}.
+The reports and the allocation read the rules in force.,التقارير والتوزيع يقرآن القواعد السارية.
+"The reports and the allocation read the values of the accounts, and no rule.",التقارير والتوزيع يقرآن قيم الحسابات، ولا يقرآن أي قاعدة.
+To resolve before approval: {0},مطلوب حله قبل الاعتماد: {0}
+Rules: {0}.,القواعد: {0}.
+There is no comparison with the statement template: {0}.,المقارنة بقالب القائمة غير متاحة: {0}.
+{0}: Before,{0}: قبل
+{0}: By the Rules,{0}: حسب القواعد
+{0}: Why,{0}: السبب
+The Cost Classification of {0} is {1}.,تصنيف التكاليف في {0}: {1}.
+"Before: the rules in force, {0}.",قبل: القواعد السارية، {0}.
+Classification Versions,نسخ التصنيف
+"The classification of these costs changes inside the period, so allocate its months one by one: {0}.",تصنيف هذه التكاليف يتغير داخل الفترة، فوزّع شهورها شهرًا شهرًا: {0}.
+{0}: no approved classification rule says as what {1} of {2} goes on goods in this month,{0}: لا توجد قاعدة تصنيف معتمدة تحدد مكوّن تحميل {1} على {2} في هذا الشهر
+Classification Read,التصنيف المقروء
+Legacy,الوضع السابق
+Compare,مقارنة
+Same,نفسه
+Different,مختلف
+Two Rules Disagree,قاعدتان متعارضتان
+Not Classified,غير مصنف
+Being Prepared,قيد الإعداد
+Account Value,قيمة الحساب
+Rule,قاعدة
+"{0}, {1}: {2} is retained on purpose by {3} and goes to nobody.",{0}، {1}: مبلغ {2} محتفظ به عمدًا بقرار {3} ولا يذهب إلى أحد.
+"{0}, {1}: {2} of what {3} retains waits for evidence too, and is counted with the held cost.",{0}، {1}: مبلغ {2} مما يحتفظ به {3} ينتظر دليلًا أيضًا، ويُحسب ضمن التكلفة المحجوزة.
+"{0}, {1}: {2} of what {3} retains is not free any more: the ledger, the cost on goods or another allocation changed. Review the decision.",{0}، {1}: مبلغ {2} مما يحتفظ به {3} لم يعد متاحًا: تغيّر الدفتر أو التكلفة المحمّلة على البضاعة أو توزيع آخر. راجع القرار.
+"{0}, {1}: the decision of {3} is about a longer period than this run, so all of it ({2}) is left out here. Run the whole month to allocate the rest.",{0}، {1}: قرار {3} عن فترة أطول من هذا التشغيل، لذلك يُستبعد مبلغه كله ({2}) هنا. شغّل الشهر كاملًا لتوزيع الباقي.
+this sheet,هذا الكشف
+Cost is retained by the month: make a sheet for each month.,الاحتفاظ بالتكلفة يكون بالشهر: أنشئ كشفًا لكل شهر.
+Retained row {0},صف الاحتفاظ {0}
+{0} is about the same cost as row {1},{0} عن نفس تكلفة الصف {1}
+{0}: say how much to retain,{0}: حدد المبلغ المطلوب الاحتفاظ به
+{0}: say why,{0}: اكتب السبب
+{0}: {1} is to be retained and only {2} of it is free,{0}: المطلوب الاحتفاظ بمبلغ {1} والمتاح منه {2} فقط
+"({0} on goods, {1} held until it is proven)",({0} محمّل على البضاعة، و{1} محجوز حتى يثبت)
+"Left on its cost center on purpose, by an approved decision: {0}.",متروك على مركز تكلفته عمدًا بقرار معتمد: {0}.
+{0} of {1} on {2} ({3}),{0} من {1} على {2} ({3})
+Retained on Purpose,محتفظ به عمدًا
+Cost an approved Monthly Cost Allocation leaves on its cost center.,تكلفة يتركها كشف توزيع شهري معتمد على مركزها.
+"By an approved decision, this sheet's or another's.",بقرار معتمد من هذا الكشف أو من كشف آخر.
+Free and not allocated yet: another cycle may take it.,متاح ولم يوزّع بعد: يمكن لدورة أخرى أن تأخذه.
+Release Retained Cost,تحرير تكلفة محتفظ بها
+The cost is free again for another allocation. The shares and the run of this sheet stay as they are.,تعود التكلفة متاحة لتوزيع آخر. تبقى أنصبة هذا الكشف وتشغيله كما هي.
+Cost Retained on Purpose,تكلفة محتفظ بها عمدًا
+"What this decision keeps on its cost center. It comes off the cost before the shares above are worked out, and no other allocation takes it. What is only left over needs no row here.",ما يبقيه هذا القرار على مركز تكلفته. يُخصم من التكلفة قبل حساب الأنصبة أعلاه، ولا يأخذه أي توزيع آخر. الباقي الذي لم يوزّع بعد لا يحتاج صفًا هنا.
+"This sheet only retains cost: it is in effect, and there is no run to preview.",هذا الكشف يحتفظ بتكلفة فقط: وهو سارٍ، ولا يوجد تشغيل لمعاينته.
+"Cost this sheet retained was released, so its shares would be of another amount. Cancel it and make a new revision.",حُررت تكلفة كان هذا الكشف يحتفظ بها، فتصبح أنصبته من مبلغ آخر. ألغه وأنشئ مراجعة جديدة.
+This cost is not retained any more,هذه التكلفة لم تعد محتفظًا بها
+Say why it is released,اكتب سبب التحرير
+"The shares of this sheet were approved beside what it retains, and are not applied yet. Cancel the sheet instead and make a new revision.",اعتُمدت أنصبة هذا الكشف مع ما يحتفظ به، ولم تُطبّق بعد. ألغِ الكشف بدلًا من ذلك وأنشئ مراجعة جديدة.
+Released {0} of {1} on {2}: {3},حُرر {0} من {1} على {2}: {3}
+"Of It, Retained on Purpose",منه محتفظ به عمدًا
+Monthly Allocation Retention,احتفاظ التوزيع الشهري
+Amount to Retain,المبلغ المحتفظ به
+It stays on its cost center and no allocation takes it.,يبقى على مركز تكلفته ولا يأخذه أي توزيع.
+Released On,تاريخ التحرير
+Released By,حرره
+Why It Was Released,سبب التحرير
+"The ledger does not name what your access is limited by: {0}. Its totals are of all of them, so they are not shown. Sales Profitability shows your part.",صلاحيتك مقيدة بـ: {0}، ودفتر الأستاذ لا يذكره في قيوده، فإجمالياته تشمل الكل ولا تُعرض لك. تقرير «ربحية المبيعات» يعرض الجزء الخاص بك.
+These figures do not name what your access is limited by: {0}. They are not shown.,صلاحيتك مقيدة بـ: {0}، وهذه الأرقام لا تذكره، لذلك لا تُعرض لك.
+"This result was prepared for another access than yours of today, which is limited. Run the report again.",هذه النتيجة أُعدّت بصلاحية تختلف عن صلاحيتك الحالية المقيدة. شغّل التقرير من جديد.
+Outdated: the access of the user changed. Run it again.,نتيجة قديمة: تغيرت صلاحية المستخدم. شغّل التقرير من جديد.
+Cost Classification by Cost Center,تصنيف التكلفة حسب مركز التكلفة
+"What this cost is on a cost center or a group of them, when that is not what the account says for all of them. A rule counts for nothing until a Controlling Classification Version is approved and the company's Cost Classification is Active.",نوع هذه التكلفة على مركز تكلفة أو مجموعة مراكز، إذا اختلف عما يقوله الحساب لكل المراكز. لا تُقرأ أي قاعدة قبل اعتماد نسخة تصنيف التكاليف وضبط تصنيف التكاليف في الشركة على «نشط».
+"Legacy: an account means the same on every cost center. Compare: still so, and the report Cost Classification shows what the approved rules would change. Active: the approved rules are read.",الوضع السابق: للحساب معنى واحد على كل مراكز التكلفة. مقارنة: كما هو، ويعرض تقرير تصنيف التكاليف ما ستغيره القواعد المعتمدة. نشط: تُقرأ القواعد المعتمدة.
+Release,التحرير,Monthly Allocation Retention
+Documents,المستندات,Statistical Key Figure
+Documents,المستندات,Monthly Cost Allocation
+Document,المستند,Statistical Key Figure
+Document,المستند,Monthly Allocation Document
+Changes,التغييرات,Controlling Classification Version
+Amount,المبلغ,Management Accounting Line Item

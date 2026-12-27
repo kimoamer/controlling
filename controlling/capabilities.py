@@ -5,10 +5,12 @@ import sys
 
 import frappe
 from frappe import _
-from frappe.utils import getdate
+from frappe.utils import formatdate, getdate
 
 # Shape of the lines in coverage.read(). Raise it when a field is renamed, removed or changes meaning.
 CONTRACT_VERSION = 1  # 0.2.0 only added open, consumed and runs
+SHOWN = 20  # documents a note names
+CLASSIFICATION = "epm.classification.v1"  # what this app reads of Financial Budget's published statement
 
 
 def versions():
@@ -32,14 +34,21 @@ def statement_mapping(company):
 	return mapping.Mapping(company, doc=doc), None
 
 
-def temporary_allocation(company, from_date, to_date):
+def is_missing(error, module):
+	"""Whether an import failed for the module itself or a package it is in, not for something the module needs."""
+	return bool(error.name) and f"{module}.".startswith(f"{error.name}.")
+
+
+def temporary_allocation(company, from_date, to_date, lock=False):
 	"""What Financial Budget's Temporary Allocation splits of the company's actual amounts in the period.
 
 	{covers(line): the rule's targets or None, problem: why the scope cannot be proven, reference: the rules
 	read}. A run must not split again a ledger line Financial Budget splits in its report: the same cost
 	would show divided two ways. Each line is decided by Financial Budget's own rule for its account, cost
 	center and posting date. A rule that cannot be read is never taken as no rule: every Profit and Loss
-	line of the period is then said to be possibly covered."""
+	line of the period is then said to be possibly covered.
+
+	lock: the rules as they are now and until this transaction ends, for an approval that holds the lock of the Company."""
 	out = frappe._dict(covers=lambda line: None, problem=None, reference=None)
 	if "financial_budget" not in frappe.get_installed_apps():
 		return out
@@ -48,6 +57,27 @@ def temporary_allocation(company, from_date, to_date):
 		frappe.log_error(title="controlling: Temporary Allocation not readable")
 		out.problem = _("The Temporary Allocation of Financial Budget could not be read ({0})").format(e)
 		out.covers = lambda line: line.report_type == "Profit and Loss" or None
+		return out
+
+	try:
+		from financial_budget.api.temporary_allocation_v1 import read_rules
+	except ImportError as e:
+		if not is_missing(e, "financial_budget.api.temporary_allocation_v1"):  # it is there since 0.11.0
+			return unreadable(e)
+	else:
+		try:
+			found = read_rules(company, from_date, to_date, lock=lock)
+		except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+			raise
+		except Exception as e:
+			return unreadable(e)
+		if found:
+			out.reference = found.reference
+			out.covers = lambda line: (
+				found.covers(line.account, line.cost_center, line.posting_date)
+				if line.report_type == "Profit and Loss"
+				else None
+			)
 		return out
 
 	package = "financial_budget.financial_budget.advanced_statements"
@@ -96,6 +126,49 @@ def temporary_allocation(company, from_date, to_date):
 	return out
 
 
+def given_twice(company, from_date, to_date):
+	"""(rows of allocated_v1 whose cost the Temporary Allocation splits as well, why that is not known or None).
+
+	Neither app lets the second of the two begin, so these are from before, or of a version that did not look."""
+	from controlling.api.allocated_v1 import read_allocated
+
+	temporary = temporary_allocation(company, from_date, to_date)
+	if temporary.problem:
+		return [], temporary.problem
+	if not temporary.reference:
+		return [], None
+	rows = read_allocated(company, from_date, to_date)
+	return [row for row in rows if temporary.covers(frappe._dict(row, report_type="Profit and Loss"))], None
+
+
+def given_twice_note(company, from_date, to_date):
+	"""What a report says about them, or None: the documents, where the cost came from, and when it was posted."""
+	rows, problem = given_twice(company, from_date, to_date)
+	if problem:
+		return _("Whether the Temporary Allocation splits the same cost is not known: {0}.").format(problem)
+	if not rows:
+		return None
+	found = {}
+	for row in rows:
+		one = found.setdefault((row["kind"], row["document"] or "", row["cost_center"]), [])
+		one.append(row)
+	lines = [
+		_("{0} {1}, {2}, {3} to {4}").format(
+			_(kind),
+			document or _("(you may not read it)"),
+			center,
+			formatdate(min(row["posting_date"] for row in own)),
+			formatdate(max(row["posting_date"] for row in own)),
+		)
+		for (kind, document, center), own in sorted(found.items())
+	]
+	if len(lines) > SHOWN:
+		lines[SHOWN:] = [_("{0} more").format(len(lines) - SHOWN)]
+	return _(
+		"The Temporary Allocation of Financial Budget splits cost that was already given or retained here, so the figures after allocation are not final: {0}. Reverse the run, delete the link or release the retained cost, or take the cost center out of the Temporary Allocation."
+	).format("; ".join(lines))
+
+
 def released_plan(company, from_date, to_date, release=None, **options):
 	"""(the answer of Financial Budget's read_released_plan, None) or (None, why there is no plan to compare with).
 
@@ -118,6 +191,29 @@ def released_plan(company, from_date, to_date, release=None, **options):
 		return None, frappe.utils.strip_html(reason)
 	finally:
 		del frappe.local.message_log[before:]  # the reason is told in the report, not in a dialog
+
+
+def published_classification(company, release):
+	"""(the statement mapping the release was published with, None) or (None, why there is none). A release from before
+	Financial Budget kept it has no reason here: its plan says so by itself."""
+	if "financial_budget" not in frappe.get_installed_apps():
+		return None, _("Financial Budget is not installed")
+	try:
+		from financial_budget.api.classification_v1 import read_classification
+	except ImportError:
+		return None, _("this version of Financial Budget does not keep the statement of a release")
+	before = len(frappe.local.message_log)
+	try:
+		found = read_classification(company, release)
+	except (frappe.PermissionError, frappe.ValidationError, frappe.DoesNotExistError) as e:
+		return None, frappe.utils.strip_html(str(e)) or _("you may not read the whole plan")
+	finally:
+		del frappe.local.message_log[before:]
+	if found.schema_version != CLASSIFICATION:
+		return None, _("Financial Budget answered in the format {0}, and this app reads {1}").format(
+			found.schema_version, CLASSIFICATION
+		)
+	return found.mapping, None
 
 
 def release_in_force(company, from_date, to_date):

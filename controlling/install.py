@@ -39,6 +39,24 @@ CUSTOM_FIELDS = {
 			"depends_on": "eval:doc.root_type == 'Expense'",
 			"description": "The workstation hour rate that charges this cost to goods, or its component when it is put on goods by hand: Depreciation and Other Conversion have no hour rate. An allocation to products leaves out what goods already carry of it. Blank: taken from the parent account.",
 		},
+		{
+			"fieldname": "controlling_classification_section",
+			"label": "Cost Classification by Cost Center",
+			"fieldtype": "Section Break",
+			"insert_after": "include_in_gross",
+			"collapsible": 1,
+			"depends_on": "eval:doc.report_type == 'Profit and Loss'",
+		},
+		{
+			"fieldname": "controlling_classification_rules",
+			"label": "Classification Rules",
+			"fieldtype": "Table",
+			"options": "Controlling Classification Rule",
+			"insert_after": "controlling_classification_section",
+			"no_copy": 1,
+			"print_hide": 1,
+			"description": "What this cost is on a cost center or a group of them, when that is not what the account says for all of them. A rule counts for nothing until a Controlling Classification Version is approved and the company's Cost Classification is Active.",
+		},
 	],
 	**{
 		doctype: [
@@ -101,6 +119,16 @@ CUSTOM_FIELDS = {
 			"description": "A sales order, delivery note or sales invoice is not submitted while a row has no Sales Channel.",
 		},
 		{
+			"fieldname": "controlling_classification_mode",
+			"label": "Cost Classification",
+			"fieldtype": "Select",
+			"options": "Legacy\nCompare\nActive",
+			"default": "Legacy",
+			"insert_after": "controlling_service_basis",
+			"no_copy": 1,
+			"description": "Legacy: an account means the same on every cost center. Compare: still so, and the report Cost Classification shows what the approved rules would change. Active: the approved rules are read.",
+		},
+		{
 			"fieldname": "controlling_service_basis",
 			"label": "Cost to Serve Divided By",
 			"fieldtype": "Select",
@@ -114,10 +142,64 @@ CUSTOM_FIELDS = {
 
 
 def sync_custom_fields():
-	create_custom_fields(CUSTOM_FIELDS)
+	"""Add what is missing. A field of ours that is there already keeps what the site set on it, and its values: only its
+	help text and options of ours it lacks are brought up to date. A field of the same name that is something else is not
+	ours, and stays as it is."""
+	known = {
+		(field.dt, field.fieldname): field
+		for field in frappe.get_all(
+			"Custom Field",
+			filters={"dt": ("in", list(CUSTOM_FIELDS))},
+			fields=["name", "dt", "fieldname", "fieldtype", "options", "description"],
+		)
+	}
+	missing = {}
+	for doctype, fields in CUSTOM_FIELDS.items():
+		for field in fields:
+			have = known.get((doctype, field["fieldname"]))
+			if not have:
+				missing.setdefault(doctype, []).append(field)
+			elif not same_kind(have, field):
+				not_ours(have, field)
+			else:
+				update(have, field)
+	create_custom_fields(missing)
+
+
+def same_kind(have, field):
+	options = field.get("options") or ""
+	return have.fieldtype == field["fieldtype"] and (
+		field["fieldtype"] == "Select" or (have.options or "") == options
+	)
+
+
+def update(have, field):
+	changed = {}
+	if (have.description or "") != field.get("description", ""):
+		changed["description"] = field.get("description", "")
+	if field["fieldtype"] == "Select":
+		own = (have.options or "").split("\n")
+		lacking = [option for option in field["options"].split("\n") if option not in own]
+		if lacking:
+			changed["options"] = "\n".join([*own, *lacking])
+	if changed:
+		frappe.get_doc("Custom Field", have.name).update(changed).save()
+
+
+def not_ours(have, field):
+	frappe.log_error(
+		title=f"Controlling: {have.name} is another field",
+		message=f"{have.name} is a {have.fieldtype} ({have.options}), not the {field['fieldtype']} ({field.get('options')}) that Controlling needs. It was left as it is, and what reads this field in Controlling does not work until it has another name.",
+	)
+	print(
+		f"Controlling: {have.name} exists as another kind of field and was left as it is, see the Error Log."
+	)
 
 
 def remove_custom_fields():
 	for doctype, fields in CUSTOM_FIELDS.items():
 		for field in fields:
-			frappe.delete_doc_if_exists("Custom Field", f"{doctype}-{field['fieldname']}")
+			name = f"{doctype}-{field['fieldname']}"
+			have = frappe.db.get_value("Custom Field", name, ["fieldtype", "options"], as_dict=True)
+			if have and same_kind(have, field):
+				frappe.delete_doc_if_exists("Custom Field", name)
