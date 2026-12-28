@@ -757,29 +757,92 @@ def finish_reversal(name):
 		doc.db_set({"status": NOT_REVERSED if "Failed" in waits else REVERSING, "findings": text})
 		return frappe.db.commit()
 	figures = settlement.Settlement(doc)
-	wrong = []
-	for row in doc.balances if any(row.document for row in doc.documents) else ():
-		qty, value = at(figures, {"item_code": row.item_code, "warehouse": row.warehouse})
-		if flt(qty - row.qty, 6) or figures.units(value) != figures.units(row.value_before):
-			wrong.append(
-				_(
-					"{0} in {1}: {2} worth {3} after the reversal, and {4} worth {5} before the settlement"
-				).format(
-					row.item_code,
-					row.warehouse,
-					flt(qty, 6),
-					flt(value, figures.digits),
-					flt(row.qty, 6),
-					row.value_before,
-				)
-			)
-	if wrong:
+	if wrong := [*not_restored(doc, figures), *left_behind(doc, figures)]:
 		doc.db_set({"status": NOT_REVERSED, "findings": "\n".join(wrong)})
 		return frappe.db.commit()
 	doc.flags.reversed = True
 	doc.findings = None
 	doc.cancel()
 	frappe.db.commit()
+
+
+def batches_at_approval(doc):
+	"""{(item, warehouse): [(batch, quantity)]} as the approval kept them, see Settlement.read_result."""
+	try:
+		return {(row[0], row[1]): row[5] for row in json.loads(doc.snapshot)["balances"]}
+	except (TypeError, ValueError, KeyError, IndexError):
+		return {}
+
+
+def not_restored(doc, figures):
+	"""How the goods that a document of the settlement valued differ now from what they were before it, as text: quantity,
+	value, and the quantity of every batch, as the approval kept them. Goods whose document was never posted were not
+	touched."""
+	posted = {row.step for row in doc.documents if row.document}
+	kept = batches_at_approval(doc)
+	out = []
+	for row in doc.balances:
+		if row.step not in posted:
+			continue
+		place = row.item_code, row.warehouse
+		qty, value = at(figures, {"item_code": row.item_code, "warehouse": row.warehouse})
+		if flt(qty - row.qty, 6) or figures.units(value) != figures.units(row.value_before):
+			out.append(
+				_(
+					"{0} in {1}: {2} worth {3} after the reversal, and {4} worth {5} before the settlement"
+				).format(*place, flt(qty, 6), flt(value, figures.digits), flt(row.qty, 6), row.value_before)
+			)
+		if place not in kept:
+			out.append(
+				_(
+					"{0} in {1}: what its batches were at the approval is not on record, so it cannot be told whether they are there again"
+				).format(*place)
+			)
+			continue
+		then = {batch: flt(qty, 6) for batch, qty in kept[place]}
+		now = {batch: flt(float(qty), 6) for batch, qty in figures.batches_of(place).items()}
+		out += [
+			_("{0} in {1}, batch {2}: {3} after the reversal, and {4} before the settlement").format(
+				*place, batch, now.get(batch, 0), then.get(batch, 0)
+			)
+			for batch in sorted({*then, *now}, key=cstr)
+			if then.get(batch, 0) != now.get(batch, 0)
+		]
+	return out
+
+
+def left_behind(doc, figures):
+	"""What the documents of the settlement still do to the ledgers after they were taken back, as text. ERPNext keeps the
+	entries of a cancelled document, marked as cancelled or with opposite ones beside them: both come to nothing here."""
+	out = []
+	for row in doc.documents:
+		if not row.document:
+			continue
+		if frappe.db.get_value(row.document_type, row.document, "docstatus") != 2:
+			out.append(
+				_("{0} {1} is not there as a cancelled document").format(_(row.document_type), row.document)
+			)
+		for table, places, amount in (
+			("GL Entry", "account, cost_center", "debit - credit"),
+			("Stock Ledger Entry", "item_code, warehouse", "stock_value_difference"),
+		):
+			for line in frappe.db.sql(
+				f"""select company, concat_ws(' · ', {places}) place, sum({amount}) amount from `tab{table}`
+				where voucher_type = %s and voucher_no = %s and is_cancelled = 0 group by company, {places}""",
+				(row.document_type, row.document),
+				as_dict=True,
+			):
+				if figures.units(line.amount):
+					out.append(
+						_("{0} still has {1} on {2} in {3}, of {4}").format(
+							row.document,
+							figures.money(figures.units(line.amount)),
+							line.place,
+							_(table),
+							line.company,
+						)
+					)
+	return out
 
 
 def follow_up():

@@ -1231,6 +1231,10 @@ Line {0}: {1},السطر {0}: {1}
 "{0} made none of {1}, the only goods {2} belongs to",{0} لم ينتج شيئًا من {1}، وهي وحدها المنتجات التي يخصها {2}
 "{0}, {1}, {2} on {3}: {4} was loaded but no actual expense entry was found. Check the ledger before settlement.",{0}، {1}، {2} على {3}: تم تحميل {4} ولا يوجد قيد مصروف فعلي. راجع دفتر الأستاذ قبل التسوية.
 The month cannot be closed now,لا يمكن إقفال الشهر الآن
+"{0} in {1}, batch {2}: {3} after the reversal, and {4} before the settlement",{0} في {1}، التشغيلة {2}: {3} بعد العكس، و{4} قبل التسوية
+"{0} in {1}: what its batches were at the approval is not on record, so it cannot be told whether they are there again",{0} في {1}: أرصدة التشغيلات وقت الاعتماد غير محفوظة، فلا يمكن التأكد من رجوعها
+{0} {1} is not there as a cancelled document,{0} {1} غير موجود كمستند ملغى
+"{0} still has {1} on {2} in {3}, of {4}",{0} ما زال له {1} على {2} في {3}، في {4}
 {0}: there is no value. Write 0 for a receipt that takes nothing.,{0}: لا توجد قيمة. اكتب 0 للإيصال الذي لا يأخذ شيئًا.
 "{0}: {1} is no number that can be read in only one way. Write it as 1234.5, with a point before the decimals and nothing between the thousands, and not less than 0.",{0}: {1} ليس رقمًا يُقرأ بطريقة واحدة. اكتبه بالشكل 1234.5: نقطة قبل الكسور، وبلا فاصل للآلاف، ولا يقل عن 0.
 {0}: {1} is too large or too small to be kept,{0}: {1} أكبر أو أصغر مما يمكن حفظه
