@@ -8,13 +8,16 @@ out (already allocated, linked to a sale, loaded on goods, in doubt)."""
 import csv
 import hashlib
 import io
+import math
+import re
 from collections import defaultdict
+from decimal import Decimal
 from fractions import Fraction
 from itertools import chain
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, flt, getdate, now_datetime
+from frappe.utils import cint, cstr, escape_html, flt, getdate, now_datetime
 
 from controlling import allocation, classification, coverage, profitability, retained, rules
 from controlling.allocation import COST_CENTER, DRIVER, EQUAL, LEDGER, apportion
@@ -1070,31 +1073,34 @@ def before_split_rule(doc, method=None):
 NEEDED = ("row_id", "expense_account", "source_cost_center", "value")
 
 
-def read_file(name, content, doctype="Monthly Allocation Detail", columns=None, needed=NEEDED, numbers=None):
-	"""Rows of a CSV or Excel file whose first row names the columns, in English or in the user's language."""
-	columns, numbers = columns or COLUMNS, numbers or NUMBERS
+def read_cells(name, content):
+	"""Every line of a CSV or Excel file as its cells, the empty ones included."""
 	if name.lower().endswith((".xlsx", ".xlsm")):
 		from frappe.utils.xlsxutils import read_xlsx_file_from_attached_file
 
-		table = read_xlsx_file_from_attached_file(fcontent=content)
-	else:
-		if isinstance(content, bytes):
-			try:
-				content = content.decode("utf-8-sig")
-			except UnicodeDecodeError:
-				frappe.throw(_("Save the file as Excel or as CSV UTF-8"))
-		text = content.lstrip("\ufeff")
-		first = text.split("\n", 1)[0]
-		table = list(csv.reader(io.StringIO(text), delimiter=max(",;\t", key=first.count)))
-	table = [row for row in table if any(cstr(value).strip() for value in row)]
-	if len(table) < 2:
-		frappe.throw(_("The file has no rows"))
+		return read_xlsx_file_from_attached_file(fcontent=content)
+	if isinstance(content, bytes):
+		try:
+			content = content.decode("utf-8-sig")
+		except UnicodeDecodeError:
+			frappe.throw(_("Save the file as Excel or as CSV UTF-8"))
+	text = content.lstrip("\ufeff")
+	first = text.split("\n", 1)[0]
+	return list(csv.reader(io.StringIO(text), delimiter=max(",;\t", key=first.count)))
+
+
+def is_filled(cells):
+	return any(cstr(value).strip() for value in cells)
+
+
+def read_heads(cells, doctype, columns, needed):
+	"""The field each cell of the first line names, in English or in the user's language, or None."""
 	fields = {df.fieldname: df for df in frappe.get_meta(doctype).fields}
 	known = {}
 	for field in columns:
 		for text in (field, fields[field].label, _(fields[field].label)):
 			known[cstr(text).strip().lower()] = field
-	heads = [known.get(cstr(value).strip().lower()) for value in table[0]]
+	heads = [known.get(cstr(value).strip().lower()) for value in cells]
 	missing = [f for f in needed if f not in heads]
 	if "value" in missing and "quantity" in heads and "tariff" in heads:
 		missing.remove("value")
@@ -1103,6 +1109,22 @@ def read_file(name, content, doctype="Monthly Allocation Detail", columns=None, 
 	twice = {h for h in heads if h and heads.count(h) > 1}
 	if twice:
 		frappe.throw(_("The file has the column {0} twice").format(", ".join(sorted(twice))))
+	return heads
+
+
+def as_text(value):
+	"""A code that Excel took for a number has no decimals."""
+	text = cstr(value).strip()
+	return text.removesuffix(".0") if isinstance(value, float) else text
+
+
+def read_file(name, content, doctype="Monthly Allocation Detail", columns=None, needed=NEEDED, numbers=None):
+	"""Rows of a CSV or Excel file whose first row names the columns, in English or in the user's language."""
+	columns, numbers = columns or COLUMNS, numbers or NUMBERS
+	table = [cells for cells in read_cells(name, content) if is_filled(cells)]
+	if len(table) < 2:
+		frappe.throw(_("The file has no rows"))
+	heads = read_heads(table[0], doctype, columns, needed)
 	out = []
 	for number, values in enumerate(table[1:], 2):
 		row = {}
@@ -1116,9 +1138,142 @@ def read_file(name, content, doctype="Monthly Allocation Detail", columns=None, 
 				except ValueError:
 					frappe.throw(_("Line {0}: {1} is not a number").format(number, text))
 			else:
-				row[field] = text.removesuffix(".0") if isinstance(value, float) else text
+				row[field] = as_text(value)
 		out.append(row)
 	return out
+
+
+def read_whole_file(name, content, doctype, columns, needed, numbers):
+	"""[(line in the file, row)] where nothing is guessed, for what ends in the ledger: a number that may be read in two ways,
+	or that is not there, refuses the file, and so does a line that has more or fewer cells than the first one."""
+	lines = [(line, cells) for line, cells in enumerate(read_cells(name, content), 1) if is_filled(cells)]
+	if len(lines) < 2:
+		frappe.throw(_("The file has no rows"))
+	first = lines[0][1]
+	heads = read_heads(first, doctype, columns, needed)
+	labels = {df.fieldname: df.label for df in frappe.get_meta(doctype).fields}
+	# what stands under a heading nobody knows would be left out, and the rest of its line taken for the whole of it
+	unknown = [
+		cstr(title).strip()
+		for place, title in enumerate(first)
+		if cstr(title).strip()
+		and not heads[place]
+		and any(cstr(cells[place]).strip() for _line, cells in lines[1:] if place < len(cells))
+	]
+	if unknown:
+		frappe.throw(
+			_(
+				"The file has values under {0}, which is no column of this table. Correct the heading, or take the column out. The columns are: {1}."
+			).format(
+				", ".join(escape_html(title[:SHOWN_OF_TEXT]) for title in unknown),
+				", ".join(_(labels[field]) for field in columns),
+			)
+		)
+	out, written = [], defaultdict(list)
+	for line, cells in lines[1:]:
+		if len(cells) != len(first) or any(
+			cstr(cell).strip() for head, cell in zip(first, cells, strict=True) if not cstr(head).strip()
+		):
+			frappe.throw(
+				_(
+					"Line {0}: its cells do not fit the columns of the first line. A comma in a number parts it in two: write 0.5, not 0,5."
+				).format(line)
+			)
+		row = {}
+		for field, value in zip(heads, cells, strict=True):
+			if field in numbers:
+				where = _("Line {0}").format(line)
+				written[field].append((where, as_written(value, where)))
+			elif field and (text := as_text(value)):
+				row[field] = text
+			elif field in needed:
+				frappe.throw(_("Line {0}: {1} is missing").format(line, _(labels[field])))
+		out.append((line, row))
+	for field, found in written.items():
+		for (_line, row), number in zip(out, as_kept(found), strict=True):
+			row[field] = number
+	return out
+
+
+PLAIN_NUMBER = re.compile(r"[0-9]+(\.[0-9]+)?")
+DECIMALS, TOO_LARGE = 9, 10**12  # what a Float field keeps in the database
+SHOWN_OF_TEXT = 60
+SHOWN_LOST = 10
+
+
+def plain_numbers(found):
+	"""The numbers of [(where, value)], for a table or a file: each as it was written, or none of them."""
+	return as_kept([(where, as_written(value, where)) for where, value in found])
+
+
+def as_written(value, where):
+	"""The number that was written, zero included, when there is only one way to read it. Frappe leaves commas out of a text
+	and takes for zero what is no number: here either would change what goods cost, and the total would still be right."""
+	text = cstr(value).strip()
+	if not text:
+		frappe.throw(_("{0}: there is no value. Write 0 for a receipt that takes nothing.").format(where))
+	number = None
+	if isinstance(value, float):
+		if math.isfinite(value) and value >= 0:
+			number = Decimal(repr(value))
+			if number != Decimal(repr(round(value, DECIMALS))):
+				# a sum in a sheet may end in ...0004, behind the fifteen digits that Excel itself shows
+				number = Decimal(f"{value:.15g}")
+	elif PLAIN_NUMBER.fullmatch(text):
+		number = Decimal(text)
+	if number is None:
+		frappe.throw(
+			_(
+				"{0}: {1} is no number that can be read in only one way. Write it as 1234.5, with a point before the decimals and nothing between the thousands, and not less than 0."
+			).format(where, escape_html(text[:SHOWN_OF_TEXT]))
+		)
+	if number >= TOO_LARGE:
+		frappe.throw(_("{0}: {1} is too large to be kept").format(where, escape_html(text[:SHOWN_OF_TEXT])))
+	return number
+
+
+def as_kept(written):
+	"""The numbers of [(where, Decimal)] as the database keeps them. Where that is another number the proportion between the
+	values would change without a word: all of them are named, with whole numbers in the same proportion."""
+	kept = [round(float(number), DECIMALS) for _where, number in written]
+	lost = [
+		(where, number)
+		for (where, number), now in zip(written, kept, strict=True)
+		if number != Decimal(repr(now))
+	]
+	if not lost:
+		return kept
+	times = 10 ** max(-number.normalize().as_tuple().exponent for _where, number in lost)
+	fits = max(number for _where, number in written) * times < TOO_LARGE
+	shown = [
+		f"{where}: {as_text_of(number)}" + (f" → {as_text_of(number * times)}" if fits else "")
+		for where, number in lost[:SHOWN_LOST]
+	]
+	if len(lost) > SHOWN_LOST:
+		shown.append(_("{0} more").format(len(lost) - SHOWN_LOST))
+	advice = (
+		_(
+			"Weights count only beside each other: multiply every weight of the same cost by {0}, as shown here. An amount has the decimals of the currency."
+		).format(f"{times:,}")
+		if fits
+		else _(
+			"Weights count only beside each other: write whole numbers in the same proportion for the same cost. An amount has the decimals of the currency."
+		)
+	)
+	frappe.throw(
+		"<br>".join(
+			[
+				_("A value is kept with {0} decimals, and these would become others:").format(DECIMALS),
+				*shown,
+				advice,
+			]
+		)
+	)
+
+
+def as_text_of(number):
+	"""All its digits, not 1.4E-9."""
+	return f"{number.normalize():f}"
 
 
 def template(sources):

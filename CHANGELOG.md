@@ -2,6 +2,58 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.14.2 - 2026-12-28
+
+### Fixed
+- *Settled Production Cost* added the cost of sales as the stock ledger has it now to the difference that was approved
+  before: after a late return, or after a return was cancelled, the sum was a figure nobody had approved. A settlement
+  whose books are not those of its approval has no figure there now, in *Goods*, in *Bridge to the Ledger* or in a file of
+  either. A line names the settlement, the document and the reason, and no total is given without it. The status is not
+  relied on. Entries of a later month, or after the closing time, change nothing. The report writes nothing, and the cost
+  stays held.
+- *Reverse* of a settlement that was posted in part was stopped by a sale, a transfer or a reservation of goods whose own
+  document had been refused. Only the goods that a posted *Stock Reconciliation* gave another value are asked about, and
+  the goods on that document have to be those the settlement has for it. The other checks are as they were.
+- A file of weights or amounts that could be read but not divide the cost, such as amounts that do not come to it,
+  receipts left out or weights of nothing, replaced a good table. It is refused before that. What is in the way for
+  another reason, such as the closing time, refuses no file. A month without a policy says so.
+- A column with values under a heading nobody knows was left out of a file for a settlement. The file is refused, with the
+  heading. Other imports are as before.
+- A weight that nine decimals do not keep became another number without a word: 0.0000000014 and 0.0000000006 divided a cost
+  in halves. It is refused in a file, on the page and from another program, with whole numbers in the same proportion.
+- An import was reported in green while the settlement was still stopped by something else.
+- `docs/tools/settlements_to_check.py` listed the settlements of other companies whose names fit the name given as a
+  pattern. It takes the whole name, and refuses one that is not there. All companies are read only when none is named.
+
+No document is posted differently, no figure of a settlement changes, and nothing has to be migrated.
+
+## 0.14.1 - 2026-12-28
+
+### Fixed
+- *Production Cost Settlement* took a cost that goods carry and that has no entry in the ledger for a cost of nothing, and
+  took it off the goods again. It stops now with the company, the month, the account, the center and the amount
+  (`MISSING_ACTUAL`). Entries that come to nothing are settled as before.
+- A row of *Weights and Amounts* that named no cost or no receipt of the settlement was left out in silence. Every row is
+  used once or refused with its number. The template lists only the receipts a cost may belong to, by *Only Goods of*.
+- A file of weights with `0,5` was read as 5. Files and rows for a settlement are read strictly: a number has one way to be
+  read, a zero is written, and every line has the cells of the first one. A refused file leaves the table as it was. Other
+  imports read numbers as before. The table on the page did the same to a weight that was typed or pasted, and took an
+  empty cell of a pasted column for 0; both are refused there now, and the row keeps its value.
+- The receipts that take nothing of a cost shared by weights or amounts are named under *Notes* and listed with a weight
+  of 0, before anybody approves.
+- A settlement that has nothing to post was completed before its closing time, in a frozen period, or while ERPNext still
+  worked out values. The same is asked now with and without documents, by the worker as well and by *Confirm Review*.
+- *Settled Production Cost* showed what a sale had cost before some of it came back. It takes off what the returns of the
+  month brought back, up to the closing time.
+- *Reverse* compared only the quantity and the value of an item. It compares every batch with the approval, and asks that
+  the cancelled documents leave nothing on any account or stock. What differs, or cannot be told, is *Reversal Failed*, and
+  the cost stays held.
+
+No figure of a settlement that was right changes, no document is posted differently, and nothing has to be migrated. A
+settlement under review or approved with 0.14.0 is worked out again before anything is posted, and stops if one of these
+applies to it. Completed ones are not touched: see "Settlements approved with 0.14.0" in
+[docs/integration.md](docs/integration.md).
+
 ## 0.14.0 - 2026-12-27
 
 ### Added

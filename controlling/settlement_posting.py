@@ -194,11 +194,9 @@ def patiently(work, *args):
 			time.sleep(attempt / 2)
 
 
-def post_step(name, step):
-	doc = lock(name)
-	row = next(row for row in doc.documents if row.step == step)
-	if row.document:
-		return frappe.db.commit()
+def as_approved(doc):
+	"""The figures as the books give them now. Raises Stopped when they are not those of the approval, or when the month may
+	not be closed on them."""
 	figures = settlement.compute(doc, lock=True)
 	if figures.problems or figures.fingerprint != doc.fingerprint:
 		raise Stopped(
@@ -218,6 +216,15 @@ def post_step(name, step):
 		)
 	if figures.closed:
 		raise Stopped(" ".join(text for _code, text in figures.closed))
+	return figures
+
+
+def post_step(name, step):
+	doc = lock(name)
+	row = next(row for row in doc.documents if row.step == step)
+	if row.document:
+		return frappe.db.commit()
+	figures = as_approved(doc)
 	frappe.flags.posting_settlement = name
 	try:
 		made = (post_stock if step.startswith(STOCK_STEP) else post_sold)(doc, row, figures)
@@ -437,7 +444,8 @@ def pending(company):
 
 
 def finish(name):
-	"""Completed only when every document stands, no value is still being worked out, and the books say what was approved."""
+	"""Completed only when every document stands, no value is still being worked out, and the books say what was approved.
+	Where no document was needed nothing asked yet whether the month may be closed now: it is asked here."""
 	doc = lock(name)
 	if (
 		doc.docstatus != 1
@@ -450,9 +458,16 @@ def finish(name):
 		text = _("ERPNext has not finished: {0}").format(
 			settlement.names(n for found in waits.values() for n in found)
 		)
-		doc.db_set({"status": PARTLY if "Failed" in waits else WAITING, "findings": text})
+		stopped = PARTLY if doc.documents else FAILED
+		doc.db_set({"status": stopped if "Failed" in waits else WAITING, "findings": text})
 		return frappe.db.commit()
 	wrong = differences(doc)
+	if not wrong and not doc.documents:
+		try:
+			as_approved(doc)
+		except Stopped as e:
+			doc.db_set({"status": FAILED, "findings": cstr(e)})
+			return frappe.db.commit()
 	doc.db_set(
 		{
 			"status": CHANGED if wrong else COMPLETED,
@@ -505,45 +520,158 @@ def closing_stock(doc):
 	return out
 
 
+def compared(doc, figures):
+	"""[(table, key, values at the approval, values now)] of every entry that is not what it was, None where there is none."""
+	then = json.loads(doc.snapshot)
+	now = json.loads(json.dumps(figures.look_again([row[1] for row in then["movements"].values()])))
+	return [
+		(table, key, then[table].get(key), now[table].get(key))
+		for table in KINDS
+		for key in sorted(then[table].keys() | now[table].keys())
+		if then[table].get(key) != now[table].get(key)
+	]
+
+
 def changes(doc):
 	"""{rows: [{table, kind, voucher, before, after, text}], count, difference} of the books now beside those of the approval,
 	entry by entry: two changes that add up to nothing are two changes."""
-	then = json.loads(doc.snapshot)
 	figures = settlement.Settlement(doc)
-	now = json.loads(json.dumps(figures.look_again([row[1] for row in then["movements"].values()])))
 	rows, difference = [], 0
-	for table in KINDS:
-		before, after = then[table], now[table]
-		for key in sorted(before.keys() | after.keys()):
-			old, new = before.get(key), after.get(key)
-			if old == new:
-				continue
-			kind = (
-				_("New Entry")
-				if old is None
-				else _("Entry No Longer There")
-				if new is None
-				else _("Changed Entry")
-			)
-			whole = table in ("entries", "costs")
-			figure = [
-				None if row is None else figures.money(row[-1]) if whole else row[-1] for row in (old, new)
-			]
-			if table == "entries":
-				difference += (new[-1] if new else 0) - (old[-1] if old else 0)
-			voucher = (new or old)[0]
-			rows.append(
-				{
-					"table": KINDS[table],
-					"key": key,
-					"kind": kind,
-					"voucher": voucher,
-					"before": figure[0],
-					"after": figure[1],
-					"text": f"{kind}: {voucher}, {figure[0] if figure[0] is not None else '–'} → {figure[1] if figure[1] is not None else '–'}",
-				}
-			)
+	for table, key, old, new in compared(doc, figures):
+		kind = (
+			_("New Entry")
+			if old is None
+			else _("Entry No Longer There")
+			if new is None
+			else _("Changed Entry")
+		)
+		whole = table in ("entries", "costs")
+		figure = [None if row is None else figures.money(row[-1]) if whole else row[-1] for row in (old, new)]
+		if table == "entries":
+			difference += (new[-1] if new else 0) - (old[-1] if old else 0)
+		voucher = (new or old)[0]
+		rows.append(
+			{
+				"table": KINDS[table],
+				"key": key,
+				"kind": kind,
+				"voucher": voucher,
+				"before": figure[0],
+				"after": figure[1],
+				"text": f"{kind}: {voucher}, {figure[0] if figure[0] is not None else '–'} → {figure[1] if figure[1] is not None else '–'}",
+			}
+		)
 	return {"rows": rows, "count": len(rows), "difference": figures.money(difference)}
+
+
+def since_approval(doc):
+	"""Why the figures of an approved settlement cannot stand beside the books as they are now, as text, a line for each
+	document; nothing when they can. The status does not tell: goods that come back to a warehouse the settlement never saw,
+	or entries of an earlier month, leave it as it is. Nothing is written.
+
+	What moved after the closing time left at the new value, and is no change."""
+	try:
+		on_record = KINDS.keys() <= json.loads(doc.snapshot).keys()
+	except (TypeError, ValueError, AttributeError):
+		on_record = False
+	if not on_record:
+		return [_("what the books were at the approval is not on record")]
+	figures = settlement.Settlement(doc)
+	found = {}  # {(order, voucher): [what is different]}
+	for table, key, old, new in compared(doc, figures):
+		row = new or old
+		if table == "movements" and old is None and get_datetime(row[3]) > figures.closing:
+			continue
+		found.setdefault((0 if old is None else 1 if new is None else 2, row[0]), []).append(
+			(table, key, old, new)
+		)
+	out = []
+	for (order, voucher), rows in sorted(found.items()):
+		details = list(dict.fromkeys(filter(None, (what_changed(figures, *row) for row in rows))))
+		text = (
+			_("{0} came after the approval"),
+			_("{0} is no longer in effect"),
+			_("{0} is not what it was at the approval"),
+		)[order].format(voucher_text(voucher, rows[0]))
+		more = [_("{0} more").format(len(details) - 3)] if len(details) > 3 else []
+		out.append(f"{text}: {'; '.join([*details[:3], *more])}" if details else text)
+	out += effects_changed(doc, figures)
+	if len(out) > settlement.SHOWN:
+		out[settlement.SHOWN :] = [_("{0} more").format(len(out) - settlement.SHOWN)]
+	return out
+
+
+def voucher_text(voucher, row):
+	"""The document with its kind and its date, as somebody looks for it."""
+	table, key, old, new = row
+	values = new or old
+	if table == "entries":
+		kind, date = values[1], values[4]
+	elif table == "movements":
+		kind, date = frappe.db.get_value("Stock Ledger Entry", key, "voucher_type"), values[3][:10]
+	else:
+		kind, date = "Stock Entry", frappe.db.get_value("Stock Entry", voucher, "posting_date")
+	return " ".join(
+		filter(None, (kind and _(kind), voucher, date and f"({frappe.format(getdate(date), 'Date')})"))
+	)
+
+
+def what_changed(figures, table, key, old, new):
+	"""The goods or the account an entry is of, and its figures at the approval and now."""
+	values = new or old
+	if table == "movements":
+		place = _("{0} in {1}").format(values[1], values[2])
+		said = [row and _("{0} worth {1}").format(row[4], row[5]) for row in (old, new)]
+	elif table == "entries":
+		place = f"{values[2]}, {values[3]}"
+		said = [row and str(figures.money(row[-1])) for row in (old, new)]
+	else:  # what the entry made or loaded: its movement and its credit say the rest
+		return ""
+	return f"{place}: {' → '.join(filter(None, said))}"
+
+
+def effects_changed(doc, figures):
+	"""What the documents of the settlement do to the stock now, where it is not what was approved: ERPNext works them out
+	again when an entry is put before them, in an earlier month as well."""
+	out = [
+		_("{0} {1} is not in effect").format(_(row.document_type), row.document)
+		for row in doc.documents
+		if row.document and frappe.db.get_value(row.document_type, row.document, "docstatus") != 1
+	]
+	documents = {row.step: row.document for row in doc.documents if row.document_type == RECONCILIATION}
+	for row in doc.balances:
+		(moved,) = frappe.db.sql(
+			"""select sum(actual_qty), sum(stock_value_difference) from `tabStock Ledger Entry`
+			where voucher_no = %s and item_code = %s and warehouse = %s and is_cancelled = 0""",
+			(documents.get(row.step), row.item_code, row.warehouse),
+		)
+		qty, value = at(figures, {"item_code": row.item_code, "warehouse": row.warehouse})
+		if figures.units(moved[1]) != figures.units(row.difference):
+			out.append(
+				_("{0} changes the value of {1} in {2} by {3} now, and {4} was approved").format(
+					documents.get(row.step),
+					row.item_code,
+					row.warehouse,
+					flt(moved[1], figures.digits),
+					row.difference,
+				)
+			)
+		elif (
+			flt(moved[0], 6)
+			or flt(qty - row.qty, 6)
+			or figures.units(value) != figures.units(row.value_after)
+		):
+			out.append(
+				_("{0} in {1}: {2} worth {3}, and the settlement left {4} worth {5}").format(
+					row.item_code,
+					row.warehouse,
+					flt(qty, 6),
+					flt(value, figures.digits),
+					flt(row.qty, 6),
+					flt(row.value_after, figures.digits),
+				)
+			)
+	return out
 
 
 def all_posted(doc):
@@ -558,6 +686,16 @@ def confirm(name):
 	if wrong := differences(doc):
 		frappe.db.rollback()
 		frappe.throw("<br>".join(wrong), title=_("The books still differ"))
+	figures = settlement.Settlement(doc)
+	if doc.documents:  # they stand in the books since before the period was closed
+		figures.check_reposts()
+	else:
+		figures.check_time()
+	if figures.closed:
+		frappe.db.rollback()
+		frappe.throw(
+			"<br>".join(text for _code, text in figures.closed), title=_("The month cannot be closed now")
+		)
 	doc.db_set({"status": COMPLETED, "findings": None})
 	frappe.db.commit()
 
@@ -595,9 +733,11 @@ def dependents(doc):
 	out = []
 	stands = [row for row in doc.documents if row.document and not row.reversed_on]
 	own = [row.document for row in doc.documents if row.document] or [""]
-	# a settlement that revalued nothing, or no longer does, has no hold on the goods
-	revalued = any(row.document_type == RECONCILIATION for row in stands)
-	places = [(row.item_code, row.warehouse) for row in doc.balances] if revalued else []
+	# only the goods that a document in effect gave another value: a settlement that revalued nothing, no longer does, or did
+	# it in one warehouse and was refused in the next, has no hold on the others
+	revalued = {row.step: row.document for row in stands if row.document_type == RECONCILIATION}
+	places = [(row.item_code, row.warehouse) for row in doc.balances if row.step in revalued]
+	out += unlinked(doc, revalued)
 	if places:
 		later = frappe.db.sql_list(
 			"""select distinct voucher_no from `tabStock Ledger Entry` where company = %s and is_cancelled = 0
@@ -637,6 +777,27 @@ def dependents(doc):
 				settlement.names(n for found in waits.values() for n in found)
 			)
 		)
+	return out
+
+
+def unlinked(doc, revalued):
+	"""Which goods a document valued is on the settlement and on the document itself. Where they differ nobody can tell whose
+	movements to look for, as text."""
+	out = []
+	for step, document in revalued.items():
+		planned = {(row.item_code, row.warehouse) for row in doc.balances if row.step == step}
+		made = set(
+			frappe.db.sql(
+				"select item_code, warehouse from `tabStock Reconciliation Item` where parent = %s", document
+			)
+		)
+		if not made or planned != made:
+			out.append(
+				_("{0} valued other goods than the settlement has for it: {1}").format(
+					document,
+					settlement.names(_("{0} in {1}").format(*place) for place in planned ^ made) or "–",
+				)
+			)
 	return out
 
 
@@ -732,29 +893,92 @@ def finish_reversal(name):
 		doc.db_set({"status": NOT_REVERSED if "Failed" in waits else REVERSING, "findings": text})
 		return frappe.db.commit()
 	figures = settlement.Settlement(doc)
-	wrong = []
-	for row in doc.balances if any(row.document for row in doc.documents) else ():
-		qty, value = at(figures, {"item_code": row.item_code, "warehouse": row.warehouse})
-		if flt(qty - row.qty, 6) or figures.units(value) != figures.units(row.value_before):
-			wrong.append(
-				_(
-					"{0} in {1}: {2} worth {3} after the reversal, and {4} worth {5} before the settlement"
-				).format(
-					row.item_code,
-					row.warehouse,
-					flt(qty, 6),
-					flt(value, figures.digits),
-					flt(row.qty, 6),
-					row.value_before,
-				)
-			)
-	if wrong:
+	if wrong := [*not_restored(doc, figures), *left_behind(doc, figures)]:
 		doc.db_set({"status": NOT_REVERSED, "findings": "\n".join(wrong)})
 		return frappe.db.commit()
 	doc.flags.reversed = True
 	doc.findings = None
 	doc.cancel()
 	frappe.db.commit()
+
+
+def batches_at_approval(doc):
+	"""{(item, warehouse): [(batch, quantity)]} as the approval kept them, see Settlement.read_result."""
+	try:
+		return {(row[0], row[1]): row[5] for row in json.loads(doc.snapshot)["balances"]}
+	except (TypeError, ValueError, KeyError, IndexError):
+		return {}
+
+
+def not_restored(doc, figures):
+	"""How the goods that a document of the settlement valued differ now from what they were before it, as text: quantity,
+	value, and the quantity of every batch, as the approval kept them. Goods whose document was never posted were not
+	touched."""
+	posted = {row.step for row in doc.documents if row.document}
+	kept = batches_at_approval(doc)
+	out = []
+	for row in doc.balances:
+		if row.step not in posted:
+			continue
+		place = row.item_code, row.warehouse
+		qty, value = at(figures, {"item_code": row.item_code, "warehouse": row.warehouse})
+		if flt(qty - row.qty, 6) or figures.units(value) != figures.units(row.value_before):
+			out.append(
+				_(
+					"{0} in {1}: {2} worth {3} after the reversal, and {4} worth {5} before the settlement"
+				).format(*place, flt(qty, 6), flt(value, figures.digits), flt(row.qty, 6), row.value_before)
+			)
+		if place not in kept:
+			out.append(
+				_(
+					"{0} in {1}: what its batches were at the approval is not on record, so it cannot be told whether they are there again"
+				).format(*place)
+			)
+			continue
+		then = {batch: flt(qty, 6) for batch, qty in kept[place]}
+		now = {batch: flt(float(qty), 6) for batch, qty in figures.batches_of(place).items()}
+		out += [
+			_("{0} in {1}, batch {2}: {3} after the reversal, and {4} before the settlement").format(
+				*place, batch, now.get(batch, 0), then.get(batch, 0)
+			)
+			for batch in sorted({*then, *now}, key=cstr)
+			if then.get(batch, 0) != now.get(batch, 0)
+		]
+	return out
+
+
+def left_behind(doc, figures):
+	"""What the documents of the settlement still do to the ledgers after they were taken back, as text. ERPNext keeps the
+	entries of a cancelled document, marked as cancelled or with opposite ones beside them: both come to nothing here."""
+	out = []
+	for row in doc.documents:
+		if not row.document:
+			continue
+		if frappe.db.get_value(row.document_type, row.document, "docstatus") != 2:
+			out.append(
+				_("{0} {1} is not there as a cancelled document").format(_(row.document_type), row.document)
+			)
+		for table, places, amount in (
+			("GL Entry", "account, cost_center", "debit - credit"),
+			("Stock Ledger Entry", "item_code, warehouse", "stock_value_difference"),
+		):
+			for line in frappe.db.sql(
+				f"""select company, concat_ws(' · ', {places}) place, sum({amount}) amount from `tab{table}`
+				where voucher_type = %s and voucher_no = %s and is_cancelled = 0 group by company, {places}""",
+				(row.document_type, row.document),
+				as_dict=True,
+			):
+				if figures.units(line.amount):
+					out.append(
+						_("{0} still has {1} on {2} in {3}, of {4}").format(
+							row.document,
+							figures.money(figures.units(line.amount)),
+							line.place,
+							_(table),
+							line.company,
+						)
+					)
+	return out
 
 
 def follow_up():

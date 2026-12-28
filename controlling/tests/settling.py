@@ -7,7 +7,7 @@ test. Every Factory therefore is a company of its own, with items of its own."""
 import frappe
 from frappe.utils import flt, get_last_day
 
-from controlling import settlement, settlement_posting
+from controlling import channels, settlement, settlement_posting
 
 MAKER, CHECKER = "settle.maker@example.com", "settle.checker@example.com"
 ROLES = {
@@ -90,12 +90,12 @@ def ready():
 	return restore
 
 
-def item(code, batches=False):
+def item(code, batches=False, group="All Item Groups"):
 	if not frappe.db.exists("Item", code):
 		frappe.get_doc(
 			doctype="Item",
 			item_code=code,
-			item_group="All Item Groups",
+			item_group=group,
 			stock_uom="Nos",
 			is_stock_item=1,
 			valuation_method="Moving Average",
@@ -105,11 +105,11 @@ def item(code, batches=False):
 
 
 class Factory:
-	def __init__(self, month="2026-03", batches=False):
+	def __init__(self, month="2026-03", batches=False, name="_Settle {0}"):
 		frappe.set_user("Administrator")
 		self.month = month
 		self.abbr = "S" + frappe.generate_hash(length=5).upper()
-		self.company = f"_Settle {self.abbr}"
+		self.company = name.format(self.abbr)
 		frappe.get_doc(
 			doctype="Company",
 			company_name=self.company,
@@ -143,7 +143,7 @@ class Factory:
 			).insert()
 		self.component("Gas Expense", "Gas")
 		self.item = item(f"_Settle {self.abbr} Goods", batches)
-		self.policy = None
+		self.policy = self.evidence = None
 
 	def n(self, title):
 		return f"{title} - {self.abbr}"
@@ -175,7 +175,27 @@ class Factory:
 			**fields,
 		)
 
-	def make(self, qty=100, materials=1000, loaded=240, day=5, batches=None, account="Overhead Applied"):
+	def goods(self, title, group=None, under="All Item Groups"):
+		"""Another item of the company, in a group of its own."""
+		for name, parent, is_group in ((under, "All Item Groups", 1), (group, under, 0)):
+			if name and not frappe.db.exists("Item Group", name):
+				frappe.get_doc(
+					doctype="Item Group", item_group_name=name, parent_item_group=parent, is_group=is_group
+				).insert()
+		return item(f"_Settle {self.abbr} {title}", group=group or under)
+
+	def make(
+		self,
+		qty=100,
+		materials=1000,
+		loaded=240,
+		day=5,
+		batches=None,
+		account="Overhead Applied",
+		item=None,
+		rows=None,
+	):
+		"""batches: {batch: quantity}, or rows: [quantity], a finished row for each."""
 		self.stock_entry(
 			"Material Receipt",
 			day,
@@ -191,6 +211,7 @@ class Factory:
 				}
 			],
 		)
+		parts = [(None, part) for part in rows] if rows else (batches or {None: qty}).items()
 		rows = [
 			{
 				"item_code": "_Settle Raw",
@@ -199,12 +220,12 @@ class Factory:
 				"cost_center": self.n("Factory"),
 			}
 		]
-		for batch, part in (batches or {None: qty}).items():
+		for batch, part in parts:
 			if batch and not frappe.db.exists("Batch", batch):
 				frappe.get_doc(doctype="Batch", batch_id=batch, item=self.item).insert()
 			rows.append(
 				{
-					"item_code": self.item,
+					"item_code": item or self.item,
 					"qty": part,
 					"t_warehouse": self.n("Goods A"),
 					"is_finished_item": 1,
@@ -225,7 +246,9 @@ class Factory:
 		)
 
 	def prove(self, entry, amount, account="Gas Expense", center="Factory"):
+		"""amount: what was loaded of the account, or {account: what was loaded of it}."""
 		(cost,) = [row for row in entry.additional_costs if row.base_amount]
+		parts = amount if isinstance(amount, dict) else {account: amount}
 		frappe.set_user(MAKER)
 		doc = self.document(
 			"Loading Evidence",
@@ -238,8 +261,9 @@ class Factory:
 					"cost_row": cost.name,
 					"expense_account": self.n(account),
 					"cost_center": self.n(center),
-					"amount": amount,
+					"amount": part,
 				}
+				for account, part in parts.items()
 			],
 		)
 		return self.submit(doc)
@@ -252,32 +276,61 @@ class Factory:
 		frappe.set_user("Administrator")
 		return doc
 
-	def sell(self, qty, day=10, rate=20, batch=None, customer=1, warehouse="Goods A", against=None):
+	def sell(
+		self,
+		qty,
+		day=10,
+		rate=20,
+		batch=None,
+		customer=1,
+		warehouse="Goods A",
+		against=None,
+		kind="Sales Invoice",
+		time="12:00:00",
+		item=None,
+	):
 		row = {
-			"item_code": self.item,
+			"item_code": item or self.item,
 			"qty": qty,
 			"rate": rate,
 			"warehouse": self.n(warehouse),
 			"cost_center": self.n("Main"),
-			"income_account": self.n("Sales"),
 			"expense_account": self.n("Cost of Goods Sold"),
 			**({"batch_no": batch, "use_serial_batch_fields": 1} if batch else {}),
 		}
 		fields = {}
+		if kind == "Sales Invoice":
+			row["income_account"] = self.n("Sales")
+			fields.update(due_date=self.day(day), update_stock=1)
 		if against:
-			row["sales_invoice_item"] = against.items[0].name
-			fields = {"is_return": 1, "return_against": against.name}
+			row[channels.ORIGINAL[kind]] = against.items[0].name
+			fields.update(is_return=1, return_against=against.name)
 		return self.document(
-			"Sales Invoice",
+			kind,
 			customer=f"_Settle Customer {customer}",
 			set_posting_time=1,
 			posting_date=self.day(day),
-			posting_time="12:00:00",
-			due_date=self.day(day),
-			update_stock=1,
+			posting_time=time,
 			items=[row],
 			**fields,
 		)
+
+	def move(self, qty, day=8, source="Goods A", target="Goods B", time="09:00:00"):
+		row = {"item_code": self.item, "qty": qty, "cost_center": self.n("Main")}
+		row.update(s_warehouse=self.n(source), t_warehouse=self.n(target))
+		return self.stock_entry("Material Transfer", day, time, [row])
+
+	def reserve(self, qty, warehouse="Goods A"):
+		"""For a customer who ordered them. Returns the order, whose stock is reserved."""
+		order = self.document(
+			"Sales Order",
+			customer="_Settle Customer 1",
+			transaction_date=self.day(28),
+			delivery_date=self.day(31),
+			items=[{"item_code": self.item, "qty": qty, "rate": 20, "warehouse": self.n(warehouse)}],
+		)
+		order.create_stock_reservation_entries()
+		return order
 
 	def spend(self, amount, account="Gas Expense", center="Factory", day=20):
 		side = ("debit_in_account_currency", "credit_in_account_currency")
@@ -293,6 +346,8 @@ class Factory:
 		)
 
 	def allow(self, sources=("Gas Expense",), reclassify=False, **fields):
+		"""sources: accounts, or {account: what its row says otherwise than the others}."""
+		more = sources if isinstance(sources, dict) else {}
 		frappe.set_user(MAKER)
 		doc = self.document(
 			"Production Settlement Policy",
@@ -307,6 +362,7 @@ class Factory:
 						"cost_center": self.n("Factory"),
 						"basis": "Produced Quantity",
 						"reason": "test",
+						**more.get(account, {}),
 					}
 					for account in sources
 				],
@@ -326,15 +382,15 @@ class Factory:
 		"""100 made of materials of 1,000 with some of the month's gas on them, part of them sold at 20."""
 		self.made = self.make(loaded=loaded, batches=batches)
 		self.sale = self.sell(sold, batch=next(iter(batches), None) if batches else None) if sold else None
-		self.gas = self.spend(actual)
+		self.gas = self.spend(actual) if actual else None
 		self.evidence = self.prove(self.made, loaded) if loaded else None
 		self.allow(**policy)
 		frappe.db.commit()
 		return self
 
-	def settle(self, period_cost=0, approve=True, post=True):
+	def settle(self, period_cost=0, approve=True, post=True, **fields):
 		frappe.set_user(MAKER)
-		doc = self.document("Production Cost Settlement", submit=False, from_date=self.day(1))
+		doc = self.document("Production Cost Settlement", submit=False, from_date=self.day(1), **fields)
 		doc.get_sources()
 		if period_cost:
 			doc.sources[0].update({"period_cost": period_cost, "period_reason": "idle time"})
@@ -373,6 +429,38 @@ class Factory:
 			(self.item, self.n(warehouse)),
 		)
 		return tuple(flt(value, 2) for value in found[0]) if found else (0, 0)
+
+	def books(self):
+		"""Every entry of the company in both ledgers, and what holds its costs and goods, to see that nothing touched them."""
+		return [
+			frappe.db.sql(
+				f"select {fields} from `tab{ledger}` where company = %s order by name", self.company
+			)
+			for ledger, fields in (
+				("GL Entry", "name, account, cost_center, debit, credit, is_cancelled"),
+				(
+					"Stock Ledger Entry",
+					"name, item_code, warehouse, actual_qty, qty_after_transaction, stock_value, is_cancelled",
+				),
+			)
+		]
+
+	def held(self):
+		"""How many claims of its settlements are in force."""
+		return frappe.db.sql(
+			"""select count(*) from `tabProduction Settlement Claim` c join `tabProduction Cost Settlement` s on s.name = c.parent
+			where s.company = %s and ifnull(c.active_key, '') != ''""",
+			self.company,
+		)[0][0]
+
+	def made_by_settlements(self):
+		return sum(
+			frappe.db.count(kind, {"company": self.company, "docstatus": ("<", 3), **more})
+			for kind, more in (
+				("Stock Reconciliation", {}),
+				("Journal Entry", {"user_remark": ("like", "%PCS-%")}),
+			)
+		)
 
 	def balance(self, account):
 		return flt(

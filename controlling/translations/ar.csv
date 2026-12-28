@@ -1220,9 +1220,30 @@ Weight of Each Receipt,وزن لكل إيصال
 Weight or Amount,الوزن أو المبلغ
 Weights and Amounts,الأوزان والمبالغ
 Weights and Amounts of the Receipts,أوزان ومبالغ الإيصالات
-"Weights, row {0}: a value is not less than nothing",الأوزان، الصف {0}: القيمة لا تقل عن صفر
 "Weights, row {0}: {1}",الأوزان، الصف {0}: {1}
-"Weights, row {0}: {1} already has a value for {2}",الأوزان، الصف {0}: {1} له قيمة بالفعل من أجل {2}
+a value is not less than nothing,القيمة لا تقل عن صفر
+{0} on {1}: these receipts take nothing of it: {2},{0} على {1}: هذه الإيصالات لا تأخذ منه شيئًا: {2}
+"{0} already has a value for {1}, in row {2}",{0} له قيمة بالفعل من {1}، في الصف {2}
+Line {0}: {1},السطر {0}: {1}
+{0} on {1} is no cost of this settlement,{0} على {1} ليس من تكاليف هذه التسوية
+"{0} on {1} is divided by {2}, which takes no value of a receipt",{0} على {1} يُوزَّع على أساس {2}، ولا يأخذ قيمة لكل إيصال
+{0} finds no receipt of this month it may belong to,{0} لا يطابق أي إيصال إنتاج في هذا الشهر
+"{0} made none of {1}, the only goods {2} belongs to",{0} لم ينتج شيئًا من {1}، وهي وحدها المنتجات التي يخصها {2}
+"{0}, {1}, {2} on {3}: {4} was loaded but no actual expense entry was found. Check the ledger before settlement.",{0}، {1}، {2} على {3}: تم تحميل {4} ولا يوجد قيد مصروف فعلي. راجع دفتر الأستاذ قبل التسوية.
+The month cannot be closed now,لا يمكن إقفال الشهر الآن
+"{0} in {1}, batch {2}: {3} after the reversal, and {4} before the settlement",{0} في {1}، التشغيلة {2}: {3} بعد العكس، و{4} قبل التسوية
+"{0} in {1}: what its batches were at the approval is not on record, so it cannot be told whether they are there again",{0} في {1}: أرصدة التشغيلات وقت الاعتماد غير محفوظة، فلا يمكن التأكد من رجوعها
+{0} {1} is not there as a cancelled document,{0} {1} غير موجود كمستند ملغى
+"{0} still has {1} on {2} in {3}, of {4}",{0} ما زال له {1} على {2} في {3}، في {4}
+{0}: there is no value. Write 0 for a receipt that takes nothing.,{0}: لا توجد قيمة. اكتب 0 للإيصال الذي لا يأخذ شيئًا.
+"{0}: {1} is no number that can be read in only one way. Write it as 1234.5, with a point before the decimals and nothing between the thousands, and not less than 0.",{0}: {1} ليس رقمًا يُقرأ بطريقة واحدة. اكتبه بالشكل 1234.5: نقطة قبل الكسور، وبلا فاصل للآلاف، ولا يقل عن 0.
+"{0} is not written as this page reads a number, so it was not taken. Write it as {1}, with nothing between the thousands and no more than {2} decimals, or import it from a file.",{0} ليس مكتوبًا بالشكل الذي تقرأ به هذه الصفحة الأرقام، فلم يؤخذ. اكتبه بالشكل {1}، بلا فاصل بين الآلاف وبما لا يزيد عن {2} خانات عشرية، أو استورده من ملف.
+{0}: {1} is too large or too small to be kept,{0}: {1} أكبر أو أصغر مما يمكن حفظه
+"Line {0}: its cells do not fit the columns of the first line. A comma in a number parts it in two: write 0.5, not 0,5.","السطر {0}: خلاياه لا تطابق أعمدة السطر الأول. الفاصلة داخل الرقم تقسمه إلى خليتين: اكتب 0.5 وليس 0,5."
+Line {0},السطر {0}
+Line {0}: {1} is missing,السطر {0}: {1} غير مكتوب
+"Weights, row {0}",الأوزان، الصف {0}
+Nothing was imported,لم يُستورد شيء
 What Changed Since the Approval,ما تغير منذ الاعتماد
 What It Holds,ما تحجزه
 What It Was Tested On,ما اختُبر عليه
@@ -1254,7 +1275,6 @@ more left the warehouse than it held,خرج من المستودع أكثر مم�
 {0} differences,{0} فروق
 {0} does not keep its stock in the ledger,{0} لا تمسك مخزونها في الأستاذ
 "{0} does not keep its stock in the ledger, so there is no value to settle",{0} لا تمسك مخزونها في الأستاذ، فلا توجد قيمة تُسوّى
-{0} finds no receipt it may belong to,{0} لا يجد إيصالًا يمكن أن يخصه
 "{0} fits several rows of the entry: name the item, the batch or the row",{0} يطابق أكثر من صف في المستند: حدد الصنف أو التشغيلة أو الصف
 "{0} gave cost of these sources to the goods it was spent on, so it is not allocated again. Of a cost it kept for the period, what was released there may be.",أعطت {0} تكلفة من هذه المصادر للبضاعة التي صُرفت عليها، فلا توزَّع مرة أخرى. وما أُبقي منها على الفترة لا يوزَّع إلا ما أُفرج عنه منه.
 "{0} gave the cost of {1} on {2} in this month to the goods it was spent on, so this row cannot belong to a sale as well. Reverse it first.",أعطت {0} تكلفة {1} على {2} في هذا الشهر للبضاعة التي صُرفت عليها، فلا يمكن أن يخص هذا الصف بيعًا أيضًا. اعكسها أولًا.
@@ -1342,3 +1362,22 @@ Source,التكلفة,Production Settlement Claim
 Batch,التشغيلة,Production Settlement Receipt
 Batches,التشغيلات,Production Settlement Balance
 Batch,التشغيلة,Production Settlement Basis
+"A value is kept with {0} decimals, and these would become others:",تُحفظ القيمة بـ {0} منازل عشرية، وهذه القيم ستتغير عند حفظها:
+"Marked as Needs Review, and the figures still go with the books. See there what changed, and confirm the review: {0}",حالتها «تحتاج مراجعة»، وأرقامها ما زالت مطابقة للدفاتر. راجع ما تغيّر داخلها ثم أكّد المراجعة: {0}
+No total: this is not all of it,لا يوجد إجمالي: المعروض غير مكتمل
+Something else still stops the settlement. It is written on the page.,ما زال هناك مانع آخر يوقف التسوية، وهو مكتوب في الصفحة.
+"The books changed after the approval of these settlements, so their figures are not shown and the rest is not complete. Compare With the Books on the settlement shows every change:",تغيرت الدفاتر بعد اعتماد هذه التسويات، فلم تُعرض أرقامها، والمعروض غير مكتمل. «مقارنة بالدفاتر» داخل التسوية تبيّن كل تغيير:
+"The file has values under {0}, which is no column of this table. Correct the heading, or take the column out. The columns are: {1}.",في الملف قيم تحت العنوان {0}، وهو ليس من أعمدة هذا الجدول. صحح العنوان أو احذف العمود. الأعمدة هي: {1}.
+"Weights count only beside each other: multiply every weight of the same cost by {0}, as shown here. An amount has the decimals of the currency.",الأوزان تُقاس ببعضها فقط: اضرب كل أوزان نفس التكلفة في {0} كما هو موضح هنا. أما المبلغ فمنازله العشرية هي منازل العملة.
+Weights count only beside each other: write whole numbers in the same proportion for the same cost. An amount has the decimals of the currency.,الأوزان تُقاس ببعضها فقط: اكتب أعدادًا صحيحة بنفس النسبة لنفس التكلفة. أما المبلغ فمنازله العشرية هي منازل العملة.
+Why It Is Not Shown,سبب عدم العرض
+what the books were at the approval is not on record,ما كانت عليه الدفاتر وقت الاعتماد غير مسجل
+{0} came after the approval,حركة سُجلت بعد الاعتماد: {0}
+"{0} changes the value of {1} in {2} by {3} now, and {4} was approved",{0} يغيّر الآن قيمة {1} في {2} بمقدار {3}، والمعتمد {4}
+{0} in {1},{0} في {1}
+{0} is no longer in effect,حركة أُلغيت بعد الاعتماد: {0}
+{0} is not shown,{0} غير معروضة
+{0} is not what it was at the approval,حركة تغيّرت بعد الاعتماد: {0}
+{0} valued other goods than the settlement has for it: {1},{0} أعاد تقييم أرصدة غير المسجلة له في التسوية: {1}
+{0} worth {1},{0} بقيمة {1}
+{0}: {1} is too large to be kept,{0}: {1} أكبر من أن يُحفظ

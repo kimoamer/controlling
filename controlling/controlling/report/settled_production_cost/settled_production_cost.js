@@ -25,7 +25,7 @@
 		],
 		formatter(value, row, column, data, default_formatter) {
 			const html = default_formatter(value, row, column, data);
-			if (data?.is_wrong) return `<span class="text-danger">${html}</span>`;
+			if (data?.is_wrong) return `<span class="text-danger"${column.fieldname === "why" ? ` title="${frappe.utils.escape_html(value ?? "")}"` : ""}>${html}</span>`;
 			return data?.is_total ? `<b>${html}</b>` : html;
 		},
 	};
