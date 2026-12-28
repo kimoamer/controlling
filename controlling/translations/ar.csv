@@ -1362,9 +1362,14 @@ Source,التكلفة,Production Settlement Claim
 Batch,التشغيلة,Production Settlement Receipt
 Batches,التشغيلات,Production Settlement Balance
 Batch,التشغيلة,Production Settlement Basis
+"A value is kept with {0} decimals, and these would become others:",تُحفظ القيمة بـ {0} منازل عشرية، وهذه القيم ستتغير عند حفظها:
 "Marked as Needs Review, and the books say again what was approved. Confirm the review there: {0}",حالتها «تحتاج مراجعة»، والدفاتر عادت مطابقة لما اعتُمد. أكّد المراجعة داخلها: {0}
 No total: this is not all of it,لا يوجد إجمالي: المعروض غير مكتمل
+Something else still stops the settlement. It is written on the page.,ما زال هناك مانع آخر يوقف التسوية، وهو مكتوب في الصفحة.
 "The books changed after the approval of these settlements, so their figures are not shown and the rest is not complete. Compare With the Books on the settlement shows every change:",تغيرت الدفاتر بعد اعتماد هذه التسويات، فلم تُعرض أرقامها، والمعروض غير مكتمل. «مقارنة بالدفاتر» داخل التسوية تبيّن كل تغيير:
+"The file has values under {0}, which is no column of this table. Correct the heading, or take the column out. The columns are: {1}.",في الملف قيم تحت العنوان {0}، وهو ليس من أعمدة هذا الجدول. صحح العنوان أو احذف العمود. الأعمدة هي: {1}.
+"Weights count only beside each other: multiply every weight of the same cost by {0}, as shown here. An amount has the decimals of the currency.",الأوزان تُقاس ببعضها فقط: اضرب كل أوزان نفس التكلفة في {0} كما هو موضح هنا. أما المبلغ فمنازله العشرية هي منازل العملة.
+Weights count only beside each other: write whole numbers in the same proportion for the same cost. An amount has the decimals of the currency.,الأوزان تُقاس ببعضها فقط: اكتب أعدادًا صحيحة بنفس النسبة لنفس التكلفة. أما المبلغ فمنازله العشرية هي منازل العملة.
 Why It Is Not Shown,سبب عدم العرض
 what the books were at the approval is not on record,ما كانت عليه الدفاتر وقت الاعتماد غير مسجل
 {0} came after the approval,{0} سُجِّل بعد الاعتماد
@@ -1375,3 +1380,4 @@ what the books were at the approval is not on record,ما كانت عليه ال
 {0} is not what it was at the approval,{0} تغيّر عمّا كان عليه وقت الاعتماد
 {0} valued other goods than the settlement has for it: {1},{0} أعاد تقييم أرصدة غير المسجلة له في التسوية: {1}
 {0} worth {1},{0} بقيمة {1}
+{0}: {1} is too large to be kept,{0}: {1} أكبر من أن يُحفظ

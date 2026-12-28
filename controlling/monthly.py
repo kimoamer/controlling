@@ -11,6 +11,7 @@ import io
 import math
 import re
 from collections import defaultdict
+from decimal import Decimal
 from fractions import Fraction
 from itertools import chain
 
@@ -1151,7 +1152,24 @@ def read_whole_file(name, content, doctype, columns, needed, numbers):
 	first = lines[0][1]
 	heads = read_heads(first, doctype, columns, needed)
 	labels = {df.fieldname: df.label for df in frappe.get_meta(doctype).fields}
-	out = []
+	# what stands under a heading nobody knows would be left out, and the rest of its line taken for the whole of it
+	unknown = [
+		cstr(title).strip()
+		for place, title in enumerate(first)
+		if cstr(title).strip()
+		and not heads[place]
+		and any(cstr(cells[place]).strip() for _line, cells in lines[1:] if place < len(cells))
+	]
+	if unknown:
+		frappe.throw(
+			_(
+				"The file has values under {0}, which is no column of this table. Correct the heading, or take the column out. The columns are: {1}."
+			).format(
+				", ".join(escape_html(title[:SHOWN_OF_TEXT]) for title in unknown),
+				", ".join(_(labels[field]) for field in columns),
+			)
+		)
+	out, written = [], defaultdict(list)
 	for line, cells in lines[1:]:
 		if len(cells) != len(first) or any(
 			cstr(cell).strip() for head, cell in zip(first, cells, strict=True) if not cstr(head).strip()
@@ -1164,44 +1182,98 @@ def read_whole_file(name, content, doctype, columns, needed, numbers):
 		row = {}
 		for field, value in zip(heads, cells, strict=True):
 			if field in numbers:
-				row[field] = plain_number(value, _("Line {0}").format(line))
+				where = _("Line {0}").format(line)
+				written[field].append((where, as_written(value, where)))
 			elif field and (text := as_text(value)):
 				row[field] = text
 			elif field in needed:
 				frappe.throw(_("Line {0}: {1} is missing").format(line, _(labels[field])))
 		out.append((line, row))
+	for field, found in written.items():
+		for (_line, row), number in zip(out, as_kept(found), strict=True):
+			row[field] = number
 	return out
 
 
 PLAIN_NUMBER = re.compile(r"[0-9]+(\.[0-9]+)?")
 DECIMALS, TOO_LARGE = 9, 10**12  # what a Float field keeps in the database
 SHOWN_OF_TEXT = 60
+SHOWN_LOST = 10
 
 
-def plain_number(value, where):
+def plain_numbers(found):
+	"""The numbers of [(where, value)], for a table or a file: each as it was written, or none of them."""
+	return as_kept([(where, as_written(value, where)) for where, value in found])
+
+
+def as_written(value, where):
 	"""The number that was written, zero included, when there is only one way to read it. Frappe leaves commas out of a text
 	and takes for zero what is no number: here either would change what goods cost, and the total would still be right."""
 	text = cstr(value).strip()
 	if not text:
 		frappe.throw(_("{0}: there is no value. Write 0 for a receipt that takes nothing.").format(where))
+	number = None
 	if isinstance(value, float):
-		number = value if math.isfinite(value) and value >= 0 else None
-	else:  # a whole number reads as its own digits
-		number = float(text) if PLAIN_NUMBER.fullmatch(text) else None
+		if math.isfinite(value) and value >= 0:
+			number = Decimal(repr(value))
+			if number != Decimal(repr(round(value, DECIMALS))):
+				# a sum in a sheet may end in ...0004, behind the fifteen digits that Excel itself shows
+				number = Decimal(f"{value:.15g}")
+	elif PLAIN_NUMBER.fullmatch(text):
+		number = Decimal(text)
 	if number is None:
 		frappe.throw(
 			_(
 				"{0}: {1} is no number that can be read in only one way. Write it as 1234.5, with a point before the decimals and nothing between the thousands, and not less than 0."
 			).format(where, escape_html(text[:SHOWN_OF_TEXT]))
 		)
-	kept = round(float(number), DECIMALS)
-	if kept >= TOO_LARGE or (number and not kept):
-		frappe.throw(
-			_("{0}: {1} is too large or too small to be kept").format(
-				where, escape_html(text[:SHOWN_OF_TEXT])
-			)
+	if number >= TOO_LARGE:
+		frappe.throw(_("{0}: {1} is too large to be kept").format(where, escape_html(text[:SHOWN_OF_TEXT])))
+	return number
+
+
+def as_kept(written):
+	"""The numbers of [(where, Decimal)] as the database keeps them. Where that is another number the proportion between the
+	values would change without a word: all of them are named, with whole numbers in the same proportion."""
+	kept = [round(float(number), DECIMALS) for _where, number in written]
+	lost = [
+		(where, number)
+		for (where, number), now in zip(written, kept, strict=True)
+		if number != Decimal(repr(now))
+	]
+	if not lost:
+		return kept
+	times = 10 ** max(-number.normalize().as_tuple().exponent for _where, number in lost)
+	fits = max(number for _where, number in written) * times < TOO_LARGE
+	shown = [
+		f"{where}: {as_text_of(number)}" + (f" → {as_text_of(number * times)}" if fits else "")
+		for where, number in lost[:SHOWN_LOST]
+	]
+	if len(lost) > SHOWN_LOST:
+		shown.append(_("{0} more").format(len(lost) - SHOWN_LOST))
+	advice = (
+		_(
+			"Weights count only beside each other: multiply every weight of the same cost by {0}, as shown here. An amount has the decimals of the currency."
+		).format(f"{times:,}")
+		if fits
+		else _(
+			"Weights count only beside each other: write whole numbers in the same proportion for the same cost. An amount has the decimals of the currency."
 		)
-	return kept
+	)
+	frappe.throw(
+		"<br>".join(
+			[
+				_("A value is kept with {0} decimals, and these would become others:").format(DECIMALS),
+				*shown,
+				advice,
+			]
+		)
+	)
+
+
+def as_text_of(number):
+	"""All its digits, not 1.4E-9."""
+	return f"{number.normalize():f}"
 
 
 def template(sources):

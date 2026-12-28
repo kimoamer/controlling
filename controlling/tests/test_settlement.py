@@ -1098,9 +1098,6 @@ class TestWeights(SettlementCase):
 	def test_who_takes_nothing_is_said_before_the_approval(self):
 		factory = self.month()
 		doc = self.draft(factory)
-		# a receipt that was loaded has to be there, be it with nothing; one that was not may be left out
-		doc = self.bring(doc, self.text([self.row(factory, factory.second, "1")]))
-		self.assertEqual((doc.status, problems(doc)), ("Blocked", {"BASIS_MISSING"}))
 		for rows in (
 			[self.row(factory, factory.first, "1")],
 			[self.row(factory, factory.first, "1"), self.row(factory, factory.second, "0")],
@@ -1111,19 +1108,195 @@ class TestWeights(SettlementCase):
 				self.assertIn(factory.second.name, doc.notes or "")
 				self.assertNotIn(factory.first.name, doc.notes)
 
-	def test_amounts_are_of_the_whole_cost(self):
-		factory = self.month(basis="Amount of Each Receipt")
-		doc = self.draft(factory)
-
-		def bring(one, other):
-			rows = [self.row(factory, factory.first, one), self.row(factory, factory.second, other)]
-			return self.bring(doc, self.text(rows))
-
-		self.assertEqual(problems(bring("100", "60")), {"BASIS_TOTAL"})  # 160 is only what was not loaded yet
-		self.assertEqual(problems(bring("300", "99.99")), {"BASIS_TOTAL"})
-		self.assertEqual(
-			self.shares(bring("300", "100")), {factory.first.name: 300, factory.second.name: 100}
+	def kept(self, doc):
+		"""The table and all that came out of it, as somebody finds them who opens the draft again."""
+		doc = frappe.get_doc(doc.doctype, doc.name)
+		return (
+			[(row.name, row.idx, row.stock_entry, row.value) for row in doc.basis],
+			[(row.stock_entry, row.weight, row.eligible, row.difference) for row in doc.receipts],
+			(doc.status, doc.problems, doc.notes, doc.total_difference),
 		)
+
+	def test_a_file_that_cannot_divide_the_cost_leaves_the_table_as_it_was(self):
+		"""Until 0.14.1 it took the place of the good table, was called imported, and the settlement was blocked by it."""
+		for basis, good, wrong in (
+			(
+				"Amount of Each Receipt",
+				("300", "100"),
+				((("100", "60"), "160", "400"), (("300", "99.99"), "399.99"), (("300", "100.001"), "400")),
+			),
+			# a receipt that was loaded has to be there, be it with nothing; one that was not may be left out
+			(
+				"Weight of Each Receipt",
+				("3", "1"),
+				(((None, "1"), "first"), (("0", "0"), "adds up to nothing")),
+			),
+		):
+			factory = self.month(basis=basis)
+			doc = self.draft(factory)
+
+			def bring(values, factory=factory, doc=doc):
+				rows = [
+					self.row(factory, entry, value)
+					for entry, value in zip((factory.first, factory.second), values, strict=True)
+					if value is not None
+				]
+				return self.bring(doc, self.text(rows))
+
+			for title, before in (("no table yet", None), ("a good table", good)):
+				if before:
+					doc = bring(before)
+					self.assertEqual(doc.status, "Ready", doc.problems)
+					self.assertEqual(self.shares(doc), {factory.first.name: 300, factory.second.name: 100})
+				kept = self.kept(doc)
+				for values, *words in wrong:
+					with self.subTest(title, basis=basis, values=values):
+						words = [factory.first.name if word == "first" else word for word in words]
+						self.refused(lambda values=values, bring=bring: bring(values), *words)
+						self.assertEqual(self.kept(doc), kept)
+
+	def test_a_good_file_is_taken_whatever_else_is_in_the_way(self):
+		"""The time of the closing, a cost with no entry, a key figure that is not there: none of it is of the file."""
+		factory = self.month()
+		doc = self.draft(factory)
+		good = [self.row(factory, factory.first, "3"), self.row(factory, factory.second, "1")]
+		with patch("controlling.settlement.now_datetime", return_value=get_datetime(factory.day(31))):
+			doc = self.bring(doc, self.text(good))
+		self.assertEqual((doc.status, self.shares(doc)[factory.first.name]), ("Preview Only", 300))
+		figure = frappe.get_doc(
+			doctype="Statistical Key Figure",
+			figure_name=f"_Settle {factory.abbr}",
+			unit="Hour",
+			target_type="Item",
+		).insert()
+		with self.subTest("another cost has no values"):
+			factory = self.month(
+				**{
+					"Power Expense": {
+						"basis": "Key Figure",
+						"key_figure": figure.name,
+						"capitalize_unloaded": 1,
+					}
+				}
+			)
+			factory.spend(100, account="Power Expense")
+			frappe.db.commit()
+			doc = self.draft(factory)
+			good = [self.row(factory, factory.first, "3"), self.row(factory, factory.second, "1")]
+			doc = self.bring(doc, self.text(good))
+			self.assertEqual((doc.status, problems(doc)), ("Blocked", {"KEY_FIGURE"}))
+			self.assertEqual([row.value for row in doc.basis], [3, 1])
+		with self.subTest("the expense is not there"):
+			factory = self.month()
+			factory.gas.reload().cancel()
+			frappe.db.commit()
+			doc = self.draft(factory)
+			good = [self.row(factory, factory.first, "3"), self.row(factory, factory.second, "1")]
+			doc = self.bring(doc, self.text(good))
+			self.assertEqual((doc.status, problems(doc)), ("Blocked", {"MISSING_ACTUAL"}))
+			self.assertEqual([row.value for row in doc.basis], [3, 1])
+
+	def test_a_file_without_a_policy(self):
+		factory = self.month()
+		doc = self.draft(factory)
+		good = [self.row(factory, factory.first, "3"), self.row(factory, factory.second, "1")]
+		doc = self.bring(doc, self.text(good))
+		kept = self.kept(doc)
+		frappe.db.set_value("Production Settlement Policy", factory.policy.name, "docstatus", 2)
+		frappe.db.commit()
+		good[0][-1] = "1"
+		self.refused(lambda: self.bring(doc, self.text(good)), factory.policy.name, "not an approved policy")
+		self.assertEqual(self.kept(doc), kept)
+
+	def test_a_heading_nobody_knows(self):
+		"""`item_cod` is no `item_code`: the wrong item under it was left out, and the entry alone found a receipt."""
+		factory = self.month()
+		doc = self.draft(factory)
+		first, second = factory.first, factory.second
+		doc = self.bring(doc, self.text([self.row(factory, first, "3"), self.row(factory, second, "1")]))
+		kept = self.kept(doc)
+		heads = ["item_cod" if head == "item_code" else head for head in COLUMNS]
+		self.assertNotEqual(heads, list(COLUMNS))
+		rows = [self.row(factory, first, "1", item="_Settle Raw"), self.row(factory, second, "1", item="")]
+		self.refused(lambda: self.bring(doc, self.text(rows, heads)), "item_cod")
+		from openpyxl import Workbook
+
+		out, workbook = io.BytesIO(), Workbook()
+		for row in (heads, *rows):
+			workbook.active.append([cell or None for cell in row])
+		workbook.save(out)
+		self.refused(lambda: self.bring(doc, out.getvalue(), "weights.xlsx"), "item_cod")
+		self.assertEqual(self.kept(doc), kept)
+		# with nothing under it nothing is lost
+		for row in rows:
+			row[heads.index("item_cod")] = ""
+		doc = self.bring(doc, self.text(rows, heads))
+		self.assertEqual(self.shares(doc), {first.name: 200, second.name: 200})
+		(row,) = monthly.read_file(
+			"x.csv", "row_id,expense_account,source_cost_center,value,note\n1,a,b,2,whatever"
+		)
+		self.assertEqual(row["value"], 2)
+
+	def test_a_weight_that_nine_decimals_do_not_keep(self):
+		"""14 and 6 of a tenth of a billionth were kept as one each: 200 and 200 instead of 280 and 120."""
+		from openpyxl import Workbook
+
+		factory = self.month()
+		doc = self.draft(factory)
+		first, second = factory.first, factory.second
+
+		def csv_of(one, other):
+			rows = [self.row(factory, first, one), self.row(factory, second, other)]
+			return self.text(rows), "weights.csv"
+
+		def excel_of(one, other):
+			out, workbook = io.BytesIO(), Workbook()
+			for row in (COLUMNS, self.row(factory, first, one), self.row(factory, second, other)):
+				workbook.active.append([cell if cell != "" else None for cell in row])
+			workbook.save(out)
+			return out.getvalue(), "weights.xlsx"
+
+		doc = self.bring(doc, *csv_of("3", "1"))
+		kept = self.kept(doc)
+		for title, file in (
+			("csv", csv_of("0.0000000014", "0.0000000006")),
+			("excel", excel_of(0.0000000014, 0.0000000006)),
+			("excel, as text", excel_of("0.0000000014", "0.0000000006")),
+		):
+			with self.subTest(title):
+				words = ("Line 2", "0.0000000014", "14", "Line 3", "0.0000000006", "6")
+				self.refused(lambda file=file: self.bring(doc, *file), *words)
+				self.assertEqual(self.kept(doc), kept)
+		for one, other in (("1.0000000001", "1"), ("1", "0.3333333333"), ("123456789.123456789", "1")):
+			with self.subTest(one=one, other=other):
+				self.refused(lambda one=one, other=other: self.bring(doc, *csv_of(one, other)), "Line ")
+				self.assertEqual(self.kept(doc), kept)
+		for one, other, shares in (
+			("14", "6", (280, 120)),
+			("1.40000000000000", "0.600000000000", (280, 120)),  # zeros at the end change nothing
+			("0.000000014", "0.000000006", (280, 120)),
+			("0.700000000", "0.3", (280, 120)),
+		):
+			with self.subTest(one=one, other=other):
+				doc = self.bring(doc, *csv_of(one, other))
+				self.assertEqual(self.shares(doc), {first.name: shares[0], second.name: shares[1]})
+		# a sum in a sheet ends in ...0004: that is not in the fifteen digits Excel itself shows
+		doc = self.bring(doc, *excel_of(0.1 + 0.2, 0.1))
+		self.assertEqual([row.value for row in doc.basis], [0.3, 0.1])
+		self.assertEqual(self.shares(doc), {first.name: 300, second.name: 100})
+
+	def test_a_draft_that_is_opened_and_saved_again(self):
+		factory = self.month()
+		doc = self.draft(factory)
+		rows = [self.row(factory, factory.first, "0.123456789"), self.row(factory, factory.second, "0.3")]
+		doc = self.bring(doc, self.text(rows))
+		kept = self.kept(doc)
+		self.assertEqual([row[-1] for row in kept[0]], [0.123456789, 0.3])
+		for _again in range(2):
+			frappe.set_user(MAKER)
+			frappe.get_doc(json.loads(frappe.get_doc(doc.doctype, doc.name).as_json())).save()
+			frappe.db.commit()
+			self.assertEqual(self.kept(doc), kept)
 
 	def test_rows_written_by_hand_or_by_another_program(self):
 		factory = self.month()
@@ -1141,7 +1314,19 @@ class TestWeights(SettlementCase):
 			frappe.set_user("Administrator")
 			return saved.reload()
 
-		for value in ("0,5", "", None, "NaN", float("nan"), float("inf"), -1, "x", True):
+		for value in (
+			"0,5",
+			"",
+			None,
+			"NaN",
+			float("nan"),
+			float("inf"),
+			-1,
+			"x",
+			True,
+			"0.0000000006",
+			6e-10,
+		):
 			with self.subTest(value=value):
 				self.refused(lambda value=value: save(value), "row 2")
 				self.assertEqual(doc.reload().basis, [])

@@ -152,8 +152,15 @@
 			make_attachments_public: false,
 			restrictions: { allowed_file_types: [".csv", ".xlsx"], max_number_of_files: 1 },
 			on_success: async (file) => {
-				const count = await run(frm, "import_basis", { file_url: file.file_url });
-				frappe.show_alert({ message: __("{0} rows imported", [count]), indicator: "green" });
+				// what is wrong with the file is in the message of the server, in red: nothing is added to it here
+				const count = await run(frm, "import_basis", { file_url: file.file_url }).catch(() => null);
+				if (count === null) return;
+				const blocked = frm.doc.status === "Blocked";
+				frappe.show_alert({
+					message: [__("{0} rows imported", [count]),
+						...(blocked ? [__("Something else still stops the settlement. It is written on the page.")] : [])].join("<br>"),
+					indicator: blocked ? "orange" : "green",
+				}, blocked ? 15 : 7);
 			},
 		}), __("Weights and Amounts"));
 	};

@@ -61,8 +61,10 @@ class ProductionCostSettlement(Document):
 
 	def validate(self):
 		settlement.refuse_limited(self.company)
-		for row in self.basis:  # before Frappe makes a number of whatever the page or another program sent
-			row.value = monthly.plain_number(row.value, _("Weights, row {0}").format(row.idx))
+		# before Frappe makes a number of whatever the page or another program sent
+		values = [(_("Weights, row {0}").format(row.idx), row.value) for row in self.basis]
+		for row, value in zip(self.basis, monthly.plain_numbers(values), strict=True):
+			row.value = value
 		stored = self.get_doc_before_save()
 		for field in OWN:
 			self.set(field, stored.get(field) if stored else None)
@@ -301,7 +303,8 @@ class ProductionCostSettlement(Document):
 	@frappe.whitelist()
 	def import_basis(self, file_url):
 		"""Put the rows of an attached file in the place of the weights and amounts entered: all of them, or none when one does
-		not name a cost of this settlement and one of its receipts. The table stays as it was then."""
+		not name a cost of this settlement and one of its receipts, or when they cannot divide the costs they are for. The
+		table stays as it was then. What is in the way for another reason is no fault of the file, and is said on the page."""
 		self.check_permission("write")
 		self.check_draft()
 		file = frappe.get_doc(
@@ -322,13 +325,11 @@ class ProductionCostSettlement(Document):
 			for line, row in rows:
 				self.append("basis", row).flags.line = line
 			figures = settlement.compute(self)
-			if not figures.policy or figures.wrong_rows:
-				frappe.throw(
-					"<br>".join(
-						map(escape_html, figures.wrong_rows or [text for _code, text in figures.problems])
-					),
-					title=_("Nothing was imported"),
-				)
+			wrong = [*figures.wrong_rows, *figures.wrong_shares]
+			if not figures.policy:
+				wrong += [text for _code, text in figures.problems]
+			if wrong:
+				frappe.throw("<br>".join(map(escape_html, wrong)), title=_("Nothing was imported"))
 			self.save()
 		except Exception:
 			self.basis = before

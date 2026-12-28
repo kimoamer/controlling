@@ -97,6 +97,8 @@ class Settlement:
 		self.currency = frappe.get_cached_value("Company", self.company, "default_currency")
 		self.digits = coverage.currency_precision(self.currency)
 		self.found, self.shut, self.notes = [], [], []
+		# what is wrong with the values that were entered or imported: rows that fit nowhere, and costs they cannot divide
+		self.wrong_rows, self.wrong_shares = [], []
 		self.sources, self.receipts, self.balances, self.sales, self.steps = {}, {}, [], [], []
 		self.entries, self.costs, self.movements, self.documents = [], [], [], []
 		self.route, self.items, self.ledger, self.again = None, [], [], False
@@ -119,6 +121,12 @@ class Settlement:
 
 	def problem(self, code, text):
 		self.found.append((code, text))
+
+	def cannot_divide(self, source, code, text):
+		"""The basis does not divide the cost. Where it was entered or imported, it is the table that is wrong."""
+		self.problem(code, text)
+		if source.basis in OWN_VALUES:
+			self.wrong_shares.append(text)
 
 	def close(self, code, text):
 		self.shut.append((code, text))
@@ -658,7 +666,8 @@ class Settlement:
 				continue
 			missing = [r for r in self.receipts.values() if r.loaded.get(key) and r.name not in weights]
 			if missing:
-				self.problem(
+				self.cannot_divide(
+					source,
 					"BASIS_MISSING",
 					_(
 						"{0} on {1}: the basis leaves out receipts that carry some of it: {2}. Give them a value, nothing included."
@@ -666,7 +675,9 @@ class Settlement:
 				)
 				continue
 			if source.eligible and not any(weights.values()):
-				self.problem("NO_BASIS", _("{0} on {1}: the basis adds up to nothing").format(*key))
+				self.cannot_divide(
+					source, "NO_BASIS", _("{0} on {1}: the basis adds up to nothing").format(*key)
+				)
 				continue
 			loaded = {name: r.loaded.get(key, 0) for name, r in self.receipts.items() if name in weights}
 			source.weights, source.differences = (
@@ -757,7 +768,7 @@ class Settlement:
 	def read_basis(self):
 		"""Every value entered or imported for a receipt, looked at once and before any cost is divided: which cost it is of,
 		and which receipt. A row that fits nowhere stops the settlement, it is never left out."""
-		self.given, self.wrong_rows, seen = {key: {} for key in self.sources}, [], {}
+		self.given, seen = {key: {} for key in self.sources}, {}
 		inside = {}
 		for row in self.doc.basis:
 			key = row.expense_account, row.cost_center
@@ -822,7 +833,8 @@ class Settlement:
 		if source.basis == AMOUNT:
 			total = sum(self.units(float(value)) for value in out.values())
 			if total != source.eligible or any(value * 10**self.digits % 1 for value in out.values()):
-				self.problem(
+				self.cannot_divide(
+					source,
 					"BASIS_TOTAL",
 					_("{0} on {1}: the amounts of the receipts come to {2}, and {3} belongs to goods").format(
 						*source.key, self.money(total), self.money(source.eligible)
