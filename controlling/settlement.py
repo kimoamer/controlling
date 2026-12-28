@@ -650,8 +650,10 @@ class Settlement:
 						"{0}, {1}, {2} on {3}: {4} was loaded but no actual expense entry was found. Check the ledger before settlement."
 					).format(self.company, self.from_date, *key, self.money(source.loaded)),
 				)
+				self.check_values(source)
 				continue
 			if not source.loaded and not source.eligible:
+				self.check_values(source)
 				continue
 			if not source.loaded and not source.rule.capitalize_unloaded:
 				self.problem(
@@ -660,24 +662,10 @@ class Settlement:
 						"{0} on {1}: nothing of it was put on goods this month. The policy has to allow that, or the cost belongs to the period."
 					).format(*key),
 				)
+				self.check_values(source)
 				continue
 			weights = self.weights(source)
-			if weights is None:
-				continue
-			missing = [r for r in self.receipts.values() if r.loaded.get(key) and r.name not in weights]
-			if missing:
-				self.cannot_divide(
-					source,
-					"BASIS_MISSING",
-					_(
-						"{0} on {1}: the basis leaves out receipts that carry some of it: {2}. Give them a value, nothing included."
-					).format(*key, names(r.stock_entry for r in missing)),
-				)
-				continue
-			if source.eligible and not any(weights.values()):
-				self.cannot_divide(
-					source, "NO_BASIS", _("{0} on {1}: the basis adds up to nothing").format(*key)
-				)
+			if weights is None or not self.divides(source, weights):
 				continue
 			loaded = {name: r.loaded.get(key, 0) for name, r in self.receipts.items() if name in weights}
 			source.weights, source.differences = (
@@ -690,6 +678,43 @@ class Settlement:
 				receipt.difference[key], receipt.due[key] = units, units + loaded[name]
 			if source.basis in OWN_VALUES:
 				self.show_left_out(source, weights)
+
+	def check_values(self, source):
+		"""The values entered or imported for a cost that is not divided now, because nothing of it belongs to goods or because
+		something else has to be put right first. What is wrong with them is said all the same: a file of them would take the
+		place of a good table, or stand in it and count for nothing. A value nobody entered is asked for only where the
+		receipt carries some of the cost."""
+		if source.basis not in OWN_VALUES or source.wrong_basis:
+			return
+		weights = self.given[source.key]
+		if (weights or source.loaded) and (source.basis != AMOUNT or self.amounts_fit(source, weights)):
+			self.divides(source, weights)
+
+	@staticmethod
+	def is_known(source):
+		"""Whether the ledger says what belongs to goods. It does not while the entry of a loaded cost is missing, or while the
+		cost of the month or its period cost is one that is refused for itself."""
+		return source.eligible >= 0 and bool(source.lines or not source.loaded)
+
+	def divides(self, source, weights):
+		"""Whether every receipt that carries some of the cost has a value, and there is one at all where it is needed."""
+		missing = [r for r in self.receipts.values() if r.loaded.get(source.key) and r.name not in weights]
+		if missing:
+			text = _(
+				"{0} on {1}: the basis leaves out receipts that carry some of it: {2}. Give them a value, nothing included."
+			).format(*source.key, names(r.stock_entry for r in missing))
+			if self.receipts_of(source).keys() & {r.name for r in missing}:
+				self.cannot_divide(source, "BASIS_MISSING", text)
+			else:  # goods the cost does not belong to by its rule: no file could give them a value
+				self.problem("BASIS_MISSING", text)
+			return False
+		needed = source.eligible if self.is_known(source) else source.basis != AMOUNT
+		if needed and not any(weights.values()):
+			self.cannot_divide(
+				source, "NO_BASIS", _("{0} on {1}: the basis adds up to nothing").format(*source.key)
+			)
+			return False
+		return True
 
 	def show_left_out(self, source, weights):
 		"""The receipts that take nothing of a cost because somebody said so, or left them out: whoever approves sees them."""
@@ -829,19 +854,34 @@ class Settlement:
 		"""The values entered or imported for the receipts of the source."""
 		if source.wrong_basis:
 			return None
+		if source.basis == AMOUNT and not self.is_known(source):
+			self.check_values(source)
+			return None
 		out = self.given[source.key]
-		if source.basis == AMOUNT:
-			total = sum(self.units(float(value)) for value in out.values())
-			if total != source.eligible or any(value * 10**self.digits % 1 for value in out.values()):
-				self.cannot_divide(
-					source,
-					"BASIS_TOTAL",
-					_("{0} on {1}: the amounts of the receipts come to {2}, and {3} belongs to goods").format(
-						*source.key, self.money(total), self.money(source.eligible)
-					),
-				)
-				return None
-		return out
+		return None if source.basis == AMOUNT and not self.amounts_fit(source, out) else out
+
+	def amounts_fit(self, source, amounts):
+		"""Whether the amounts are what the ledger can keep, and all of what belongs to goods where that is known."""
+		if any(value * 10**self.digits % 1 for value in amounts.values()):
+			self.cannot_divide(
+				source,
+				"BASIS_TOTAL",
+				_(
+					"{0} on {1}: the amounts of the receipts come to {2}, and one of them has more than the {3} decimals of the currency"
+				).format(*source.key, flt(float(sum(amounts.values())), 9), self.digits),
+			)
+			return False
+		total = sum(self.units(float(value)) for value in amounts.values())
+		if self.is_known(source) and total != source.eligible:
+			self.cannot_divide(
+				source,
+				"BASIS_TOTAL",
+				_("{0} on {1}: the amounts of the receipts come to {2}, and {3} belongs to goods").format(
+					*source.key, self.money(total), self.money(source.eligible)
+				),
+			)
+			return False
+		return True
 
 	# where it went
 

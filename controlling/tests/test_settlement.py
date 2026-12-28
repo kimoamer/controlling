@@ -1198,6 +1198,258 @@ class TestWeights(SettlementCase):
 			self.assertEqual((doc.status, problems(doc)), ("Blocked", {"MISSING_ACTUAL"}))
 			self.assertEqual([row.value for row in doc.basis], [3, 1])
 
+	def book(self, rows):
+		"""The same rows as `text`, as Excel keeps them: numbers are numbers."""
+		from openpyxl import Workbook
+
+		out, workbook = io.BytesIO(), Workbook()
+		for row in (COLUMNS, *([*row[:-1], float(row[-1])] for row in rows)):
+			workbook.active.append([cell if cell != "" else None for cell in row])
+		workbook.save(out)
+		return out.getvalue()
+
+	def by_hand(self, doc, rows):
+		"""The table as somebody types it, saved."""
+		frappe.set_user(MAKER)
+		doc = frappe.get_doc(doc.doctype, doc.name)
+		doc.set("basis", [dict(zip(COLUMNS, row, strict=True)) for row in rows])
+		doc.save()
+		frappe.db.commit()
+		frappe.set_user("Administrator")
+		return doc.reload()
+
+	def every_way(self, doc, rows):
+		"""[(how, a function that puts the rows in the place of the table)] for a file of either kind."""
+		return (
+			("csv", lambda: self.bring(doc, self.text(rows))),
+			("excel", lambda: self.bring(doc, self.book(rows), "weights.xlsx")),
+		)
+
+	def test_an_amount_for_a_cost_of_which_nothing_belongs_to_goods(self):
+		"""Until 0.14.2 it was kept in the table, no receipt took it, and nobody was told."""
+		for title, spent in (("no entry of it", 0), ("all of it is of the period", 400)):
+			factory = self.month(**{"Power Expense": {"basis": "Amount of Each Receipt"}})
+			if spent:
+				factory.spend(spent, account="Power Expense")
+				frappe.db.commit()
+			doc = self.draft(factory)
+			if spent:
+				frappe.set_user(MAKER)
+				(row,) = [row for row in doc.sources if row.expense_account == factory.n("Power Expense")]
+				row.update({"period_cost": spent, "period_reason": "the line stood still"})
+				doc.save()
+				frappe.db.commit()
+				frappe.set_user("Administrator")
+			first, second = factory.first, factory.second
+			good = [self.row(factory, first, "3"), self.row(factory, second, "1")]
+
+			def power(*values, factory=factory, good=good):
+				entries = (factory.first, factory.second)
+				rows = [
+					self.row(factory, entry, value, account="Power Expense")
+					for entry, value in zip(entries, values, strict=False)
+				]
+				return [*good, *rows]
+
+			doc = self.bring(doc, self.text(good))
+			self.assertEqual(doc.status, "Ready", doc.problems)
+			kept = self.kept(doc)
+			for values in (("400",), ("300", "100"), ("0.01", "0"), ("0.004",)):
+				for how, bring in self.every_way(doc, power(*values)):
+					with self.subTest(title, values=values, how=how):
+						self.refused(bring, "Power Expense", f"{sum(map(float, values))}")
+						self.assertEqual(self.kept(doc), kept)
+			with self.subTest(title, how="by hand"):
+				doc = self.by_hand(doc, power("400"))
+				self.assertEqual((doc.status, problems(doc)), ("Blocked", {"BASIS_TOTAL"}))
+				self.assertIn("400.0", doc.problems)
+				self.assertIn("0.0 belongs to goods", doc.problems)
+				frappe.set_user(MAKER)
+				self.refused(frappe.get_doc(doc.doctype, doc.name).send_for_review, "Power Expense", "400.0")
+				self.assertEqual(doc.reload().docstatus, 0)
+			for values in (("0", "0"), ("0",), ()):  # nothing is what belongs to them, said or not
+				for how, bring in self.every_way(doc, power(*values)):
+					with self.subTest(title, values=values, how=how):
+						doc = bring()
+						self.assertEqual((doc.status, doc.problems or ""), ("Ready", ""))
+						self.assertEqual(self.shares(doc), {first.name: 300, second.name: 100})
+				doc = self.by_hand(doc, power(*values))
+				self.assertEqual(doc.status, "Ready", doc.problems)
+
+	def test_weights_of_a_cost_of_which_nothing_belongs_to_goods(self):
+		"""They only say how a cost would be divided, so there is no sum to hold them to."""
+		factory = self.month(**{"Power Expense": {"basis": "Weight of Each Receipt"}})
+		doc = self.draft(factory)
+		first, second = factory.first, factory.second
+		for value in ("3", "0"):
+			rows = [
+				self.row(factory, first, "3"),
+				self.row(factory, second, "1"),
+				self.row(factory, first, value, account="Power Expense"),
+			]
+			with self.subTest(value=value):
+				doc = self.bring(doc, self.text(rows))
+				self.assertEqual(doc.status, "Ready", doc.problems)
+				self.assertEqual(self.shares(doc), {first.name: 300, second.name: 100})
+
+	def test_a_wrong_file_while_the_expense_is_missing(self):
+		"""Until 0.14.2 the missing expense was found first, the file was not looked at, and the good table was gone."""
+		for basis, good, wrong, right in (
+			(
+				"Weight of Each Receipt",
+				("3", "1"),
+				(((None, "1"), "first"), (("0", "0"), "adds up to nothing")),
+				((("14", "6"), (280, 120)), (("0", "1"), (0, 400)), (("3", None), (400, 0))),
+			),
+			# what the amounts have to come to is not known before the expense is there
+			(
+				"Amount of Each Receipt",
+				("300", "100"),
+				(((None, "400"), "first"), (("300", "100.001"), "400.001")),
+				((("250", "150"), (250, 150)), (("0", "400"), (0, 400))),
+			),
+		):
+			factory = self.month(basis=basis)
+			doc = self.draft(factory)
+
+			def rows(values, factory=factory):
+				return [
+					self.row(factory, entry, value)
+					for entry, value in zip((factory.first, factory.second), values, strict=True)
+					if value is not None
+				]
+
+			doc = self.bring(doc, self.text(rows(good)))
+			self.assertEqual(doc.status, "Ready", doc.problems)
+			factory.gas.reload().cancel()
+			frappe.db.commit()
+			kept = self.kept(doc)
+			for values, word in wrong:
+				for how, bring in self.every_way(doc, rows(values)):
+					with self.subTest(basis=basis, values=values, how=how):
+						self.refused(bring, factory.first.name if word == "first" else word)
+						self.assertEqual(self.kept(doc), kept)
+			frappe.set_user(MAKER)
+			self.refused(frappe.get_doc(doc.doctype, doc.name).send_for_review, "no actual expense entry")
+			for values, shares in right:
+				for how, bring in self.every_way(doc, rows(values)):
+					with self.subTest(basis=basis, values=values, how=how):
+						doc = bring()
+						self.assertEqual((doc.status, problems(doc)), ("Blocked", {"MISSING_ACTUAL"}))
+						self.assertEqual(len(doc.problems.splitlines()), 1, doc.problems)
+				with self.subTest(basis=basis, values=values, how="the expense is there again"):
+					gas = factory.spend(400)
+					frappe.db.commit()
+					doc = self.by_hand(doc, rows(values))
+					self.assertEqual(doc.status, "Ready", doc.problems)
+					names = (factory.first.name, factory.second.name)
+					self.assertEqual(self.shares(doc), dict(zip(names, shares, strict=True)))
+					gas.reload().cancel()
+					frappe.db.commit()
+			with self.subTest(basis=basis, how="by hand"):
+				doc = self.by_hand(doc, rows((None, good[1])))
+				self.assertEqual(problems(doc), {"MISSING_ACTUAL", "BASIS_MISSING"})
+				self.assertEqual(len(settlement.compute(doc).found), 2)  # each is said once
+
+	def test_a_wrong_file_while_nothing_was_loaded(self):
+		"""The policy does not let the cost on goods that carry none of it. The table is not lost to that either."""
+		for basis, good, wrong in (
+			("Amount of Each Receipt", ("300", "100"), ("100", "60")),
+			("Weight of Each Receipt", ("3", "1"), ("0", "0")),
+		):
+			factory = self.month(**{"Power Expense": {"basis": basis}})
+			factory.spend(400, account="Power Expense")
+			frappe.db.commit()
+			doc = self.draft(factory)
+			entries = (factory.first, factory.second)
+			gas = [self.row(factory, entry, "1") for entry in entries]
+
+			def power(values, factory=factory, gas=gas, entries=entries):
+				rows = zip(entries, values, strict=True)
+				return self.text(
+					[
+						*gas,
+						*(self.row(factory, entry, value, account="Power Expense") for entry, value in rows),
+					]
+				)
+
+			with self.subTest(basis=basis):
+				doc = self.bring(doc, power(good))
+				self.assertEqual((doc.status, problems(doc)), ("Blocked", {"NOTHING_LOADED"}))
+				kept = self.kept(doc)
+				self.refused(lambda power=power, wrong=wrong: self.bring(doc, power(wrong)), "Power Expense")
+				self.assertEqual(self.kept(doc), kept)
+				# the way out may be the period, and then no receipt has a part of it: no value is asked for
+				doc = self.bring(doc, self.text(gas))
+				self.assertEqual((doc.status, problems(doc)), ("Blocked", {"NOTHING_LOADED"}))
+
+	def test_amounts_while_the_ledger_is_wrong(self):
+		"""The cost of the month is a credit, or more than all of it is said to be of the period. No amounts come to less than
+		nothing, so until 0.14.2 every file was refused for what is not in it."""
+		for title, spent, period, code in (
+			("a credit", -50, 0, "NEGATIVE_COST"),
+			("more than there is", 400, 500, "PERIOD_COST"),
+		):
+			factory = self.month(basis="Amount of Each Receipt")
+			doc = self.draft(factory)
+			first, second = factory.first, factory.second
+			doc = self.bring(
+				doc, self.text([self.row(factory, first, "300"), self.row(factory, second, "100")])
+			)
+			factory.gas.reload().cancel()
+			factory.spend(spent)
+			frappe.db.commit()
+			frappe.set_user(MAKER)
+			doc = frappe.get_doc(doc.doctype, doc.name)
+			doc.sources[0].update(
+				{"period_cost": period, "period_reason": "idle time", "ledger_note": "test"}
+			)
+			doc.save()
+			frappe.db.commit()
+			frappe.set_user("Administrator")
+			self.assertEqual(problems(doc), {code})
+			kept = self.kept(doc)
+			for how, bring in self.every_way(doc, [self.row(factory, second, "400")]):
+				with self.subTest(title, values="B only", how=how):
+					self.refused(bring, first.name)
+					self.assertEqual(self.kept(doc), kept)
+			good = [self.row(factory, first, "250"), self.row(factory, second, "150")]
+			for how, bring in self.every_way(doc, good):
+				with self.subTest(title, values="250 and 150", how=how):
+					doc = bring()
+					self.assertEqual((doc.status, problems(doc)), ("Blocked", {code}))
+					self.assertEqual([row.value for row in doc.basis], [250, 150])
+			frappe.set_user(MAKER)
+			with self.subTest(title, how="sent for review"):
+				self.refused(frappe.get_doc(doc.doctype, doc.name).send_for_review, "Gas Expense")
+
+	def test_a_receipt_the_file_cannot_name(self):
+		"""Water carries gas that the policy keeps for herbs. No file can give it a value, so none is refused for it."""
+		factory = Factory()
+		herbs = factory.goods("Herbs", group="_Settle Mint", under="_Settle Herbs")
+		water = factory.goods("Water", group="_Settle Water")
+		made = factory.make(loaded=0, item=herbs)
+		other = factory.make(loaded=240, item=water, day=6)
+		gas = factory.spend(400)
+		factory.evidence = factory.prove(other, 240)
+		factory.allow(
+			sources={"Gas Expense": {"basis": "Weight of Each Receipt", "item_group": "_Settle Herbs"}}
+		)
+		frappe.db.commit()
+		doc = self.draft(factory)
+		for title, found in (
+			("the expense", {"BASIS_MISSING"}),
+			("none", {"BASIS_MISSING", "MISSING_ACTUAL"}),
+		):
+			with self.subTest(title):
+				doc = self.bring(doc, self.text([self.row(factory, made, "1", item=herbs)]))
+				self.assertEqual((doc.status, problems(doc)), ("Blocked", found))
+				self.assertIn(other.name, doc.problems)
+			gas.reload()
+			if gas.docstatus == 1:
+				gas.cancel()
+				frappe.db.commit()
+
 	def test_a_file_without_a_policy(self):
 		factory = self.month()
 		doc = self.draft(factory)

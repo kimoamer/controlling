@@ -1310,6 +1310,7 @@ more left the warehouse than it held,خرج من المستودع أكثر مم�
 "{0} on {1}: nothing of it was put on goods this month. The policy has to allow that, or the cost belongs to the period.",{0} على {1}: لم يُحمَّل شيء منها على البضاعة هذا الشهر. إما أن تسمح السياسة بذلك، أو تكون التكلفة للفترة.
 {0} on {1}: nothing was made this month that it could belong to,{0} على {1}: لم يُنتج هذا الشهر ما يمكن أن تخصه
 {0} on {1}: say why {2} is a cost of the period,{0} على {1}: اكتب لماذا {2} تكلفة فترة
+"{0} on {1}: the amounts of the receipts come to {2}, and one of them has more than the {3} decimals of the currency",{0} على {1}: مجموع مبالغ الإيصالات {2}، وأحدها به منازل عشرية أكثر من منازل العملة ({3})
 "{0} on {1}: the amounts of the receipts come to {2}, and {3} belongs to goods",{0} على {1}: مجموع مبالغ الإيصالات {2}، وما يخص البضاعة {3}
 {0} on {1}: the basis adds up to nothing,{0} على {1}: مجموع الأساس صفر
 "{0} on {1}: the basis leaves out receipts that carry some of it: {2}. Give them a value, nothing included.",{0} على {1}: الأساس يترك إيصالات تحمل جزءًا منها: {2}. ضع لها قيمة، ولو صفرًا.
