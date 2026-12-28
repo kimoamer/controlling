@@ -1237,6 +1237,7 @@ The month cannot be closed now,لا يمكن إقفال الشهر الآن
 "{0} still has {1} on {2} in {3}, of {4}",{0} ما زال له {1} على {2} في {3}، في {4}
 {0}: there is no value. Write 0 for a receipt that takes nothing.,{0}: لا توجد قيمة. اكتب 0 للإيصال الذي لا يأخذ شيئًا.
 "{0}: {1} is no number that can be read in only one way. Write it as 1234.5, with a point before the decimals and nothing between the thousands, and not less than 0.",{0}: {1} ليس رقمًا يُقرأ بطريقة واحدة. اكتبه بالشكل 1234.5: نقطة قبل الكسور، وبلا فاصل للآلاف، ولا يقل عن 0.
+"{0} is not written as this page reads a number, so it was not taken. Write it as {1}, with nothing between the thousands and no more than {2} decimals, or import it from a file.",{0} ليس مكتوبًا بالشكل الذي تقرأ به هذه الصفحة الأرقام، فلم يؤخذ. اكتبه بالشكل {1}، بلا فاصل بين الآلاف وبما لا يزيد عن {2} خانات عشرية، أو استورده من ملف.
 {0}: {1} is too large or too small to be kept,{0}: {1} أكبر أو أصغر مما يمكن حفظه
 "Line {0}: its cells do not fit the columns of the first line. A comma in a number parts it in two: write 0.5, not 0,5.","السطر {0}: خلاياه لا تطابق أعمدة السطر الأول. الفاصلة داخل الرقم تقسمه إلى خليتين: اكتب 0.5 وليس 0,5."
 Line {0},السطر {0}

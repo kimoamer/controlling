@@ -333,8 +333,9 @@ of the actual cost belongs to it, and how much of that did it already get. The d
    number: another cost, another basis, the same receipt twice, a receipt that fits twice or belongs to other goods. A
    receipt that already carries some of the cost needs a row, 0 included. One that carries nothing may be left out, and is
    named under *Notes*. A file is read before the table is touched: numbers are cells of Excel, or digits with a point
-   before the decimals and nothing between the thousands. The page itself turns what is typed into a number before the
-   server sees it, so read the shares of the receipts again before the review.
+   before the decimals and nothing between the thousands. In the table of the page a weight is typed or pasted in the
+   number format of the site; one the page would read otherwise than it is written, 0,5 for 5, is refused before it becomes
+   a number. Another program sends the server a number of its own: read the shares of the receipts before the review.
 5. **The way of the goods.** The differences run beside the stock ledger in its own order, with the moving average ERPNext
    used: a sale takes the part of what it took, a transfer carries it to the other warehouse, a linked return brings back
    what its sale took. A way that cannot be told stops the settlement: goods used up or scrapped, a return without its sale,

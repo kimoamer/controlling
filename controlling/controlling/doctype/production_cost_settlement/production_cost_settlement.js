@@ -172,6 +172,49 @@
 		}
 	};
 
+	// Frappe reads 0,5 as 5, and an empty cell of a pasted column as 0, before the server sees them. A weight that the
+	// page would read otherwise than it is written is refused here, and the row keeps the value it had.
+	const read_weights_as_written = (field) => {
+		const { grid } = field;
+		const { decimal_str, group_sep } = get_number_format_info(get_number_format());
+		const point = decimal_str || (group_sep === "." ? "" : ".");
+		const decimals = cint(frappe.boot.sysdefaults.float_precision) || 3;
+		const read = (written) => {
+			const [whole, part = "", ...more] = point ? written.split(point) : [written];
+			// the page itself writes 1,250.5 when that is the number format of the site
+			const plain = !more.length && /^\d*$/.test(part) && (/^\d+$/.test(whole) || whole === format_number(flt(whole), null, 0));
+			return plain && !/[1-9]/.test(part.slice(decimals));
+		};
+		const refuse = (event, message) => {
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			frappe.msgprint({ title: __("Weight or Amount"), indicator: "red", message });
+		};
+		const guide = (written) => __("{0} is not written as this page reads a number, so it was not taken. Write it as {1}, with nothing between the thousands and no more than {2} decimals, or import it from a file.",
+			[`<b dir="ltr">${text(written)}</b>`, `<b dir="ltr">1234${point || ""}${point ? 5 : ""}</b>`, decimals]);
+		const box = field.$wrapper.get(0);
+		box.addEventListener("change", (event) => {
+			const written = event.target.value?.trim();
+			if (event.target.dataset.fieldname !== "value" || !written || read(written)) return;
+			refuse(event, guide(written));
+			grid.grid_rows_by_docname[$(event.target).closest(".grid-row").data("name")].refresh_field("value");
+		}, true);
+		box.addEventListener("paste", (event) => {
+			const cells = frappe.utils.csv_to_array(event.clipboardData.getData("text") || "", "\t");
+			if ($(event.target).closest(".form-in-grid").length || (cells.length === 1 && cells[0].length === 1)) return;
+			const heads = cells[0].map((head) => field.get_field(head));
+			const shown = grid.grid_rows[0].get_visible_columns().map((column) => column.fieldname);
+			const place = heads[0] ? heads.indexOf("value") : shown.indexOf("value") - shown.indexOf(event.target.dataset.fieldname);
+			if (place < 0) return;
+			const written = cells.slice(heads[0] ? 1 : 0).filter((row) => row.some(Boolean)).map((row) => (row[place] ?? "").trim());
+			const wrong = written.findIndex((value) => !value || !read(value));
+			if (wrong < 0) return;
+			const line = __("Line {0}", [wrong + (heads[0] ? 2 : 1)]);
+			refuse(event, written[wrong] ? `${line}: ${guide(written[wrong])}`
+				: __("{0}: there is no value. Write 0 for a receipt that takes nothing.", [line]));
+		}, true);
+	};
+
 	const say_where_it_is = (frm) => {
 		const { doc } = frm;
 		const said = {
@@ -217,6 +260,7 @@
 			const closing = frm.get_docfield("closing_on");
 			closing.description = __(closing.description);
 			frm.ignore_doctypes_on_cancel_all = ["Stock Reconciliation", "Journal Entry"];
+			read_weights_as_written(frm.get_field("basis"));
 		},
 		refresh(frm) {
 			show_columns(frm);

@@ -12,7 +12,8 @@ Versions follow [Semantic Versioning](https://semver.org). See [docs/integration
   used once or refused with its number. The template lists only the receipts a cost may belong to, by *Only Goods of*.
 - A file of weights with `0,5` was read as 5. Files and rows for a settlement are read strictly: a number has one way to be
   read, a zero is written, and every line has the cells of the first one. A refused file leaves the table as it was. Other
-  imports read numbers as before.
+  imports read numbers as before. The table on the page did the same to a weight that was typed or pasted, and took an
+  empty cell of a pasted column for 0; both are refused there now, and the row keeps its value.
 - The receipts that take nothing of a cost shared by weights or amounts are named under *Notes* and listed with a weight
   of 0, before anybody approves.
 - A settlement that has nothing to post was completed before its closing time, in a frozen period, or while ERPNext still
