@@ -363,7 +363,9 @@ of the actual cost belongs to it, and how much of that did it already get. The d
    after *Release Cost of the Period*.
 10. **Afterwards.** *Compare With the Books* reads the ledger and the stock again. A late entry, or a later movement dated in
     the month, puts the settlement on *Needs Review*; it is never settled again by itself. The two documents of ERPNext
-    cannot be cancelled by themselves. *Reverse* cancels them, the last one first, waits for ERPNext's *Repost Item
+    cannot be cancelled by themselves. *Reverse* asks first what became of the goods whose value a posted *Stock
+    Reconciliation* changed, and only of those: goods whose own document was refused have not to be asked about. It cancels
+    the documents, the last one first, waits for ERPNext's *Repost Item
     Valuation*, compares quantity, value and every batch with those the approval kept, asks that the cancelled documents
     leave nothing in either ledger, and only then frees the cost. What differs, or was not kept, is *Reversal Failed*:
     *Continue* compares again and cancels nothing twice. It is refused once goods left at the new
@@ -373,6 +375,15 @@ of the actual cost belongs to it, and how much of that did it already get. The d
     event `COGS_SETTLEMENT`, and is taken off the cost of the period it came from. In a later month the goods leave at the new
     value, and that part is shown as a component of its own. *Settled Production Cost* takes the cost of ERPNext from the
     stock ledger of each sale, less what its returns up to the closing brought back.
+    It adds the two only while the books are those of the approval (0.14.2). It compares every entry with the ones the
+    approval kept, and what the settlement's own documents do to the stock with what was approved: an entry that came, was
+    cancelled or has another value, in the month or in an earlier one, takes every figure of that settlement out of both
+    views and out of their files. A line with the document and the reason stands there, and no total. The status does not
+    tell: goods that come back to a warehouse the settlement never saw leave it as *Completed*.
+    **To a new figure** after a late return: cancel the return, *Reverse* the settlement, enter the return again, and settle
+    and approve anew. Taken back while the return stands, the stock is not what it was before the settlement, and it ends as
+    *Reversal Failed* until the return is cancelled and *Continue* is pressed. A return dated in the next open month needs
+    none of this.
 
 **Settlements approved with 0.14.0.** They are not worked out again and not rewritten. `docs/tools/settlements_to_check.py`
 lists, without writing anything, those a finding of 0.14.1 may concern: a cost that was loaded and had no entry, rows of
@@ -383,6 +394,11 @@ at the approval or in the worker with the reason.
 What it needs from the site: *Valuation Rate* of *Stock Reconciliation Item* with a precision of 9 (*Customize Form*), a
 worker and the scheduler. ERPNext 15.62.0 leaves the company out of the bundle it makes for the batches that are there, so
 the settlement makes that bundle too, with the company.
+
+**A file of weights or amounts** takes the place of the table only when it divides every cost it is for. What is wrong with it
+is said and the table stays: a row that fits no cost or receipt, a receipt that is left out, amounts that do not come to the
+cost, weights of nothing, a heading nobody knows with values under it, and a value that nine decimals do not keep. Weights
+count only beside each other, so 14 and 6 stand for 0.0000000014 and 0.0000000006.
 
 ## How an amount finds its sale
 

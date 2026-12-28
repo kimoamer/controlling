@@ -1363,7 +1363,7 @@ Batch,التشغيلة,Production Settlement Receipt
 Batches,التشغيلات,Production Settlement Balance
 Batch,التشغيلة,Production Settlement Basis
 "A value is kept with {0} decimals, and these would become others:",تُحفظ القيمة بـ {0} منازل عشرية، وهذه القيم ستتغير عند حفظها:
-"Marked as Needs Review, and the books say again what was approved. Confirm the review there: {0}",حالتها «تحتاج مراجعة»، والدفاتر عادت مطابقة لما اعتُمد. أكّد المراجعة داخلها: {0}
+"Marked as Needs Review, and the figures still go with the books. See there what changed, and confirm the review: {0}",حالتها «تحتاج مراجعة»، وأرقامها ما زالت مطابقة للدفاتر. راجع ما تغيّر داخلها ثم أكّد المراجعة: {0}
 No total: this is not all of it,لا يوجد إجمالي: المعروض غير مكتمل
 Something else still stops the settlement. It is written on the page.,ما زال هناك مانع آخر يوقف التسوية، وهو مكتوب في الصفحة.
 "The books changed after the approval of these settlements, so their figures are not shown and the rest is not complete. Compare With the Books on the settlement shows every change:",تغيرت الدفاتر بعد اعتماد هذه التسويات، فلم تُعرض أرقامها، والمعروض غير مكتمل. «مقارنة بالدفاتر» داخل التسوية تبيّن كل تغيير:

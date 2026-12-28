@@ -2,6 +2,31 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.14.2 - 2026-12-28
+
+### Fixed
+- *Settled Production Cost* added the cost of sales as the stock ledger has it now to the difference that was approved
+  before: after a late return, or after a return was cancelled, the sum was a figure nobody had approved. A settlement
+  whose books are not those of its approval has no figure there now, in *Goods*, in *Bridge to the Ledger* or in a file of
+  either. A line names the settlement, the document and the reason, and no total is given without it. The status is not
+  relied on. Entries of a later month, or after the closing time, change nothing. The report writes nothing, and the cost
+  stays held.
+- *Reverse* of a settlement that was posted in part was stopped by a sale, a transfer or a reservation of goods whose own
+  document had been refused. Only the goods that a posted *Stock Reconciliation* gave another value are asked about, and
+  the goods on that document have to be those the settlement has for it. The other checks are as they were.
+- A file of weights or amounts that could be read but not divide the cost, such as amounts that do not come to it,
+  receipts left out or weights of nothing, replaced a good table. It is refused before that. What is in the way for
+  another reason, such as the closing time, refuses no file. A month without a policy says so.
+- A column with values under a heading nobody knows was left out of a file for a settlement. The file is refused, with the
+  heading. Other imports are as before.
+- A weight that nine decimals do not keep became another number without a word: 0.0000000014 and 0.0000000006 divided a cost
+  in halves. It is refused in a file, on the page and from another program, with whole numbers in the same proportion.
+- An import was reported in green while the settlement was still stopped by something else.
+- `docs/tools/settlements_to_check.py` listed the settlements of other companies whose names fit the name given as a
+  pattern. It takes the whole name, and refuses one that is not there. All companies are read only when none is named.
+
+No document is posted differently, no figure of a settlement changes, and nothing has to be migrated.
+
 ## 0.14.1 - 2026-12-28
 
 ### Fixed

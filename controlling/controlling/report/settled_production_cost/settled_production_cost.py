@@ -377,7 +377,7 @@ def note(filters, found, changed):
 	if marked := [name for name, doc in found.items() if doc.status == posting.CHANGED]:
 		out.append(
 			_(
-				"Marked as Needs Review, and the books say again what was approved. Confirm the review there: {0}"
+				"Marked as Needs Review, and the figures still go with the books. See there what changed, and confirm the review: {0}"
 			).format(", ".join(marked))
 		)
 	left_out = {doc.name for doc in changed}

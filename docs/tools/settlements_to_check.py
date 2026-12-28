@@ -3,7 +3,7 @@
 With a company it is of that company alone, by its whole name; of all of them only when none is given.
 
 It only reads: the session of the database is set to read only first, so nothing can be written by mistake, and nothing is
-decided here. A line is a question, not a verdict. It runs with 0.14.0 and with 0.14.1, by an administrator of the server:
+decided here. A line is a question, not a verdict. It runs with 0.14.0 and later, by an administrator of the server:
 
     cd sites
     ../env/bin/python ../apps/controlling/docs/tools/settlements_to_check.py <site> [company] > settlements_to_check.csv
