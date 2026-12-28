@@ -2,6 +2,27 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.14.3 - 2026-12-28
+
+### Fixed
+- An amount entered or imported for a cost of which nothing belongs to goods, because nothing was spent or all of it is of
+  the period, was kept in *Weights and Amounts* and counted for nothing: a settlement could be approved with 400 in its
+  table that no receipt had. A file of it is refused and the table stays, and a draft with it cannot be sent for review
+  (`BASIS_TOTAL`). An amount of zero, or none, is right. Weights are not held to a sum.
+- While a loaded cost had no entry in the ledger (`MISSING_ACTUAL`), a file that left out a receipt carrying that cost, or
+  whose weights came to nothing, replaced a good table. It is refused with the names of the receipts. A good file is
+  taken, and the settlement stays blocked until the entry is there. What amounts have to come to is asked then.
+- The same for a cost the policy does not let onto goods that carry none of it (`NOTHING_LOADED`).
+- With amounts, every file was refused while the cost of the month was a credit or its period cost was more than all of it:
+  no amounts could come to that. What is wrong is still said on the page, and the file is no longer refused for it.
+- The same when the receipt left out is of goods the policy keeps the cost from: no file can name it. The settlement is
+  blocked by it, and the file is taken.
+- Amounts with more decimals than the currency were refused as "come to 400.0, and 400.0 belongs to goods". The message says
+  what is wrong with them.
+
+No document is posted differently, no figure of a settlement changes, and nothing has to be migrated. A settlement that was
+approved with such an amount stays as it is; `docs/tools/settlements_to_check.py` lists it as `ROW_NOT_USED`.
+
 ## 0.14.2 - 2026-12-28
 
 ### Fixed
