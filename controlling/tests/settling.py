@@ -105,11 +105,11 @@ def item(code, batches=False, group="All Item Groups"):
 
 
 class Factory:
-	def __init__(self, month="2026-03", batches=False):
+	def __init__(self, month="2026-03", batches=False, name="_Settle {0}"):
 		frappe.set_user("Administrator")
 		self.month = month
 		self.abbr = "S" + frappe.generate_hash(length=5).upper()
-		self.company = f"_Settle {self.abbr}"
+		self.company = name.format(self.abbr)
 		frappe.get_doc(
 			doctype="Company",
 			company_name=self.company,
@@ -314,6 +314,23 @@ class Factory:
 			items=[row],
 			**fields,
 		)
+
+	def move(self, qty, day=8, source="Goods A", target="Goods B", time="09:00:00"):
+		row = {"item_code": self.item, "qty": qty, "cost_center": self.n("Main")}
+		row.update(s_warehouse=self.n(source), t_warehouse=self.n(target))
+		return self.stock_entry("Material Transfer", day, time, [row])
+
+	def reserve(self, qty, warehouse="Goods A"):
+		"""For a customer who ordered them. Returns the order, whose stock is reserved."""
+		order = self.document(
+			"Sales Order",
+			customer="_Settle Customer 1",
+			transaction_date=self.day(28),
+			delivery_date=self.day(31),
+			items=[{"item_code": self.item, "qty": qty, "rate": 20, "warehouse": self.n(warehouse)}],
+		)
+		order.create_stock_reservation_entries()
+		return order
 
 	def spend(self, amount, account="Gas Expense", center="Factory", day=20):
 		side = ("debit_in_account_currency", "credit_in_account_currency")

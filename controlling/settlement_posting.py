@@ -733,9 +733,11 @@ def dependents(doc):
 	out = []
 	stands = [row for row in doc.documents if row.document and not row.reversed_on]
 	own = [row.document for row in doc.documents if row.document] or [""]
-	# a settlement that revalued nothing, or no longer does, has no hold on the goods
-	revalued = any(row.document_type == RECONCILIATION for row in stands)
-	places = [(row.item_code, row.warehouse) for row in doc.balances] if revalued else []
+	# only the goods that a document in effect gave another value: a settlement that revalued nothing, no longer does, or did
+	# it in one warehouse and was refused in the next, has no hold on the others
+	revalued = {row.step: row.document for row in stands if row.document_type == RECONCILIATION}
+	places = [(row.item_code, row.warehouse) for row in doc.balances if row.step in revalued]
+	out += unlinked(doc, revalued)
 	if places:
 		later = frappe.db.sql_list(
 			"""select distinct voucher_no from `tabStock Ledger Entry` where company = %s and is_cancelled = 0
@@ -775,6 +777,27 @@ def dependents(doc):
 				settlement.names(n for found in waits.values() for n in found)
 			)
 		)
+	return out
+
+
+def unlinked(doc, revalued):
+	"""Which goods a document valued is on the settlement and on the document itself. Where they differ nobody can tell whose
+	movements to look for, as text."""
+	out = []
+	for step, document in revalued.items():
+		planned = {(row.item_code, row.warehouse) for row in doc.balances if row.step == step}
+		made = set(
+			frappe.db.sql(
+				"select item_code, warehouse from `tabStock Reconciliation Item` where parent = %s", document
+			)
+		)
+		if not made or planned != made:
+			out.append(
+				_("{0} valued other goods than the settlement has for it: {1}").format(
+					document,
+					settlement.names(_("{0} in {1}").format(*place) for place in planned ^ made) or "–",
+				)
+			)
 	return out
 
 

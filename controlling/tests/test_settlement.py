@@ -1822,24 +1822,11 @@ class TestTakingBack(SettlementCase):
 		settlement_posting.follow_up()
 		self.assertEqual((doc.reload().status, factory.held()), ("Reversed", 0), doc.findings)
 
-	def test_only_a_part_was_posted(self):
-		"""Two warehouses, a document each, and the second one was refused: only the first has anything to take back."""
+	def half(self):
+		"""10 left in one warehouse and 30 in the other, a document each, and the second one was refused."""
 		factory = Factory()
 		factory.made = factory.make()
-		factory.stock_entry(
-			"Material Transfer",
-			8,
-			"09:00:00",
-			[
-				{
-					"item_code": factory.item,
-					"qty": 30,
-					"s_warehouse": factory.n("Goods A"),
-					"t_warehouse": factory.n("Goods B"),
-					"cost_center": factory.n("Main"),
-				}
-			],
-		)
+		factory.move(30)
 		factory.sell(60)
 		factory.spend(400)
 		factory.evidence = factory.prove(factory.made, 240)
@@ -1854,10 +1841,143 @@ class TestTakingBack(SettlementCase):
 
 		with patch.object(settlement, "ROWS", 1), patch.object(settlement_posting, "post_stock", refuse):
 			doc = factory.settle()
-			self.assertEqual((doc.status, len(doc.documents)), ("Partly Failed", 2))
-			doc = self.taken_back(factory, doc)
+		self.assertEqual((doc.status, len(doc.documents)), ("Partly Failed", 2))
+		self.assertEqual(self.of(factory, doc, "Stock 1"), ["Goods A"])
+		self.assertEqual((factory.stock(), factory.stock("Goods B")), ((10, 140), (30, 372)))
+		return factory, doc
+
+	def of(self, factory, doc, step):
+		return [row.warehouse.removesuffix(f" - {factory.abbr}") for row in doc.balances if row.step == step]
+
+	def whole(self, factory):
+		"""Both ledgers say the same of the stock, and neither lost a coin."""
+		(in_stock,) = frappe.db.sql(
+			"select sum(stock_value_difference) from `tabStock Ledger Entry` where company = %s and is_cancelled = 0",
+			factory.company,
+		)[0]
+		self.assertEqual(flt(in_stock, 2), factory.balance("Stock In Hand"))
+		(open_,) = frappe.db.sql(
+			"select sum(debit - credit) from `tabGL Entry` where company = %s and is_cancelled = 0",
+			factory.company,
+		)[0]
+		self.assertEqual(flt(open_, 2), 0)
+
+	def test_only_a_part_was_posted(self):
+		"""Only the first has anything to take back."""
+		factory, doc = self.half()
+		doc = self.taken_back(factory, doc)
 		self.assertEqual((factory.stock(), factory.stock("Goods B")), ((10, 124), (30, 372)))
 		self.assertEqual(factory.held(), 0)
+		self.whole(factory)
+
+	def test_what_happens_to_the_goods_that_were_never_valued(self):
+		"""The other warehouse has the value it always had: what leaves it, or is reserved in it, keeps nothing from being taken
+		back, and stays."""
+		out = "2026-04-05"
+		for title, action, left in (
+			("sold", lambda f: f.sell(5, day=out, warehouse="Goods B"), (25, 310)),
+			(
+				"delivered",
+				lambda f: f.sell(5, day=out, warehouse="Goods B", kind="Delivery Note"),
+				(25, 310),
+			),
+			("reserved", lambda f: f.reserve(5, "Goods B"), (30, 372)),
+			("moved on", lambda f: f.move(5, day=out, source="Goods B", target="Stores"), (25, 310)),
+		):
+			with self.subTest(title):
+				factory, doc = self.half()
+				made = action(factory)
+				frappe.db.commit()
+				doc = self.taken_back(factory, doc)
+				self.assertEqual((factory.stock(), factory.stock("Goods B")), ((10, 124), left))
+				self.assertEqual(made.reload().docstatus, 1)
+				self.assertEqual(factory.held(), 0)
+				freed = [(row.name, row.active_key, row.released_on) for row in doc.claims]
+				self.assertTrue(all(when and not key for _name, key, when in freed))
+				self.whole(factory)
+				books = factory.books()
+				settlement_posting.reverse(doc.name)  # the worker comes again: nothing is done twice
+				settlement_posting.follow_up()
+				doc.reload()
+				self.assertEqual([(r.name, r.active_key, r.released_on) for r in doc.claims], freed)
+				self.assertEqual(factory.books(), books)
+
+	def test_what_happens_to_the_goods_that_were_valued(self):
+		out = "2026-04-05"
+		for title, action in (
+			("sold", lambda f: f.sell(5, day=out)),
+			("reserved", lambda f: f.reserve(5)),
+			("moved to the other", lambda f: f.move(5, day=out)),
+			("moved here", lambda f: f.move(5, day=out, source="Goods B", target="Goods A")),
+		):
+			with self.subTest(title):
+				factory, doc = self.half()
+				made = action(factory)
+				frappe.db.commit()
+				books, held = factory.books(), factory.held()
+				name = made.name
+				if title == "reserved":
+					name = frappe.db.get_value("Stock Reservation Entry", {"voucher_no": made.name})
+				self.refused(lambda: self.asked(doc), name)
+				self.assertEqual((factory.books(), factory.held()), (books, held))
+				self.assertEqual(doc.reload().status, "Partly Failed")
+				made.reload().cancel()
+				frappe.db.commit()
+				self.taken_back(factory, doc)
+				self.assertEqual((factory.stock(), factory.stock("Goods B")), ((10, 124), (30, 372)))
+				self.whole(factory)
+
+	def asked(self, doc):
+		frappe.set_user(CHECKER)
+		frappe.get_doc(doc.doctype, doc.name).reverse("test")
+
+	def test_the_other_goods_leave_while_it_is_taken_back(self):
+		"""Both were posted. The second document is taken back first: from then on its goods are not asked about again."""
+		factory = Factory()
+		factory.made = factory.make()
+		factory.move(30)
+		factory.sell(60)
+		factory.spend(400)
+		factory.prove(factory.made, 240)
+		factory.allow()
+		frappe.db.commit()
+		with patch.object(settlement, "ROWS", 1):
+			doc = factory.settle()
+		self.assertEqual((doc.status, len(doc.documents)), ("Completed", 2), doc.findings)
+		(second,) = self.of(factory, doc, "Stock 2")
+		real = settlement_posting.reverse_step
+
+		def then_sold(name, step):
+			out = real(name, step)
+			if step == "Stock 2":
+				user = frappe.session.user
+				frappe.set_user("Administrator")
+				factory.sell(5, day="2026-04-05", warehouse=second)
+				frappe.db.commit()
+				frappe.set_user(user)
+			return out
+
+		with patch.object(settlement_posting, "reverse_step", then_sold):
+			doc = self.taken_back(factory, doc)
+		self.assertEqual(factory.stock(second), (25, 310))
+		self.assertEqual(factory.held(), 0)
+		self.whole(factory)
+
+	def test_a_document_whose_rows_are_not_known(self):
+		"""Which goods a document valued is read twice, from the settlement and from the document. Where the two differ nothing
+		is cancelled."""
+		factory, doc = self.half()
+		row = next(row for row in doc.balances if row.step == "Stock 1")
+		for step in (None, "Stock 2"):
+			with self.subTest(step=step):
+				row.db_set("step", step)
+				frappe.db.commit()
+				books = factory.books()
+				self.refused(lambda: self.asked(doc), doc.documents[0].document, factory.n("Goods A"))
+				self.assertEqual(factory.books(), books)
+		row.db_set("step", "Stock 1")
+		frappe.db.commit()
+		self.taken_back(factory, doc)
 
 	def test_without_the_record_of_the_approval(self):
 		factory = self.month()
@@ -1874,3 +1994,5 @@ class TestTakingBack(SettlementCase):
 		doc.db_set("snapshot", kept)
 		frappe.db.commit()
 		self.assertEqual(self.go_on(factory, doc).status, "Reversed", doc.findings)
+
+
