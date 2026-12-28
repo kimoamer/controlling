@@ -5,7 +5,8 @@ import hashlib
 
 import frappe
 
-from controlling import management_lines, retained
+from controlling import management_lines, retained, settled
+from controlling.settlement import SETTLEMENT
 
 SCHEMA = "controlling.allocated.v1"
 RUN, LINK, KEPT = "Allocation Run", "Sales Cost Link", retained.SHEET
@@ -16,7 +17,8 @@ def read_allocated(company, from_date, to_date, cost_centers=None, lock=False):
 	by the date and the cost center the cost was posted with.
 
 	kind: Allocation Run, one in effect that moved the cost; Sales Cost Link, a cost that belongs to a sale; Monthly Cost
-	Allocation, an approved one that leaves the cost where it is on purpose, by the days the cost was posted on. What a run
+	Allocation, an approved one that leaves the cost where it is on purpose, by the days the cost was posted on; Production Cost
+	Settlement, an approved one that gave the cost to the goods it was spent on, or keeps it for the period. What a run
 	only left where it is was given to nobody. document and amount are None for whoever may not read it; reference tells it apart.
 	lock: what is committed now, not what this transaction first saw. Whoever locks takes the lock of the Company first."""
 	centers = tuple(cost_centers) if cost_centers is not None else None
@@ -25,7 +27,15 @@ def read_allocated(company, from_date, to_date, cost_centers=None, lock=False):
 	share = " lock in share mode" if lock else ""
 	values = {"company": company, "from": from_date, "to": to_date, "centers": centers}
 	kept = retained.by_day(company, from_date, to_date, centers, lock)
-	rows = [*moved(values, share), *linked(values, share), *(frappe._dict(kind=KEPT, **row) for row in kept)]
+	rows = [
+		*moved(values, share),
+		*linked(values, share),
+		*(frappe._dict(kind=KEPT, **row) for row in kept),
+		*(
+			frappe._dict(kind=SETTLEMENT, **row)
+			for row in settled.by_day(company, from_date, to_date, centers, lock)
+		),
+	]
 	seen = {}
 	out = []
 	for row in rows:

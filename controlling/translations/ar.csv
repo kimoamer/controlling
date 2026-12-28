@@ -784,6 +784,10 @@ The stock is told for the company and for items. Its variance says only what is 
 Opening Stock,مخزون أول المدة
 Production,الإنتاج
 Goods Sold,المباع
+Goods,البضاعة
+Sold in the Month,بيعت في الشهر
+In the Closing Stock,في مخزون آخر المدة
+Bridge to the Ledger,ربط بالأستاذ
 Purchases and Other Movements,مشتريات وحركات أخرى
 Closing Stock,مخزون آخر المدة
 Preview Language,لغة المعاينة
@@ -1005,3 +1009,336 @@ Document,المستند,Statistical Key Figure
 Document,المستند,Monthly Allocation Document
 Changes,التغييرات,Controlling Classification Version
 Amount,المبلغ,Management Accounting Line Item
+({0} settled by {1}),({0} سوّتها {1})
+", ",، 
+"A document could not be taken back. Look at the reason, then continue.",تعذر إلغاء أحد المستندات. راجع السبب ثم تابع.
+About Credits and Other Months,عن القيود الدائنة والشهور الأخرى
+Account or Item,الحساب أو الصنف
+After the last movement of the month. Blank: the last second of the month.,بعد آخر حركة في الشهر. فارغ: آخر ثانية في الشهر.
+All that the goods sold cost,كل ما تكلفته البضاعة المباعة
+Amount of Each Receipt,مبلغ لكل إيصال
+An allocation may then give it away. It is a decision of the analysis: nothing is posted.,يمكن بعدها لتوزيع أن يوزعها. هذا قرار تحليلي: لا يُرحَّل أي قيد.
+Another person is needed,مطلوب شخص آخر
+Any day of the month; the whole month is settled.,أي يوم في الشهر؛ تتم تسوية الشهر كله.
+Belongs to Goods,يخص البضاعة
+Beside what ERPNext already has as the cost of these sales.,إضافة إلى ما سجله ERPNext بالفعل تكلفةً لهذه المبيعات.
+"Between nothing and {0}, the cost of the period, can be released",يمكن الإفراج عن مبلغ من صفر إلى {0}، وهي تكلفة الفترة
+Blank: everything the company made in the month takes a share.,فارغ: كل ما أنتجته الشركة في الشهر يأخذ نصيبًا.
+Blank: the approved one of the company for this month.,فارغ: السياسة المعتمدة للشركة في هذا الشهر.
+By a Production Cost Settlement.,بواسطة تسوية تكلفة الإنتاج.
+Choose a cost of this settlement,اختر تكلفة من هذه التسوية
+"Closed until it is opened here, for each kind of stock by itself. What is closed can still be previewed.",مغلق حتى يُفتح هنا، لكل نوع مخزون على حدة. والمغلق تظل معاينته ممكنة.
+Compare With the Books,مقارنة بالدفاتر
+Completed On,اكتملت في
+Confirm Review,تأكيد المراجعة
+Cost After the Settlement,التكلفة بعد التسوية
+Cost Before the Settlement,التكلفة قبل التسوية
+Cost Center of the Difference,مركز تكلفة الفرق
+Cost Center or Warehouse,مركز التكلفة أو المستودع
+"Cost a Production Cost Settlement gave to the goods it was spent on, or keeps for the period until somebody releases it.",تكلفة أعطتها تسوية تكلفة الإنتاج للبضاعة التي صُرفت عليها، أو أبقتها على الفترة حتى يُفرج عنها.
+Cost of a Unit After,تكلفة الوحدة بعد التسوية
+Cost of a Unit Before,تكلفة الوحدة قبل التسوية
+Cost of the Period,تكلفة الفترة
+Cost of the month,تكلفة الشهر
+Cost of these goods as they were sold,تكلفة هذه البضاعة وقت بيعها
+Costs,التكاليف
+Costs That Belong to Goods,التكاليف التي تخص البضاعة
+Costs of the Month,تكاليف الشهر
+Difference of Goods Sold,فرق البضاعة المباعة
+Difference of the Goods Sold,فرق البضاعة المباعة
+Difference of the goods sold,فرق البضاعة المباعة
+Differs,مختلف
+Document Step,خطوة المستند
+ERPNext Documents,مستندات ERPNext
+ERPNext has not finished: {0},لم ينته ERPNext بعد: {0}
+ERPNext is still valuing the stock again. The rest follows by itself.,ما زال ERPNext يعيد تقييم المخزون. الباقي يتم تلقائيًا.
+ERPNext itself marked the operating cost of {0}. Only cost proven by a Loading Evidence is settled.,حدد ERPNext بنفسه التكلفة التشغيلية في {0}. لا تُسوّى إلا تكلفة يثبتها سند تحميل تكلفة.
+"Entries of no finance book, and of the default one.",القيود التي بلا دفتر مالي، وقيود الدفتر الافتراضي.
+Everyone who saved it before the approval. None of them can approve or reverse it.,كل من حفظها قبل الاعتماد. لا يستطيع أي منهم اعتمادها أو عكسها.
+"For the months that begin on this day or later, until a newer policy of the company is approved.",للشهور التي تبدأ من هذا اليوم أو بعده، حتى تُعتمد سياسة أحدث للشركة.
+Free,متاح
+Free for Allocation,المتاح للتوزيع
+Free for an Allocation Now,المتاح للتوزيع الآن
+Get Costs,جلب التكاليف
+"Get the costs of the policy, then decide what belongs to the period.",اجلب تكاليف السياسة، ثم حدد ما يخص الفترة منها.
+Get the sources first,اجلب التكاليف أولًا
+Given to goods by a Production Cost Settlement,أعطته تسوية تكلفة الإنتاج للبضاعة
+Goods Are Revalued On,وقت إعادة تقييم البضاعة
+Goods that carry a difference left a warehouse this month and did not arrive in another,بضاعة تحمل فرقًا خرجت من مستودع هذا الشهر ولم تصل إلى آخر
+How the cost of the month is shared over what was made. A key figure holds a value for an item; the receipts of one item share it by their quantity.,كيف توزَّع تكلفة الشهر على ما تم إنتاجه. المؤشر الإحصائي له قيمة لكل صنف؛ وإيصالات الصنف الواحد تقتسمها بالكمية.
+"It stays in the expense, where the profit already has it. Only when the company wants it on an account of its own does a journal entry move it there; the profit is the same.",يبقى في المصروف، والربح يحسبه هناك بالفعل. لا ينقله قيد يومية إلى حساب مستقل إلا إذا أرادت الشركة ذلك، والربح واحد في الحالتين.
+Its Share,نصيبه
+"Kept as a cost of the period, not of these goods",أُبقيت تكلفةً للفترة، وليست لهذه البضاعة
+"Kept as text, so that it never keeps a document from being cancelled or deleted.",محفوظ كنص حتى لا يمنع إلغاء مستند أو حذفه.
+Kept as text; the settlement itself keeps the entry from being cancelled.,محفوظ كنص؛ التسوية نفسها هي التي تمنع إلغاء المستند.
+Kind of Stock,نوع المخزون
+Ledger Entries,قيود الأستاذ
+Ledger Entry,قيد الأستاذ
+Loaded on goods when they were made,ما حُمّل على البضاعة وقت إنتاجها
+May Be Put on Goods That Carry None of It,يجوز وضعها على بضاعة لا تحمل شيئًا منها
+Move It to an Account of Its Own,نقله إلى حساب مستقل
+Movement,الحركة
+Needs Review,تحتاج مراجعة
+No approved Loading Evidence says in full where the cost on these goods came from: {0},لا يوجد سند تحميل تكلفة معتمد يوضح بالكامل مصدر التكلفة المحمّلة على هذه البضاعة: {0}
+No stock account for {0},لا يوجد حساب مخزون لـ {0}
+None of these goods was sold in the month,لم يُبع شيء من هذه البضاعة في الشهر
+Not Followed,لم يُتتبع
+Not Posted,لم تُرحَّل
+Not cancelled,لم يُلغَ
+Not explained: entries came or changed after the approval,غير مفسَّر: دخلت قيود أو تغيرت بعد الاعتماد
+Not ready for review,غير جاهزة للمراجعة
+Not reversed,لم تُعكس
+"Not shown, their documents are not all posted or their month is only partly in this period: {0}",غير معروضة، لأن مستنداتها لم تُرحَّل كلها أو لأن شهرها جزء منه فقط داخل هذه الفترة: {0}
+"Nothing was posted. Look at the reason, then continue or reverse.",لم يُرحَّل شيء. راجع السبب، ثم تابع أو اعكس.
+Of Closing Stock,منه للمخزون الختامي
+Of Goods Sold,منه للبضاعة المباعة
+"Of the ledger, after refunds and corrections, before what was loaded on goods.",من الأستاذ، بعد المردودات والتصحيحات وقبل خصم المحمّل على البضاعة.
+One settlement at a time has it. Blank once the settlement is reversed.,تملكه تسوية واحدة في الوقت نفسه. فارغ بعد عكس التسوية.
+Only Goods of,فقط بضاعة
+Only an approved settlement is compared with the books,لا تُقارن بالدفاتر إلا تسوية معتمدة
+Only for a cost that is shared by them. They are entered or imported once.,فقط لتكلفة توزَّع بهذه القيم. تُدخل أو تُستورد مرة واحدة.
+Only needed when the entry has two rows of the same item and batch.,مطلوب فقط إذا كان في المستند صفان لنفس الصنف والتشغيلة.
+"Only production cost: not selling, freight to customers, administration or finance. A cost not listed here is never settled.",تكلفة الإنتاج فقط: لا بيع ولا شحن للعملاء ولا إدارة ولا تمويل. التكلفة غير المدرجة هنا لا تُسوّى أبدًا.
+Only the cost of the period of a completed settlement is released,لا يُفرج إلا عن تكلفة الفترة في تسوية مكتملة
+Open for Batches That Share One Value,مفتوح للتشغيلات التي لها متوسط واحد
+Open for Items Without Batches,مفتوح للأصناف بلا تشغيلات
+Partly Failed,رُحّلت جزئيًا
+Policy,السياسة
+Posted By,رحّله
+Posted On,وقت الترحيل
+Posted by a settlement,رحّلته تسوية
+Posted by the settlement,رحّلته التسوية
+Posting,الترحيل
+Posting is closed,الترحيل مغلق
+"Posting stays closed until it is opened here, for the kind of goods that was tested, and someone else approves the policy.",يظل الترحيل مغلقًا حتى يُفتح هنا لنوع البضاعة الذي تم اختباره، ويعتمد السياسة شخص آخر.
+Preview Only,معاينة فقط
+Production Cost Settlement,تسوية تكلفة الإنتاج
+Production Settlement Balance,رصيد تسوية الإنتاج
+Production Settlement Basis,أساس تسوية الإنتاج
+Production Settlement Claim,حجز تسوية الإنتاج
+Production Settlement Document,مستند تسوية الإنتاج
+Production Settlement Line,سطر تسوية الإنتاج
+Production Settlement Policy,سياسة تسوية الإنتاج
+Production Settlement Policy Source,تكلفة في سياسة تسوية الإنتاج
+Production Settlement Receipt,إيصال تسوية الإنتاج
+Production Settlement Source,تكلفة تسوية الإنتاج
+Quantity Now,الكمية الآن
+Rate After,المعدل بعد
+Rate Before,المعدل قبل
+Receipts of Finished Goods,إيصالات البضاعة تامة الصنع
+Release,إفراج
+Release Cost of the Period,الإفراج عن تكلفة الفترة
+Released,المفرج عنه
+Released for Allocation,المفرج عنه للتوزيع
+Released in All,إجمالي المفرج عنه
+Reversal Failed,تعذر العكس
+Reverse,عكس
+row,سطر
+Reverse the Settlement,عكس التسوية
+Reverse the settlement instead: that takes back its documents in order and checks the stock after it.,اعكس التسوية بدلًا من ذلك: العكس يلغي مستنداتها بالترتيب ويراجع المخزون بعده.
+Reversed By,عكسها
+Reversed On,وقت العكس
+Reversing,جارٍ العكس
+Row of the Stock Entry,صف قيد المخزون
+Row of the Voucher,صف المستند
+Sale,البيع
+Say why it is reversed,اكتب سبب العكس
+Select a company and a period,اختر الشركة والفترة
+Send the settlement for review first,أرسل التسوية للمراجعة أولًا
+Sent for Review By,أرسلها للمراجعة
+Settled Difference,الفرق المسوّى
+Settled Production Cost,تكلفة الإنتاج المسوّاة
+"Settled Production Cost is the part of the month's cost that a Production Cost Settlement found to belong to the goods sold, beside what the ledger has as their cost of goods sold. The financial statement shows it where it was posted. {0}",تكلفة الإنتاج المسوّاة هي الجزء من تكلفة الشهر الذي وجدت تسوية تكلفة الإنتاج أنه يخص البضاعة المباعة، إضافة إلى ما في الأستاذ تكلفةً للبضاعة المباعة. وتعرضه القائمة المالية في مكان ترحيله. {0}
+Settled Quantity,الكمية المسوّاة
+Settled Value,القيمة المسوّاة
+Settled goods rest on this evidence. Reverse the settlement first: {0},بضاعة تمت تسويتها تعتمد على هذا السند. اعكس التسوية أولًا: {0}
+Settled on Goods,مُسوّى على البضاعة
+Settlement,التسوية
+Settlements of this policy are previews: posting is not open.,تسويات هذه السياسة معاينة فقط: الترحيل غير مفتوح.
+"Settlements rest on it: {0}. Approve a newer policy instead, or reverse them first.",تعتمد عليها تسويات: {0}. اعتمد سياسة أحدث بدلًا من ذلك، أو اعكس التسويات أولًا.
+Shared Over the Receipts By,توزَّع على الإيصالات حسب
+Snapshot,اللقطة المحفوظة
+"Some documents were posted and one was not. Look at the reason, then continue or reverse.",رُحّلت بعض المستندات وتعذر ترحيل أحدها. راجع السبب، ثم تابع أو اعكس.
+Someone other than its author approves a policy: it opens entries in the ledger.,يعتمد السياسة شخص غير من أعدها: فهي تفتح الترحيل إلى الأستاذ.
+Someone who did not prepare it approves it with Submit. ERPNext documents are posted then.,يعتمدها بزر «تسجيل» شخص لم يشارك في إعدادها، وعندها تُرحَّل مستندات ERPNext.
+Something changed in the books of the month after the approval.,تغير شيء في دفاتر الشهر بعد الاعتماد.
+Stock is reserved: {0}. ERPNext does not revalue reserved stock.,مخزون محجوز: {0}. لا يعيد ERPNext تقييم مخزون محجوز.
+Stock is still being valued again: {0},ما زال المخزون يُعاد تقييمه: {0}
+Stock of the warehouses,مخزون المستودعات
+"The entries are the same, so a setting or the version of the app gives another result.",القيود كما هي؛ فالنتيجة تغيرت بسبب إعداد أو إصدار التطبيق.
+Stock older than {0} days is frozen,المخزون الأقدم من {0} يومًا مجمَّد
+Takes the other side of the change in the value of the stock. A Profit and Loss account with a line of its own in the statement.,يستقبل الطرف الآخر لتغير قيمة المخزون. حساب أرباح وخسائر له بند خاص في القائمة.
+The Financial Statement Mapping has no line for {0} on {1}: the entry would stand outside the statement. The value of the stock is not affected by it.,لا يوجد في «ربط القوائم المالية» بند لـ {0} على {1}، فيقع القيد خارج القائمة. قيمة المخزون لا تتأثر بذلك.
+The accounting period {0} is closed,الفترة المحاسبية {0} مغلقة
+The accounts are frozen up to {0},الحسابات مجمَّدة حتى {0}
+The batches of an item in a warehouse have one average value. Batches with a value of their own are not supported.,تشغيلات الصنف في المستودع لها متوسط واحد. التشغيلات التي لكل منها قيمتها الخاصة غير مدعومة.
+"The batches of {0} have a value of their own each, which this version does not settle",لكل تشغيلة من {0} قيمتها الخاصة، وهذا الإصدار لا يسوّيها
+The books agree with the settlement,الدفاتر مطابقة للتسوية
+"The books changed since the approval, so nothing more is posted. {0}",تغيرت الدفاتر بعد الاعتماد، فلن يُرحَّل شيء آخر. {0}
+The books changed since: {0}. Open Compare With the Books.,تغيرت الدفاتر بعدها: {0}. افتح «مقارنة بالدفاتر».
+"{0} changed the value of {1} in {2} while this entry was being stored, and it would leave at the value from before. Nothing of it was kept: submit it again.","{0} غيّر قيمة {1} في {2} أثناء حفظ هذا القيد، وكان سيخرج بالقيمة السابقة. لم يُحفظ منه شيء، اعتمده مرة أخرى."
+The value of the goods has just changed,تغيّرت قيمة البضاعة الآن
+The books differ from the settlement,الدفاتر مختلفة عن التسوية
+The books or the decisions changed since this settlement was sent for review. Save it again and review the new figures.,تغيرت الدفاتر أو القرارات بعد إرسال هذه التسوية للمراجعة. احفظها مرة أخرى وراجع الأرقام الجديدة.
+The books still differ,ما زالت الدفاتر مختلفة
+The difference of goods sold needs another account than the difference account,فرق البضاعة المباعة يحتاج حسابًا غير حساب الفرق
+The documents of ERPNext are being posted.,جارٍ ترحيل مستندات ERPNext.
+The documents of ERPNext are being taken back.,جارٍ إلغاء مستندات ERPNext.
+"The documents of ERPNext are taken back, and ERPNext is still valuing the stock again. The rest follows by itself.",أُلغيت مستندات ERPNext، وما زال ERPNext يعيد تقييم المخزون. ويكتمل الباقي من نفسه.
+"The documents of ERPNext are cancelled, the last one first, and the cost is free again.",تُلغى مستندات ERPNext، الأخير أولًا، ثم تصبح التكلفة متاحة من جديد.
+The entries of the month are as they were approved.,قيود الشهر كما اعتُمدت.
+The evidence of {0} row {1} does not add up to it,سند التحميل لـ {0} في الصف {1} لا يساوي مجموعه
+"The figures are complete. Look at them, then send them for review.",الأرقام مكتملة. راجعها ثم أرسلها للمراجعة.
+"The goods are revalued on the last day of the month, after everything else that happened in it",يُعاد تقييم البضاعة في آخر يوم من الشهر، بعد كل ما حدث فيه
+"The goods moved after the settlement, at its value: {0}. Cancel these entries first, or leave the settlement and correct the difference in a later month.",تحركت البضاعة بعد التسوية وبقيمتها الجديدة: {0}. ألغِ هذه الحركات أولًا، أو اترك التسوية وصحح الفرق في شهر لاحق.
+The goods moved after {0}: {1}. Set a later time.,تحركت البضاعة بعد {0}: {1}. حدد وقتًا بعدها.
+The goods moved again after the closing time: {0}. The value of what left would change with it.,تحركت البضاعة مرة أخرى بعد وقت الإقفال: {0}. ستتغير معها قيمة ما خرج.
+The part of the cost of the period that a decision of its own lets an allocation give away.,الجزء من تكلفة الفترة الذي يسمح قرار مستقل بتوزيعه.
+"The part that belongs to no goods, idle capacity for one. It stays where it is.",الجزء الذي لا يخص أي بضاعة، كالطاقة العاطلة. يبقى في مكانه.
+The policy does not open posting,السياسة لا تفتح الترحيل
+The policy does not open posting for items with batches,السياسة لا تفتح الترحيل للأصناف ذات التشغيلات
+The policy does not open posting for items without batches,السياسة لا تفتح الترحيل للأصناف بلا تشغيلات
+The released cost of the period was allocated by {0}. Reverse it first.,وزّع {0} تكلفة الفترة المفرج عنها. اعكسه أولًا.
+The settlement is out of date,التسوية قديمة
+"The site, the versions and the cases that passed for what is opened here.",الموقع والإصدارات والحالات التي نجحت لما يُفتح هنا.
+The stock is frozen up to {0},المخزون مجمَّد حتى {0}
+"The stock is kept by {0}, an inventory dimension this version does not settle",المخزون مقسَّم حسب {0}، وهو بُعد مخزني لا يسوّيه هذا الإصدار
+The value of stock is still being worked out: {0},ما زالت قيمة المخزون تُحسب: {0}
+The year was closed by {0},أُغلقت السنة بواسطة {0}
+There is nothing left to post,لم يبق شيء لترحيله
+There is nothing to confirm,لا يوجد ما يحتاج تأكيدًا
+These figures are to look at. Posting is closed for the reasons written below.,هذه الأرقام للمعاينة. الترحيل مغلق للأسباب المكتوبة بالأسفل.
+This cannot be settled yet. What stops it is written below.,لا يمكن تسوية هذا بعد. ما يمنعها مكتوب بالأسفل.
+"This settlement needs the right to {0} a {1}, which {2} does not have.",تحتاج هذه التسوية إلى صلاحية {0} على {1}، وهي غير موجودة لدى {2}.
+Valid From is the first day of a month: a month has one policy,«صالح من تاريخ» هو أول يوم في شهر: للشهر سياسة واحدة
+Value After,القيمة بعد
+Value Before,القيمة قبل
+Value Now,القيمة الآن
+Voucher,المستند
+Waiting for Repost,في انتظار إعادة التقييم
+Weight of Each Receipt,وزن لكل إيصال
+Weight or Amount,الوزن أو المبلغ
+Weights and Amounts,الأوزان والمبالغ
+Weights and Amounts of the Receipts,أوزان ومبالغ الإيصالات
+"Weights, row {0}: a value is not less than nothing",الأوزان، الصف {0}: القيمة لا تقل عن صفر
+"Weights, row {0}: {1}",الأوزان، الصف {0}: {1}
+"Weights, row {0}: {1} already has a value for {2}",الأوزان، الصف {0}: {1} له قيمة بالفعل من أجل {2}
+What Changed Since the Approval,ما تغير منذ الاعتماد
+What It Holds,ما تحجزه
+What It Was Tested On,ما اختُبر عليه
+What Posting Is Closed For,سبب إغلاق الترحيل
+What Stops It,ما يمنع التسوية
+What Was Found Since,ما ظهر بعد الاعتماد
+What Was Posted,ما تم ترحيله
+Where the Goods Are,مكان البضاعة
+Why It Belongs to Goods,لماذا يخص البضاعة
+Why It Belongs to the Period,لماذا يخص الفترة
+Why It Was Reversed,سبب العكس
+Why credits without a link and entries of another month belong to the cost of this month.,لماذا تخص القيود الدائنة بلا رابط وقيود الشهور الأخرى تكلفة هذا الشهر.
+"Without this, a cost nothing of which was loaded in the month is not settled: no loading may only mean that it was forgotten.",بدون هذا الاختيار لا تُسوّى تكلفة لم يُحمَّل شيء منها في الشهر: فغياب التحميل قد يعني أنه نُسي.
+"Your access is limited by {0}, and a settlement is of the whole company.",صلاحياتك مقيدة حسب {0}، والتسوية تخص الشركة كلها.
+"Your access is limited, and the policy is of the whole company.",صلاحياتك مقيدة، والسياسة تخص الشركة كلها.
+"Your permissions do not cover the whole ledger of {0}, so it cannot be settled.",صلاحياتك لا تغطي أستاذ {0} كله، فلا يمكن تسويته.
+Zero for a receipt that takes nothing of the cost. A receipt that was loaded has to be here.,صفر لإيصال لا يأخذ شيئًا من التكلفة. الإيصال الذي حُمّل عليه منها لا بد أن يكون هنا.
+goods arrived that never left,وصلت بضاعة لم تخرج من مكان
+goods came back without a link to a sale of this month,عادت بضاعة بلا رابط ببيع في هذا الشهر
+"goods that carry a difference were used up, scrapped, counted or issued",بضاعة تحمل فرقًا استُخدمت أو أُتلفت أو جُردت أو صُرفت
+more came back than that sale took,عاد أكثر مما أخذه ذلك البيع
+more left the warehouse than it held,خرج من المستودع أكثر مما كان فيه
+{0} allocated some of it. Reverse it first.,وزّع {0} جزءًا منها. اعكسه أولًا.
+{0} belongs to {1}. Reverse the settlement instead: it also frees its costs.,{0} يخص {1}. اعكس التسوية بدلًا من ذلك: العكس يحرر تكاليفها أيضًا.
+"{0} brought {1} back for {2}, and the sale had taken it for {3}",أعاد {0} {1} بقيمة {2}، وكان البيع قد أخذها بقيمة {3}
+{0} cannot be reversed while it is {1},لا يمكن عكس {0} وحالتها {1}
+"{0} carries {1} of {2} on {3}, which this settlement leaves out. Goods are valued once, with every cost they carry.",يحمل {0} {1} من {2} على {3}، وهذه التسوية لا تشملها. البضاعة تُقيَّم مرة واحدة بكل تكلفة تحملها.
+"{0} credits its cost on {1}, which is not an account of profit and loss",يقيّد {0} تكلفته دائنًا على {1}، وهو ليس حساب أرباح وخسائر
+{0} differences,{0} فروق
+{0} does not keep its stock in the ledger,{0} لا تمسك مخزونها في الأستاذ
+"{0} does not keep its stock in the ledger, so there is no value to settle",{0} لا تمسك مخزونها في الأستاذ، فلا توجد قيمة تُسوّى
+{0} finds no receipt it may belong to,{0} لا يجد إيصالًا يمكن أن يخصه
+"{0} fits several rows of the entry: name the item, the batch or the row",{0} يطابق أكثر من صف في المستند: حدد الصنف أو التشغيلة أو الصف
+"{0} gave cost of these sources to the goods it was spent on, so it is not allocated again. Of a cost it kept for the period, what was released there may be.",أعطت {0} تكلفة من هذه المصادر للبضاعة التي صُرفت عليها، فلا توزَّع مرة أخرى. وما أُبقي منها على الفترة لا يوزَّع إلا ما أُفرج عنه منه.
+"{0} gave the cost of {1} on {2} in this month to the goods it was spent on, so this row cannot belong to a sale as well. Reverse it first.",أعطت {0} تكلفة {1} على {2} في هذا الشهر للبضاعة التي صُرفت عليها، فلا يمكن أن يخص هذا الصف بيعًا أيضًا. اعكسها أولًا.
+{0} has no approved settlement policy for this month,لا توجد لـ {0} سياسة تسوية معتمدة لهذا الشهر
+"{0} has serial numbers, which this version does not settle",{0} له أرقام مسلسلة، وهذا الإصدار لا يسوّيها
+"{0} has the same time as another entry of {1} in {2}, so which came first is not known",{0} له نفس وقت حركة أخرى لـ {1} في {2}، فلا يُعرف أيهما أسبق
+"{0} has {1} of additional cost, and its finished rows carry {2}. ERPNext divides by the value of the materials, which may be nothing.",في {0} تكلفة إضافية {1}، وصفوفه التامة تحمل {2}. يقسّم ERPNext بقيمة الخامات، وقد تكون صفرًا.
+{0} in {1} has a difference and nothing is left of it,{0} في {1} له فرق ولم يبق منه شيء
+{0} in {1} would be worth {2},{0} في {1} ستصبح قيمته {2}
+"{0} in {1}: ERPNext would leave {2} worth {3}, and the settlement is of {4} worth {5}",{0} في {1}: سيترك ERPNext {2} بقيمة {3}، والتسوية على {4} بقيمة {5}
+{0} in {1}: a batch is below nothing: {2},{0} في {1}: رصيد تشغيلة أقل من صفر: {2}
+"{0} in {1}: a rate of {2} decimals gives {3}, not {4}. Set the precision of Valuation Rate in Stock Reconciliation Item to 9.",{0} في {1}: معدل بـ {2} خانات عشرية يعطي {3} وليس {4}. اضبط دقة «سعر التقييم» في «جرد عناصر المخزون» على 9.
+{0} in {1}: batches past their expiry date are still in stock: {2},{0} في {1}: ما زالت في المخزون تشغيلات انتهت صلاحيتها: {2}
+"{0} in {1}: the batches come to {2}, and the stock is {3}",{0} في {1}: مجموع التشغيلات {2} والمخزون {3}
+"{0} in {1}: {2} worth {3} after the reversal, and {4} worth {5} before the settlement",{0} في {1}: {2} بقيمة {3} بعد العكس، و{4} بقيمة {5} قبل التسوية
+"{0} in {1}: {2} worth {3}, and the settlement left {4} worth {5}",{0} في {1}: {2} بقيمة {3}، والتسوية تركت {4} بقيمة {5}
+"{0} is divided by a Cost Center Allocation, so the entry would not stay on it",{0} يقسمه «توزيع مركز التكلفة»، فلن يبقى القيد عليه
+{0} is not an approved policy of the company for this month,{0} ليست سياسة معتمدة للشركة في هذا الشهر
+{0} is not over yet,{0} لم ينته بعد
+"{0} is valued by {1}, not by the moving average",{0} يُقيَّم بطريقة {1} وليس بالمتوسط المتحرك
+{0} left {1} in {2} below nothing,ترك {0} {1} في {2} بأقل من صفر
+"{0} on {1} has entries of the finance book {2} alone, and the value of stock is of every book",{0} على {1} له قيود في الدفتر المالي {2} وحده، وقيمة المخزون تخص كل الدفاتر
+{0} on {1} is divided by the Temporary Allocation of Financial Budget ({2}). Take it out of its rules first.,{0} على {1} يقسمه «التوزيع المؤقت» في Financial Budget ({2}). أخرجه من قواعده أولًا.
+{0} on {1} is kept on its center by {2}. Release it first.,{0} على {1} أبقاه {2} على مركزه. أفرج عنه أولًا.
+{0} on {1} is listed twice,{0} على {1} مدرج مرتين
+{0} on {1} is not a production cost of the policy,{0} على {1} ليس تكلفة إنتاج في السياسة
+{0} on {1} is of the policy and not in this settlement,{0} على {1} في السياسة وليس في هذه التسوية
+"{0} on {1} is settled by {2}. Open it, or reverse it first.",{0} على {1} سوّته {2}. افتحها، أو اعكسها أولًا.
+{0} on {1} needs a key figure of items,{0} على {1} يحتاج مؤشرًا إحصائيًا للأصناف
+{0} on {1} was allocated by {2}. Reverse it first.,{0} على {1} وزّعه {2}. اعكسه أولًا.
+{0} on {1} was put on goods as {2}. One cost has one component.,{0} على {1} وُضع على البضاعة باسم {2}. للتكلفة الواحدة بند واحد.
+{0} on {1}: a part came from {2} by its Cost Center Allocation,{0} على {1}: جاء جزء من {2} عن طريق «توزيع مركز التكلفة»
+"{0} on {1}: nothing of it was put on goods this month. The policy has to allow that, or the cost belongs to the period.",{0} على {1}: لم يُحمَّل شيء منها على البضاعة هذا الشهر. إما أن تسمح السياسة بذلك، أو تكون التكلفة للفترة.
+{0} on {1}: nothing was made this month that it could belong to,{0} على {1}: لم يُنتج هذا الشهر ما يمكن أن تخصه
+{0} on {1}: say why {2} is a cost of the period,{0} على {1}: اكتب لماذا {2} تكلفة فترة
+"{0} on {1}: the amounts of the receipts come to {2}, and {3} belongs to goods",{0} على {1}: مجموع مبالغ الإيصالات {2}، وما يخص البضاعة {3}
+{0} on {1}: the basis adds up to nothing,{0} على {1}: مجموع الأساس صفر
+"{0} on {1}: the basis leaves out receipts that carry some of it: {2}. Give them a value, nothing included.",{0} على {1}: الأساس يترك إيصالات تحمل جزءًا منها: {2}. ضع لها قيمة، ولو صفرًا.
+"{0} on {1}: the cost center or the amount of an entry is not proven, see Cost Center and Statement Coverage: {2}",{0} على {1}: مركز التكلفة أو مبلغ أحد القيود غير مثبت، راجع تقرير تغطية مراكز التكلفة والقوائم: {2}
+"{0} on {1}: the cost of the period is between nothing and the actual cost, {2}",{0} على {1}: تكلفة الفترة بين صفر والتكلفة الفعلية {2}
+"{0} on {1}: the goods are counted in {2}, and quantities of different units cannot be added",{0} على {1}: البضاعة تُعد بوحدات {2}، ولا تُجمع كميات بوحدات مختلفة
+"{0} on {1}: the ledger has {2}, less than nothing",{0} على {1}: في الأستاذ {2}، أقل من صفر
+{0} on {1}: {2} credits it and names no entry of this month. Say in the row why it belongs to this month.,{0} على {1}: يقيّده {2} دائنًا ولا يذكر قيدًا في هذا الشهر. اكتب في الصف لماذا يخص هذا الشهر.
+"{0} on {1}: {2} credits {3}, of {4}",{0} على {1}: يقيّد {2} {3} دائنًا، من {4}
+{0} on {1}: {2} has no value for {3},{0} على {1}: ليس في {2} قيمة لـ {3}
+{0} on {1}: {2} has values for goods that were not made this month: {3},{0} على {1}: في {2} قيم لبضاعة لم تُنتج هذا الشهر: {3}
+{0} on {1}: {2} belongs to a sale by {3}. Take the link away or leave the cost out of the policy.,{0} على {1}: {2} يخص بيعًا بموجب {3}. ألغِ الربط أو أخرج التكلفة من السياسة.
+"{0} credits its cost on {1}, which is itself a cost of the policy, so no evidence can tell the two apart. What goods are charged needs an account of its own.",يقيّد {0} تكلفته دائنًا على {1}، وهو نفسه تكلفة في السياسة، فلا يستطيع سند أن يفصل بينهما. ما يُحمَّل على البضاعة يحتاج حسابًا خاصًا به.
+{0} on {1}: {2} was not followed to its end,{0} على {1}: لم يُتتبع {2} حتى نهايته
+"{0} prepared this settlement, so someone else must approve or reverse it.",أعد {0} هذه التسوية، فلا بد أن يعتمدها أو يعكسها شخص آخر.
+{0} put cost on goods in an entry other than Manufacture,حمّل {0} تكلفة على البضاعة في حركة غير التصنيع
+"{0} says {1} was put on goods from {2}, and the ledger has {3}",يقول {0} إن {1} وُضعت على البضاعة من {2}، وفي الأستاذ {3}
+"{0} took {1} of {2} out of {3} at no cost, and the stock there was worth {4}. Its batch may not be named on the row. Correct it in ERPNext first.",أخرج {0} {1} من {2} من {3} بلا تكلفة، وكان المخزون هناك بقيمة {4}. ربما التشغيلة غير مذكورة في الصف. صحح ذلك في ERPNext أولًا.
+"{0} took {1} out of {2} for {3}, and the average there gives {4}",أخرج {0} {1} من {2} بقيمة {3}، والمتوسط هناك يعطي {4}
+"{0} was approved once, so it is kept as a record",اعتُمدت {0} مرة، فتبقى محفوظة كسجل
+{0} was put in a queue instead of being posted,وُضع {0} في قائمة انتظار بدلًا من ترحيله
+ERPNext wrote a bundle of {0} for {1},كتب ERPNext حزمة تخص {0} وهي لشركة {1}
+{0} was replaced by a newer policy,حلت سياسة أحدث محل {0}
+{0} would post something else than the settlement says,سيرحّل {0} شيئًا غير ما تقوله التسوية
+{0} {1} is not in effect,{0} {1} غير سارٍ
+{0} {1} of {2},{0} {1} من {2}
+"{0}, Settled",{0}، مُسوّى
+"{0}, {1} in {2}: {3}",{0}، {1} في {2}: {3}
+{0}: choose a key figure whose values are of items,{0}: اختر مؤشرًا إحصائيًا قيمه للأصناف
+{0}: the stock ledger of {1} in {2} does not go on from the entry before it,{0}: أستاذ المخزون لـ {1} في {2} لا يكمل القيد السابق له
+"{0}: the stock ledger received {1} at {2}, and the entry says {3}",{0}: استلم أستاذ المخزون {1} بقيمة {2}، والمستند يقول {3}
+{0}: the value of {1} in {2} does not go on from the entry before it,{0}: قيمة {1} في {2} لا تكمل القيد السابق له
+{0}: {1} is itself one of the costs above,{0}: {1} هو نفسه إحدى التكاليف أعلاه
+{0}: {1} is not an account of profit and loss,{0}: {1} ليس حساب أرباح وخسائر
+{0}: {1} is not an account of {2} that takes entries,{0}: {1} ليس حسابًا في {2} يقبل القيود
+{0}: {1} is not an expense account,{0}: {1} ليس حساب مصروف
+{0}: {1} is not kept in the currency of the company,{0}: {1} ليس بعملة الشركة
+{0}: {1} on {2} is listed twice,{0}: {1} على {2} مدرج مرتين
+Receipts of the Month,إيصالات الشهر
+Approved,معتمدة,Production Cost Settlement
+"The documents of ERPNext are posted in the background in a moment. If nothing changes, choose Continue.",تُرحَّل مستندات ERPNext في الخلفية بعد لحظة. إن لم يتغير شيء فاختر «استمر».
+Ready,جاهزة للمراجعة,Production Cost Settlement
+Draft,مسودة,Production Cost Settlement
+Completed,مكتملة,Production Cost Settlement
+Cancelled,ملغاة,Production Cost Settlement
+Blocked,متوقفة,Production Cost Settlement
+Settled,المُسوّى,Production Settlement Line
+Cost,التكلفة,Production Cost Settlement
+Source,التكلفة,Production Settlement Claim
+Batch,التشغيلة,Production Settlement Receipt
+Batches,التشغيلات,Production Settlement Balance
+Batch,التشغيلة,Production Settlement Basis

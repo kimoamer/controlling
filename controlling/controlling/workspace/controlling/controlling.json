@@ -191,7 +191,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Production Cost",
-   "link_count": 4,
+   "link_count": 7,
    "onboard": 0,
    "type": "Card Break"
   },
@@ -225,6 +225,39 @@
    "link_count": 0,
    "link_to": "Loading Evidence",
    "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Production Cost Settlement",
+   "link_count": 0,
+   "link_to": "Production Cost Settlement",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Production Settlement Policy",
+   "link_count": 0,
+   "link_to": "Production Settlement Policy",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "Production Cost Settlement",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Settled Production Cost",
+   "link_count": 0,
+   "link_to": "Settled Production Cost",
+   "link_type": "Report",
    "onboard": 0,
    "type": "Link"
   },
@@ -292,7 +325,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-27 12:00:00.000000",
+ "modified": "2026-12-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Controlling",

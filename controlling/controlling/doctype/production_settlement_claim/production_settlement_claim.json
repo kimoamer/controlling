@@ -1,0 +1,68 @@
+{
+ "actions": [],
+ "creation": "2026-12-27 18:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "kind",
+  "first_name",
+  "second_name",
+  "active_key",
+  "released_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "kind",
+   "fieldtype": "Data",
+   "label": "Kind",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "first_name",
+   "fieldtype": "Data",
+   "label": "Account or Item",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "second_name",
+   "fieldtype": "Data",
+   "label": "Cost Center or Warehouse",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "active_key",
+   "fieldtype": "Data",
+   "label": "Key",
+   "read_only": 1,
+   "unique": 1,
+   "no_copy": 1,
+   "description": "One settlement at a time has it. Blank once the settlement is reversed."
+  },
+  {
+   "fieldname": "released_on",
+   "fieldtype": "Datetime",
+   "label": "Released On",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 2
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-27 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Production Settlement Claim",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

@@ -1,0 +1,218 @@
+{
+ "actions": [],
+ "creation": "2026-12-27 18:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "expense_account",
+  "cost_center",
+  "component",
+  "entries",
+  "cb1",
+  "actual",
+  "period_cost",
+  "eligible",
+  "loaded",
+  "difference",
+  "s2",
+  "basis",
+  "key_figure",
+  "cb2",
+  "sold",
+  "stock",
+  "pending",
+  "s3",
+  "period_reason",
+  "ledger_note",
+  "cb3",
+  "released",
+  "released_by",
+  "released_on",
+  "release_reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "expense_account",
+   "fieldtype": "Link",
+   "label": "Expense Account",
+   "options": "Account",
+   "in_list_view": 1,
+   "columns": 2,
+   "reqd": 1
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "options": "Cost Center",
+   "in_list_view": 1,
+   "columns": 2,
+   "reqd": 1
+  },
+  {
+   "fieldname": "component",
+   "fieldtype": "Data",
+   "label": "Component",
+   "read_only": 1
+  },
+  {
+   "fieldname": "entries",
+   "fieldtype": "Int",
+   "label": "Ledger Entries",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "actual",
+   "fieldtype": "Currency",
+   "label": "Actual Cost",
+   "read_only": 1,
+   "options": "currency",
+   "in_list_view": 1,
+   "columns": 1,
+   "description": "Of the ledger, after refunds and corrections, before what was loaded on goods."
+  },
+  {
+   "fieldname": "period_cost",
+   "fieldtype": "Currency",
+   "label": "Cost of the Period",
+   "options": "currency",
+   "in_list_view": 1,
+   "columns": 1,
+   "description": "The part that belongs to no goods, idle capacity for one. It stays where it is."
+  },
+  {
+   "fieldname": "eligible",
+   "fieldtype": "Currency",
+   "label": "Belongs to Goods",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "loaded",
+   "fieldtype": "Currency",
+   "label": "Loaded on Goods",
+   "read_only": 1,
+   "options": "currency",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "difference",
+   "fieldtype": "Currency",
+   "label": "Difference",
+   "read_only": 1,
+   "options": "currency",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "s2",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "basis",
+   "fieldtype": "Select",
+   "label": "Shared Over the Receipts By",
+   "options": "Produced Quantity\nWeight of Each Receipt\nAmount of Each Receipt\nKey Figure"
+  },
+  {
+   "fieldname": "key_figure",
+   "fieldtype": "Link",
+   "label": "Key Figure",
+   "options": "Statistical Key Figure",
+   "depends_on": "eval:doc.basis == 'Key Figure'"
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sold",
+   "fieldtype": "Currency",
+   "label": "Of Goods Sold",
+   "read_only": 1,
+   "options": "currency",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "stock",
+   "fieldtype": "Currency",
+   "label": "Of Closing Stock",
+   "read_only": 1,
+   "options": "currency",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "pending",
+   "fieldtype": "Currency",
+   "label": "Not Followed",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "s3",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "period_reason",
+   "fieldtype": "Small Text",
+   "label": "Why It Belongs to the Period",
+   "mandatory_depends_on": "eval:doc.period_cost"
+  },
+  {
+   "fieldname": "ledger_note",
+   "fieldtype": "Small Text",
+   "label": "About Credits and Other Months",
+   "description": "Why credits without a link and entries of another month belong to the cost of this month."
+  },
+  {
+   "fieldname": "cb3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "released",
+   "fieldtype": "Currency",
+   "label": "Released for Allocation",
+   "read_only": 1,
+   "options": "currency",
+   "description": "The part of the cost of the period that a decision of its own lets an allocation give away."
+  },
+  {
+   "fieldname": "released_by",
+   "fieldtype": "Link",
+   "label": "Released By",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "released_on",
+   "fieldtype": "Datetime",
+   "label": "Released On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "release_reason",
+   "fieldtype": "Small Text",
+   "label": "Why It Was Released",
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-27 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Production Settlement Source",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

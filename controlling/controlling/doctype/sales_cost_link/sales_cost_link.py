@@ -9,7 +9,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt, formatdate
 
-from controlling import capabilities
+from controlling import capabilities, settled
 
 PL = "Profit and Loss"
 
@@ -37,7 +37,8 @@ class SalesCostLink(Document):
 		self.company, self.account, self.amount = source.company, row.account, row.amount
 
 	def check_not_divided(self):
-		"""A cost the Temporary Allocation of Financial Budget splits among cost centers is not a sale's as well.
+		"""A cost the Temporary Allocation of Financial Budget splits among cost centers is not a sale's as well, nor one a
+		Production Cost Settlement gave to goods.
 
 		Decided with the lock an allocation run and that setting take too, before the row of the source is locked."""
 		if not self.has_value_changed("source_row") and not self.has_value_changed("share"):
@@ -54,6 +55,15 @@ class SalesCostLink(Document):
 				or _(
 					"The Temporary Allocation of Financial Budget splits the cost of {0} on {1} among other cost centers, so this row cannot belong to a sale as well. Take the cost center or the date out of it first."
 				).format(line.cost_center, formatdate(line.posting_date)),
+				title=_("Divided already"),
+			)
+		if found := settled.settled_by(
+			self.company, line.account, line.cost_center, line.posting_date, lock=True
+		):
+			frappe.throw(
+				_(
+					"{0} gave the cost of {1} on {2} in this month to the goods it was spent on, so this row cannot belong to a sale as well. Reverse it first."
+				).format(found, line.account, line.cost_center),
 				title=_("Divided already"),
 			)
 

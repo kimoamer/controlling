@@ -29,6 +29,9 @@ SALES, COGS, FREIGHT, COMMISSION, SERVICE, OTHER = (
 	"Overhead and Other",
 )
 POSTING, SALE = "Posting Period", "Sales of the Period"
+# what a Production Cost Settlement found the goods sold to have cost beside the ledger's cost of goods sold. A component
+# of its own: it is of the cost of production alone, it has no quantity, and the ledger holds it on another account
+SETTLED = "Production Cost Settlement"
 SHOWN = 20  # documents a note names
 INVOICE, DELIVERY, SHIPMENT = "Sales Invoice", "Delivery Note", "Shipment"
 LINK = "Sales Cost Link"
@@ -117,7 +120,7 @@ def posted(filters, data=None):
 			"mapping": 0,
 		}
 	)
-	engine = Attribution(filters.company, data.currency)
+	engine = Attribution(filters.company, data.currency, period[1:])
 	accounts = set(coverage.selected_accounts(scope, engine.accounts))
 	centers = coverage.selected_centers(scope, coverage.get_cost_centers(filters.company))
 	moves, cut = management_lines.applied(*period, by_entry=True)
@@ -334,8 +337,9 @@ def visible(row, allowed):
 class Attribution:
 	"""Turns ledger lines into parts: an amount with its component and, when known, its sales row."""
 
-	def __init__(self, company, currency):
-		self.company = company
+	def __init__(self, company, currency, period=None):
+		"""period: the dates the lines were read for, to find what settlements say of them."""
+		self.company, self.period = company, period
 		self.policy = classification.Policy(company)
 		self.accounts = self.policy.accounts
 		precision = frappe.get_precision("GL Entry", "debit", currency=currency)
@@ -346,6 +350,7 @@ class Attribution:
 		self.references = {}
 		self.rows = {}  # (doctype, document): its item rows
 		self.counted = set()  # rows whose quantity and discount are already on a part
+		self.settled = {}  # GL Entry: what of it a settlement gave to sales, see settled.sold
 
 	def units(self, amount):
 		return round(flt(amount, self.precision) * 10**self.precision)
@@ -354,23 +359,50 @@ class Attribution:
 		return flt(units / 10**self.precision, self.precision)
 
 	def add_lines(self, lines, moved=None, loaded=False):
+		from controlling import settled  # it reads settlement, which reads this module
+
 		if not loaded:
 			self.load(lines)
 		for line in lines:
 			units = self.units(line.amount) + (moved or {}).get(line.name, 0)
+			for row, part, given in self.settled_of(line):
+				units -= part
+				self.add(
+					line,
+					SETTLED,
+					part,
+					SETTLED,
+					row,
+					settlement=given.settlement,
+					detail=given.component and settled.part_of(given.component),
+				)
 			if units:
 				for row, part, method in self.find(line, units):
 					if part:
 						self.add(line, self.component(line, method), part, method, row)
 
+	def settled_of(self, line):
+		"""[(sales row, units, what the settlement says)]. A row that cannot be read leaves its part where it was posted."""
+		for given in self.settled.get(line.name, ()):
+			rows = self.rows.get((given.voucher_type, given.voucher_no), [])
+			row = next((row for row in rows if row.name == given.row), None)
+			if row and self.units(given.amount):
+				yield row, self.units(given.amount), given
+
 	def load(self, lines):
 		"""Read together what find() needs for each line."""
+		from controlling import settled  # it reads settlement, which reads this module
+
 		vouchers = defaultdict(set)
 		for line in lines:
 			vouchers[line.voucher_type].add(line.voucher_no)
 		self.values = stock_values(vouchers)
 		self.links, self.references = cost_sources(lines)
 		wanted = {kind: set(vouchers.get(kind, ())) for kind in (INVOICE, DELIVERY, SHIPMENT)}
+		self.settled = settled.sold(self.company, *self.period, lines) if self.period else {}
+		for group in self.settled.values():
+			for given in group:
+				wanted[given.voucher_type].add(given.voucher_no)
 		for group in self.links.values():
 			for link in group:
 				wanted[link.target_type].add(link.target)
@@ -545,7 +577,9 @@ class SalesOfPeriod:
 		self.read_invoices()
 		self.read_deliveries()
 		engine = self.engine = Attribution(
-			self.company, frappe.get_cached_value("Company", self.company, "default_currency")
+			self.company,
+			frappe.get_cached_value("Company", self.company, "default_currency"),
+			(EVER, self.as_of),
 		)
 		vouchers = self.vouchers()
 		self.uninvoiced = 0
@@ -682,6 +716,8 @@ class SalesOfPeriod:
 
 	def vouchers(self):
 		"""{voucher type: names} of all that can hold a Profit and Loss amount of these sales."""
+		from controlling import settled  # as in Attribution
+
 		out = defaultdict(set)
 		out[INVOICE] = {row.parent for row in [*self.sales.values(), *self.returns]}
 		out[DELIVERY] = set(self.deliveries)
@@ -699,6 +735,8 @@ class SalesOfPeriod:
 			out[INVOICE], lambda batch: read_journal_references(batch, "a.reference_name")
 		):
 			out["Journal Entry"].add(reference.parent)
+		for kind, names in settled.behind(self.company, out[INVOICE] | out[DELIVERY]).items():
+			out[kind] |= names
 		return {kind: names for kind, names in out.items() if names}
 
 	def assign(self, part):
@@ -714,7 +752,7 @@ class SalesOfPeriod:
 		if not pool:
 			return
 		invoiced = sum(pool.invoiced.values())
-		if part.component == COGS:
+		if part.component in (COGS, SETTLED):
 			# goods that came back without a credit note were not on an invoice yet
 			open_quantity = pool.delivered - invoiced - max(0, pool.returned - pool.credited)
 			whole = pool.delivered - pool.returned

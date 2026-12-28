@@ -5,6 +5,9 @@ the materials used by the entry that made it, the cost loaded on it, or its purc
 parts of what they left from: of the average, of the first or last layers, or of their own batch, as the item is
 valued. A month's production is never applied to goods made before it.
 
+A Production Cost Settlement changes what goods are worth, not what they are: they keep their parts and their maker, and
+the difference is a part of its own beside the cost it completes, see settled.part_of.
+
 What the documents do not prove, such as an opening balance, a count or a loading without evidence, stays under
 Unidentified with its value. The parts always add up to the ledger."""
 
@@ -13,7 +16,7 @@ from collections import defaultdict, deque
 import frappe
 from frappe.utils import flt
 
-from controlling import coverage, production
+from controlling import coverage, production, settled
 
 RAW, PURCHASED, UNIDENTIFIED = "Raw Material", "Purchased Goods", "Unidentified COGS"
 MAKING = ("Manufacture", "Repack")
@@ -88,6 +91,7 @@ class Trace:
 		self.at_nothing = []  # entries that took goods of some value out of a stock at none
 		self.moved = defaultdict(dict)
 		self.used = defaultdict(lambda: defaultdict(float))  # stock entry or work order: materials used
+		self.valued = {}  # what settlements added to a stock, see difference()
 
 	def run(self):
 		if self.followed:
@@ -209,6 +213,12 @@ class Trace:
 				f"select {fields} from `tabStock Ledger Entry` where {where} and {sql}", names
 			)
 		}
+		self.valued = {
+			key: {settled.part_of(component): amount for component, amount in parts.items()}
+			for key, parts in settled.on_stock(
+				{row.voucher_no for row in found.values() if row.voucher_type == "Stock Reconciliation"}
+			).items()
+		}
 		self.read_items({row.item_code for row in found.values()})
 		self.read_returns(found.values())
 		self.read_batches(found.values())
@@ -312,7 +322,18 @@ class Trace:
 				if entry.voucher_type in ("Sales Invoice", "Delivery Note"):
 					self.sell(entry, parts, made_by, batches, of)
 			elif value:
-				pool.revalue(value)
+				pool.revalue(value, self.difference(entry, value))
+
+	def difference(self, entry, value):
+		"""{part: amount} of what a settlement added to the stock with this document of its own; {} for any other."""
+		found = self.valued.get((entry.voucher_no, entry.item_code, entry.warehouse))
+		if not found or abs(value) <= CENT:
+			return {}
+		left = value - sum(found.values())
+		if abs(left) > CENT:
+			return complete(found, value)
+		largest = max(found, key=lambda part: (abs(found[part]), part))
+		return {**found, largest: found[largest] + left}
 
 	def use(self, entry, parts):
 		maker = entry.voucher_type == "Stock Entry" and self.entries.get(entry.voucher_no)
@@ -373,6 +394,12 @@ class Trace:
 				return complete(limited(parts, value), value), made_by, of
 		elif entry.voucher_type in ("Purchase Receipt", "Purchase Invoice"):
 			return {PURCHASED: value}, {entry.voucher_no}, new
+		elif (entry.voucher_no, entry.item_code, entry.warehouse) in self.valued:
+			# ERPNext takes goods in batches out and brings the same ones in at their new value
+			parts, made_by, of = self.left(entry.voucher_detail_no, entry.item_code, own)
+			for part, amount in self.difference(entry, value - sum(parts.values())).items():
+				parts[part] += amount
+			return complete(parts, value), made_by, of
 		elif self.returns.get(entry.voucher_detail_no) in self.moved:
 			parts, made_by, of = self.left(self.returns[entry.voucher_detail_no], entry.item_code, own)
 			return complete(scaled(parts, value), value), made_by, of
@@ -409,10 +436,12 @@ class Pool:
 		else:
 			self.layers.append([qty, defaultdict(float, parts), set(made_by), set(of)])
 
-	def revalue(self, value):
+	def revalue(self, value, parts=None):
+		"""parts: what the value is for, where a document says it."""
 		if not self.layers:
 			self.put(0, {}, set())
-		self.layers[-1][1][UNIDENTIFIED] += value
+		for part, amount in (parts or {UNIDENTIFIED: value}).items():
+			self.layers[-1][1][part] += amount
 
 	def take(self, qty, value):
 		"""({part: amount} adding up to the value, the entries that made them, their batches). The stock keeps the rest."""
@@ -437,7 +466,7 @@ class Pool:
 			if share == 1 and len(self.layers) > 1:
 				self.carry(layer)
 		self.worth = known = sum(out.values())
-		proven = left <= 1e-9 and all(amount >= -CENT for amount in out.values())
+		proven = left <= 1e-9 and all(amount >= -CENT for amount in completed(out).values())
 		parts = limited(out, value) if proven else {}
 		parts = complete(parts, value)
 		# the ledger says what the stock is worth, so what it took above or below goes back to what is left
@@ -469,11 +498,19 @@ def add(whole, parts):
 		whole[part] += amount
 
 
+def completed(parts):
+	"""Each cost with what a settlement added to it or, where the rate had put too much on the goods, took off it."""
+	out = defaultdict(float)
+	for part, amount in parts.items():
+		out[part.removesuffix(settled.PART)] += amount
+	return out
+
+
 def scaled(parts, value):
 	"""The same proportions adding up to the value; nothing when there are none."""
 	whole = sum(parts.values())
 	out = defaultdict(float)
-	if whole and all(amount * whole >= 0 for amount in parts.values() if abs(amount) > CENT):
+	if whole and all(amount * whole >= 0 for amount in completed(parts).values() if abs(amount) > CENT):
 		for part, amount in parts.items():
 			if amount:
 				out[part] = amount / whole * value

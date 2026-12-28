@@ -35,10 +35,11 @@ REASONS = (
 	"CC_DISABLED",
 	"GL_SPLIT_CONFIRMED",
 	"RUN_CONSUMED",
+	"SETTLED",
 )
 # Says what is known of the amount, not that something is wrong with it: no test fails for it and no run holds it.
 # A disabled center is one of them because ERPNext keeps no date of the disabling: the line may be older.
-INFORMATION = {"CC_DISABLED", "GL_SPLIT_CONFIRMED", "RUN_CONSUMED"}
+INFORMATION = {"CC_DISABLED", "GL_SPLIT_CONFIRMED", "RUN_CONSUMED", "SETTLED"}
 PL = "Profit and Loss"
 BATCH = 1000
 
@@ -57,8 +58,10 @@ REASON_OF_PROOF = {AMOUNT: "REF_AMOUNT", UNCERTAIN: "SPLIT_UNCERTAIN", NONE: "RE
 def read(filters):
 	"""{lines, currency, mapping_note, restricted, changed_runs} for the filters of the coverage report.
 
-	`amount` of a line is what the ledger holds, `open` what no applied Allocation Run has moved yet. With
-	own_customers, documents of customers the user may not see are left out, as those of a cost center are."""
+	`amount` of a line is what the ledger holds, `open` what no applied Allocation Run has moved yet and no Production
+	Cost Settlement gave to the goods: that part is in `settled`, and `settlement` names the document. With own_customers, documents of customers the user may not see are left out, as those of a cost center are."""
+	from controlling import settled  # which reads the ledger through this module
+
 	filters = frappe._dict(filters)
 	check_filters(filters)
 	accounts = get_accounts(filters.company)
@@ -70,19 +73,30 @@ def read(filters):
 		filters.company, filters.from_date, filters.to_date, lock=filters.get("lock")
 	)
 	lines, restricted = read_ledger(filters, accounts)
+	for line in lines:
+		line.amount = flt(line.debit) - flt(line.credit)
+	valued = settled.held(
+		filters.company,
+		filters.from_date,
+		filters.to_date,
+		[line for line in lines if accounts[line.account].report_type == PL],
+		lock=filters.get("lock"),
+	)
 	currency = frappe.get_cached_value("Company", filters.company, "default_currency")
 
 	for line in lines:
 		account = accounts[line.account]
 		center = centers.get(line.cost_center)
-		line.amount = flt(line.debit) - flt(line.credit)
 		line.report_type = account.report_type
 		line.required = account.required
 		moved = consumed.get(line.name)
 		line.consumed = flt(moved.amount) if moved else 0.0
-		line.open = line.amount - line.consumed
+		line.settlement, line.settled = valued.get(line.name, (None, 0.0))
+		line.open = line.amount - line.consumed - line.settled
 		line.runs = moved.runs if moved else None
 		line.reasons = ["RUN_CONSUMED"] if moved else []
+		if line.settlement:
+			line.reasons.append("SETTLED")
 		line.proof = line.source_rows = line.source_row = line.item = line.allocated_from = None
 		line.rows = []  # [(document row, its percentage on this cost center)]
 		if line.cost_center:

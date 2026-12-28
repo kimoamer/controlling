@@ -17,7 +17,13 @@ In the view ORIGINAL the postings are the result and the others explain them. In
 was divided is replaced by its shares and by what is left of it, once; one that was not divided stays as it is.
 
 The names of events, components, statuses and severities are those Revenue Budget uses for the plan. OTHER and
-SALES_OTHER are of the ledger alone: what no setting describes, and sales posted without the row of an invoice."""
+SALES_OTHER are of the ledger alone: what no setting describes, and sales posted without the row of an invoice.
+
+A Production Cost Settlement adds, only where there is one: the event SETTLEMENT, what its documents took off the cost of
+production; components that end with _SETTLEMENT, such as GAS_SETTLEMENT, what it found of that cost to belong to goods.
+That of the goods sold is an ATTRIBUTION of the posting that holds it, with the event COGS_SALE, the sale and no quantity;
+that of the goods left is in their cost of goods sold when they are sold. In the stock, STOCK_SETTLEMENT is by how much
+the settlement changed its value: it is neither production nor quantity."""
 
 import hashlib
 from collections import defaultdict
@@ -36,6 +42,7 @@ from controlling import (
 	production,
 	profitability,
 	retained,
+	settled,
 	stock,
 )
 from controlling.allocation import COST_CENTER, apportion
@@ -122,6 +129,7 @@ EVENTS = {
 	profitability.COMMISSION: "SELLING_EXPENSE",
 	profitability.SERVICE: "SELLING_EXPENSE",
 	profitability.OTHER: "ADMINISTRATION",
+	profitability.SETTLED: "COGS",
 }
 OF_SHARE = {
 	"COGS": "COGS_SALE",
@@ -264,6 +272,8 @@ def code(component):
 	"""The name of a component in the contract, the same in every language."""
 	if not component:
 		return None
+	if component.endswith(settled.PART):
+		return f"{code(component.removesuffix(settled.PART))}_SETTLEMENT"
 	return CODES[component] if component in CODES else frappe.scrub(component).upper()
 
 
@@ -389,6 +399,7 @@ class Actual:
 			if part.component == profitability.SALES
 			and part.method in (profitability.LINKED, profitability.CUSTOMER_ONLY)
 		}
+		self.settling = settled.own_accounts(self.filters.company)
 		self.hidden = 0
 		self.trace_goods(found.parts)
 		direct, shared = defaultdict(list), []
@@ -462,6 +473,17 @@ class Actual:
 			self.rows.append(row)
 			self.after.append(row)
 			self.add_quantity(row, part)
+			if self.components and part.component == profitability.SETTLED:  # it is of one cost alone
+				self.rows.append(
+					dict(
+						row,
+						source_key=f"{row['source_key']}|{row['component']}",
+						parent_key=row["source_key"],
+						layer=COMPONENT,
+						event="COGS_COMPONENT",
+						cost_source=part.settlement,
+					)
+				)
 		left = [part for part in rest if not part.row]
 		if left:
 			amount = -sum(part.amount for part in left)
@@ -508,7 +530,9 @@ class Actual:
 			exchange_rate=flt(line.transaction_exchange_rate) or None if foreign else 1.0,
 			signed_base_amount=amount,
 			statement_line=line.statement_line,
-			component=code(part.component if part else account.loading_component or account.component),
+			component=code(
+				(part.detail or part.component) if part else account.loading_component or account.component
+			),
 			coverage=NOT_ATTRIBUTED,
 		)
 		if part and part.row:
@@ -527,6 +551,9 @@ class Actual:
 	def event(self, line, account, part=None):
 		if line.name in self.loading:
 			return "ABSORPTION"
+		voucher = (line.voucher_type, line.voucher_no)
+		if voucher in self.settling and not (part and part.row):
+			return "COGS" if line.account == self.settling[voucher] else "SETTLEMENT"
 		if account.loading_component and not (part and part.row):
 			return "FACTORY_EXPENSE"
 		component = part.component if part else account.component

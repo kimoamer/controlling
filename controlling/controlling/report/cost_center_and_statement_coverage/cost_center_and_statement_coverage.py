@@ -38,6 +38,7 @@ def reason_label(code):
 		"CC_DISABLED": _("Cost center is disabled today; the date is not kept"),
 		"GL_SPLIT_CONFIRMED": _("Split by Cost Center Allocation, proven"),
 		"RUN_CONSUMED": _("Moved by an applied allocation run"),
+		"SETTLED": _("Given to goods by a Production Cost Settlement"),
 	}[code]
 
 
@@ -79,14 +80,14 @@ def summary_view(data, measures, filters):
 		found = [line for line in data.lines if code in line.reasons]
 		if not found or filters.reason not in (None, "", code):
 			continue
-		moved = code == "RUN_CONSUMED"
+		part = {"RUN_CONSUMED": "consumed", "SETTLED": "settled"}.get(code, "amount")
 		rows.append(
 			{
 				"label": reason_label(code),
 				"code": code,
 				"lines": len(found),
 				"vouchers": len({(line.voucher_type, line.voucher_no) for line in found}),
-				"value": sum(abs(line.consumed if moved else line.amount) for line in found),
+				"value": sum(abs(line[part]) for line in found),
 				"covered_value": None,
 				"main_value": None
 				if code in coverage.INFORMATION
@@ -111,6 +112,16 @@ def shown(data, filters):
 		yield line
 
 
+def settled_columns(data):
+	"""Only where there is a settlement: the report of any other company is as it was."""
+	if not any(line.settlement for line in data.lines):
+		return []
+	return [
+		money("settled", _("Settled on Goods")),
+		column("settlement", _("Production Cost Settlement"), width=170),
+	]
+
+
 def accounts_view(data, measures, filters):
 	columns = [
 		column("account", _("Account"), "Link", 260, "Account"),
@@ -121,6 +132,7 @@ def accounts_view(data, measures, filters):
 		money("credit", _("Credit")),
 		money("amount", _("Net")),
 		money("consumed", _("Moved by Allocation Runs")),
+		*settled_columns(data)[:1],
 		column("reasons", _("Reasons"), width=300),
 		column("currency", _("Currency"), width=90),
 	]
@@ -140,6 +152,7 @@ def accounts_view(data, measures, filters):
 				"credit": sum(line.credit for line in lines),
 				"amount": sum(line.amount for line in lines),
 				"consumed": sum(line.consumed for line in lines),
+				"settled": sum(line.settled for line in lines),
 				"reasons": ", ".join(code for code in coverage.REASONS if code in codes),
 				"currency": data.currency,
 			}
@@ -159,6 +172,7 @@ def lines_view(data, measures, filters):
 		money("debit", _("Debit")),
 		money("credit", _("Credit")),
 		money("consumed", _("Moved by Allocation Runs")),
+		*settled_columns(data),
 		money("open", _("Unconsumed Before Eligibility Checks")),
 		money("temporary", _("Left to the Temporary Allocation")),
 		column("runs", _("Allocation Runs"), width=150),

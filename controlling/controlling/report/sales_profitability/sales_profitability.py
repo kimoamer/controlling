@@ -15,7 +15,7 @@ from controlling.controlling.report.cost_center_and_statement_coverage.cost_cent
 	column,
 	money,
 )
-from controlling.profitability import COGS, COMMISSION, FREIGHT, OTHER, SALE, SALES, SERVICE
+from controlling.profitability import COGS, COMMISSION, FREIGHT, OTHER, SALE, SALES, SERVICE, SETTLED
 
 # choice: field of the part
 GROUPS = {
@@ -31,6 +31,7 @@ GROUPS = {
 NAMES = {"item_code": "item_name", "customer": "customer_name"}
 COLUMN_OF = {
 	COGS: "cogs",
+	SETTLED: "settled",
 	FREIGHT: "freight",
 	COMMISSION: "commission",
 	SERVICE: "service",
@@ -99,6 +100,7 @@ def summary(parts, data, filters, by_sale):
 		money("returns", _("Returned Sales")),
 		money("net", _("Net Sales")),
 		money("cogs", _("Cost of Goods Sold")),
+		*([money("settled", _("Settled Production Cost"))] if with_settled(data) else []),
 		money("gross_profit", _("Gross Profit")),
 		column("gross_percent", _("Gross Profit %"), "Percent", 120),
 		money("freight", _("Freight")),
@@ -120,6 +122,11 @@ def summary(parts, data, filters, by_sale):
 	return [*columns, column("currency", _("Currency"), width=90)], rows
 
 
+def with_settled(data):
+	"""Only where there is a settlement: the report of any other company is as it was."""
+	return any(part.component == SETTLED for part in data.parts)
+
+
 def measure(parts):
 	"""Ratios come from the totals of the group, never from an average of ratios."""
 	out = defaultdict(float)
@@ -138,10 +145,19 @@ def measure(parts):
 			out[COLUMN_OF[part.component]] += part.amount
 	values = {
 		name: flt(out[name], 9)
-		for name in ("discount", "cogs", "freight", "commission", "service", "estimate", "overhead")
+		for name in (
+			"discount",
+			"cogs",
+			"settled",
+			"freight",
+			"commission",
+			"service",
+			"estimate",
+			"overhead",
+		)
 	}
 	net = out["sold"] + out["returns"]
-	gross_profit = net - out["cogs"]
+	gross_profit = net - out["cogs"] - out["settled"]
 	after = gross_profit - out["freight"] - out["commission"] - out["service"] - out["estimate"]
 	profit = after - out["overhead"]
 
@@ -222,6 +238,12 @@ def message(data, shown, by_sale):
 		if by_sale
 		else _("The ledger of the period: the operating profit is that of the Profit and Loss statement.")
 	]
+	if with_settled(data):
+		notes.append(
+			_(
+				"Settled Production Cost is the part of the month's cost that a Production Cost Settlement found to belong to the goods sold, beside what the ledger has as their cost of goods sold. The financial statement shows it where it was posted. {0}"
+			).format(", ".join(sorted({part.settlement for part in data.parts if part.settlement})))
+		)
 	if data.at_nothing:
 		notes.append(data.at_nothing)
 	if flt(data.uninvoiced, 2):

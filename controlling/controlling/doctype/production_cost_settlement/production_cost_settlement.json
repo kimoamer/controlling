@@ -1,0 +1,492 @@
+{
+ "actions": [],
+ "autoname": "PCS-.YYYY.-.#####",
+ "creation": "2026-12-27 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "company",
+  "from_date",
+  "to_date",
+  "closing_on",
+  "cb1",
+  "status",
+  "policy",
+  "reference",
+  "revision",
+  "finance_book",
+  "currency",
+  "problems_section",
+  "problems",
+  "closed",
+  "findings",
+  "sources_section",
+  "sources",
+  "totals_section",
+  "total_actual",
+  "total_period",
+  "total_loaded",
+  "cb2",
+  "total_difference",
+  "total_sold",
+  "total_stock",
+  "total_pending",
+  "basis_section",
+  "basis",
+  "receipts_section",
+  "receipts",
+  "balances_section",
+  "balances",
+  "documents_section",
+  "documents",
+  "notes_section",
+  "notes",
+  "review_section",
+  "sent_by",
+  "sent_on",
+  "approved_by",
+  "approved_on",
+  "completed_on",
+  "cb3",
+  "reversal_reason",
+  "reversed_by",
+  "reversed_on",
+  "versions",
+  "prepared_by",
+  "claims_section",
+  "claims",
+  "fingerprint",
+  "snapshot",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "remember_last_selected_value": 1
+  },
+  {
+   "fieldname": "from_date",
+   "fieldtype": "Date",
+   "label": "Month",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Any day of the month; the whole month is settled."
+  },
+  {
+   "fieldname": "to_date",
+   "fieldtype": "Date",
+   "label": "To Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "closing_on",
+   "fieldtype": "Datetime",
+   "label": "Goods Are Revalued On",
+   "description": "After the last movement of the month. Blank: the last second of the month."
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "read_only": 1,
+   "options": "Draft\nBlocked\nPreview Only\nReady\nUnder Review\nApproved\nPosting\nWaiting for Repost\nNot Posted\nPartly Failed\nCompleted\nNeeds Review\nReversing\nReversal Failed\nReversed\nCancelled",
+   "default": "Draft",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "policy",
+   "fieldtype": "Link",
+   "label": "Policy",
+   "options": "Production Settlement Policy",
+   "description": "Blank: the approved one of the company for this month."
+  },
+  {
+   "fieldname": "reference",
+   "fieldtype": "Data",
+   "label": "Reference"
+  },
+  {
+   "fieldname": "revision",
+   "fieldtype": "Int",
+   "label": "Revision",
+   "read_only": 1,
+   "default": "1"
+  },
+  {
+   "fieldname": "finance_book",
+   "fieldtype": "Link",
+   "label": "Finance Book",
+   "read_only": 1,
+   "options": "Finance Book",
+   "description": "Entries of no finance book, and of the default one."
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "read_only": 1,
+   "options": "Currency",
+   "hidden": 1
+  },
+  {
+   "fieldname": "problems_section",
+   "fieldtype": "Section Break",
+   "depends_on": "eval:doc.problems || doc.closed || doc.findings"
+  },
+  {
+   "fieldname": "problems",
+   "fieldtype": "Small Text",
+   "label": "What Stops It",
+   "read_only": 1,
+   "depends_on": "problems"
+  },
+  {
+   "fieldname": "closed",
+   "fieldtype": "Small Text",
+   "label": "What Posting Is Closed For",
+   "read_only": 1,
+   "depends_on": "closed"
+  },
+  {
+   "fieldname": "findings",
+   "fieldtype": "Small Text",
+   "label": "What Was Found Since",
+   "read_only": 1,
+   "depends_on": "findings",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "sources_section",
+   "fieldtype": "Section Break",
+   "label": "Costs of the Month"
+  },
+  {
+   "fieldname": "sources",
+   "fieldtype": "Table",
+   "label": "Costs",
+   "options": "Production Settlement Source"
+  },
+  {
+   "fieldname": "totals_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "total_actual",
+   "fieldtype": "Currency",
+   "label": "Actual Cost",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "total_period",
+   "fieldtype": "Currency",
+   "label": "Cost of the Period",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "total_loaded",
+   "fieldtype": "Currency",
+   "label": "Loaded on Goods",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "total_difference",
+   "fieldtype": "Currency",
+   "label": "Difference",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "total_sold",
+   "fieldtype": "Currency",
+   "label": "Of Goods Sold",
+   "read_only": 1,
+   "options": "currency",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "total_stock",
+   "fieldtype": "Currency",
+   "label": "Of Closing Stock",
+   "read_only": 1,
+   "options": "currency",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "total_pending",
+   "fieldtype": "Currency",
+   "label": "Not Followed",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "basis_section",
+   "fieldtype": "Section Break",
+   "label": "Weights and Amounts of the Receipts",
+   "collapsible": 1,
+   "collapsible_depends_on": "eval:(doc.basis || []).length",
+   "description": "Only for a cost that is shared by them. They are entered or imported once."
+  },
+  {
+   "fieldname": "basis",
+   "fieldtype": "Table",
+   "label": "Weights and Amounts",
+   "options": "Production Settlement Basis"
+  },
+  {
+   "fieldname": "receipts_section",
+   "fieldtype": "Section Break",
+   "label": "Receipts of Finished Goods"
+  },
+  {
+   "fieldname": "receipts",
+   "fieldtype": "Table",
+   "label": "Receipts of the Month",
+   "read_only": 1,
+   "options": "Production Settlement Receipt"
+  },
+  {
+   "fieldname": "balances_section",
+   "fieldtype": "Section Break",
+   "label": "Closing Stock"
+  },
+  {
+   "fieldname": "balances",
+   "fieldtype": "Table",
+   "label": "Closing Stock",
+   "read_only": 1,
+   "options": "Production Settlement Balance"
+  },
+  {
+   "fieldname": "documents_section",
+   "fieldtype": "Section Break",
+   "label": "ERPNext Documents"
+  },
+  {
+   "fieldname": "documents",
+   "fieldtype": "Table",
+   "label": "ERPNext Documents",
+   "read_only": 1,
+   "options": "Production Settlement Document",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "notes_section",
+   "fieldtype": "Section Break",
+   "label": "Notes",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_section",
+   "fieldtype": "Section Break",
+   "label": "Review",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "sent_by",
+   "fieldtype": "Link",
+   "label": "Sent for Review By",
+   "read_only": 1,
+   "options": "User",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "sent_on",
+   "fieldtype": "Datetime",
+   "label": "Sent On",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Link",
+   "label": "Approved By",
+   "read_only": 1,
+   "options": "User",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "approved_on",
+   "fieldtype": "Datetime",
+   "label": "Approved On",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "completed_on",
+   "fieldtype": "Datetime",
+   "label": "Completed On",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "cb3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reversal_reason",
+   "fieldtype": "Small Text",
+   "label": "Why It Was Reversed",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "reversed_by",
+   "fieldtype": "Link",
+   "label": "Reversed By",
+   "read_only": 1,
+   "options": "User",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "reversed_on",
+   "fieldtype": "Datetime",
+   "label": "Reversed On",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "versions",
+   "fieldtype": "Small Text",
+   "label": "Versions",
+   "read_only": 1
+  },
+  {
+   "fieldname": "prepared_by",
+   "fieldtype": "Small Text",
+   "label": "Prepared By",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Everyone who saved it before the approval. None of them can approve or reverse it."
+  },
+  {
+   "fieldname": "claims_section",
+   "fieldtype": "Section Break",
+   "label": "What It Holds",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "claims",
+   "fieldtype": "Table",
+   "label": "What It Holds",
+   "read_only": 1,
+   "options": "Production Settlement Claim",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "fingerprint",
+   "fieldtype": "Data",
+   "label": "Fingerprint",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "snapshot",
+   "fieldtype": "Long Text",
+   "label": "Snapshot",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "print_hide": 1,
+   "report_hide": 1
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "options": "Production Cost Settlement",
+   "read_only": 1,
+   "no_copy": 1,
+   "print_hide": 1
+  }
+ ],
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-12-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Production Cost Settlement",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "email": 1,
+   "share": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1,
+   "delete": 1,
+   "role": "Accounts Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "email": 1,
+   "share": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1,
+   "delete": 1,
+   "role": "System Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "email": 1,
+   "share": 1,
+   "role": "Accounts User"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "role": "Auditor"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "reference",
+ "track_changes": 1
+}

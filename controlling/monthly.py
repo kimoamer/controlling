@@ -153,13 +153,16 @@ class Sheet:
 						)
 					},
 					"gl_entry": line.name,
-					"moved": flt(line.amount - line.open, self.digits),
+					"moved": flt(line.amount - line.open - line.settled, self.digits),
 					"linked": self.money(linked),
+					"settled": flt(line.settled, self.digits),
 					"open_amount": self.money(self.units(line.open) - linked),
 					"status": "Held for Review"
 					if held
 					else "Divided in the Ledger"
 					if line.proof == coverage.SPLIT
+					else "Settled"
+					if line.settlement and not self.units(line.open + line.consumed)
 					else "Allocated"
 					if not self.units(line.open)
 					else "Linked to a Sale"
@@ -376,8 +379,23 @@ class Sheet:
 						if pool.loaded or pool.held
 						else ""
 					)
+					+ self.where(key)
 				)
 		return len(self.problems) == before
+
+	def where(self, key):
+		"""What a settlement holds of a source, and which, for whoever is told that it is not free."""
+		held = [
+			line
+			for line in self.lines
+			if line.settlement and (line.account, line.cost_center) == tuple(key[:2])
+		]
+		if not held:
+			return ""
+		return " " + _("({0} settled by {1})").format(
+			self.money(sum(self.units(line.settled) for line in held)),
+			", ".join(sorted({line.settlement for line in held})),
+		)
 
 	def compute(self, keys, decisions):
 		"""The run's own figures of these sources: [(account, center, to items, with what the ledger divided)]."""
@@ -465,7 +483,7 @@ class Sheet:
 		given = self.shares_of(key, rows, eligible) if eligible else None
 		if not eligible:
 			self.problems.append(
-				_("{0}: nothing in the period is open to share").format(", ".join(key))
+				_("{0}: nothing in the period is open to share").format(", ".join(key)) + self.where(key)
 				if pool.ledger
 				else _("{0}: the ledger has no such cost in the period").format(", ".join(key))
 			)
@@ -571,7 +589,7 @@ class Sheet:
 	def add_check(self, key, pool, given, treatment):
 		ledger, moved, eligible = pool.ledger, pool.consumed, self.money(pool.pool_units)
 		linked, loaded, held = pool.direct, pool.loaded, pool.held
-		kept = flt(pool.kept_on_purpose)
+		kept, settled = flt(pool.kept_on_purpose), flt(pool.settled)
 		self.checks.append(
 			{
 				"account": key[0],
@@ -582,8 +600,11 @@ class Sheet:
 				"linked": linked,
 				"loaded": loaded,
 				"held": held,
+				"settled": settled,
 				"retained": kept,
-				"other": flt(ledger - moved - linked - loaded - held - kept - eligible, self.digits),
+				"other": flt(
+					ledger - moved - linked - settled - loaded - held - kept - eligible, self.digits
+				),
 				"eligible": eligible,
 				"given": self.money(given),
 				"remaining": self.money(pool.pool_units - given),
@@ -1046,8 +1067,12 @@ def before_split_rule(doc, method=None):
 # the file
 
 
-def read_file(name, content):
+NEEDED = ("row_id", "expense_account", "source_cost_center", "value")
+
+
+def read_file(name, content, doctype="Monthly Allocation Detail", columns=None, needed=NEEDED, numbers=None):
 	"""Rows of a CSV or Excel file whose first row names the columns, in English or in the user's language."""
+	columns, numbers = columns or COLUMNS, numbers or NUMBERS
 	if name.lower().endswith((".xlsx", ".xlsm")):
 		from frappe.utils.xlsxutils import read_xlsx_file_from_attached_file
 
@@ -1064,13 +1089,13 @@ def read_file(name, content):
 	table = [row for row in table if any(cstr(value).strip() for value in row)]
 	if len(table) < 2:
 		frappe.throw(_("The file has no rows"))
-	fields = {df.fieldname: df for df in frappe.get_meta("Monthly Allocation Detail").fields}
+	fields = {df.fieldname: df for df in frappe.get_meta(doctype).fields}
 	known = {}
-	for field in COLUMNS:
+	for field in columns:
 		for text in (field, fields[field].label, _(fields[field].label)):
 			known[cstr(text).strip().lower()] = field
 	heads = [known.get(cstr(value).strip().lower()) for value in table[0]]
-	missing = [f for f in ("row_id", "expense_account", "source_cost_center", "value") if f not in heads]
+	missing = [f for f in needed if f not in heads]
 	if "value" in missing and "quantity" in heads and "tariff" in heads:
 		missing.remove("value")
 	if missing:
@@ -1085,7 +1110,7 @@ def read_file(name, content):
 			text = cstr(value).strip()
 			if not field or not text:
 				continue
-			if field in NUMBERS:
+			if field in numbers:
 				try:
 					row[field] = float(value if isinstance(value, int | float) else text.replace(",", ""))
 				except ValueError:
@@ -1098,11 +1123,23 @@ def read_file(name, content):
 
 def template(sources):
 	"""A CSV with the columns, and a line to fill for each source of the period."""
+	return write_rows(
+		COLUMNS,
+		[
+			{
+				"row_id": f"R{number:03}",
+				"expense_account": account,
+				"source_cost_center": center,
+				"basis": WEIGHT,
+			}
+			for number, (account, center) in enumerate(sources, 1)
+		],
+	)
+
+
+def write_rows(columns, rows):
 	text = io.StringIO()
-	writer = csv.writer(text)
-	writer.writerow(COLUMNS)
-	for number, (account, center) in enumerate(sources, 1):
-		row = dict.fromkeys(COLUMNS, "")
-		row.update(row_id=f"R{number:03}", expense_account=account, source_cost_center=center, basis=WEIGHT)
-		writer.writerow(row.values())
+	writer = csv.DictWriter(text, columns, restval="")
+	writer.writeheader()
+	writer.writerows(rows)
 	return "\ufeff" + text.getvalue()
