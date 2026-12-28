@@ -1,5 +1,7 @@
 """Lists what the findings of 0.14.1 may concern among the production settlements of a site, for finance to look at.
 
+With a company it is of that company alone, by its whole name; of all of them only when none is given.
+
 It only reads: the session of the database is set to read only first, so nothing can be written by mistake, and nothing is
 decided here. A line is a question, not a verdict. It runs with 0.14.0 and with 0.14.1, by an administrator of the server:
 
@@ -42,8 +44,12 @@ def rows(query, *values):
 
 
 class Reader:
-	def __init__(self, company):
+	def __init__(self, company=None):
 		self.company, self.out = company, []
+
+	def of_company(self):
+		"""(condition, values) for a query: the name as it is, never a pattern. `_` and `%` are letters of a name."""
+		return ("", ()) if self.company is None else ("and company = %s", (self.company,))
 
 	def add(self, finding, text, doc=None, **more):
 		line = {"finding": finding, "what_to_look_at": text, **more}
@@ -60,11 +66,12 @@ class Reader:
 
 	def run(self):
 		self.policies()
+		condition, values = self.of_company()
 		for doc in rows(
 			f"""select name, company, from_date, to_date, closing_on, status, docstatus, policy, total_difference, completed_on,
-				snapshot from `tab{SETTLEMENT}` where (docstatus = 1 or status = 'Reversed') and company like %s
+				snapshot from `tab{SETTLEMENT}` where (docstatus = 1 or status = 'Reversed') {condition}
 			order by company, from_date, name""",
-			self.company or "%",
+			*values,
 		):
 			doc.posted = rows(
 				"""select document_type, document from `tabProduction Settlement Document`
@@ -86,11 +93,12 @@ class Reader:
 
 	def policies(self):
 		"""Which months may be posted now. A policy holds until the next one of the company."""
+		condition, values = self.of_company()
 		for row in rows(
-			"""select name, company, valid_from, post_plain_items, post_pooled_batches,
+			f"""select name, company, valid_from, post_plain_items, post_pooled_batches,
 				lead(valid_from) over (partition by company order by valid_from, creation) until_date
-			from `tabProduction Settlement Policy` where docstatus = 1 and company like %s order by company, valid_from""",
-			self.company or "%",
+			from `tabProduction Settlement Policy` where docstatus = 1 {condition} order by company, valid_from""",
+			*values,
 		):
 			opened = [
 				text
@@ -342,6 +350,8 @@ def main(site, company=None):
 		frappe.db.commit()
 		frappe.db.sql("set session transaction read only")
 		frappe.db.sql("start transaction read only")
+		if company is not None and not rows("select name from tabCompany where name = %s", company):
+			sys.exit(f"There is no company named {company!r}. Leave the name out to read all of them.")
 		lines = Reader(company).run()
 	finally:
 		frappe.db.rollback()

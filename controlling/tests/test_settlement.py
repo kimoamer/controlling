@@ -4,6 +4,8 @@ of them sold at 20. The difference of 160 belongs to the goods: 96 to those sold
 import csv
 import io
 import json
+import subprocess
+import sys
 import unittest
 from collections import defaultdict
 from contextlib import contextmanager
@@ -2181,3 +2183,57 @@ class TestTakingBack(SettlementCase):
 		self.assertEqual(self.go_on(factory, doc).status, "Reversed", doc.findings)
 
 
+class TestSettlementsToCheck(SettlementCase):
+	"""docs/tools/settlements_to_check.py as an administrator starts it, for one company of several whose names look alike to a
+	search."""
+
+	TOOL = frappe.get_app_path("controlling", "..", "docs", "tools", "settlements_to_check.py")
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		tag = frappe.generate_hash(length=4)
+		cls.found = [f"{tag} Demo_A", f"{tag} DemoXA", f"{tag} Demo%A", f"{tag} Demo and A"]
+		for name in cls.found:
+			Factory(name=name).example().settle()
+
+	def start(self, *args):
+		return subprocess.run(
+			[sys.executable, *args],
+			capture_output=True,
+			text=True,
+			cwd=frappe.utils.get_bench_path() + "/sites",
+		)
+
+	def listed(self, *company):
+		"""(the companies whose settlements it names, those whose policies it names)"""
+		done = self.start(self.TOOL, frappe.local.site, *company)
+		self.assertEqual(done.returncode, 0, done.stderr)
+		rows = list(csv.DictReader(io.StringIO(done.stdout)))
+		return tuple(
+			{row["company"] for row in rows if row["finding"].startswith("POLICY") == policy}
+			for policy in (False, True)
+		)
+
+	def test_only_the_company_that_was_named(self):
+		for name in self.found:
+			with self.subTest(name):
+				settlements, policies = self.listed(name)
+				self.assertLessEqual(settlements, {name})
+				self.assertEqual(policies, {name})
+
+	def test_all_of_them_only_when_none_was_named(self):
+		self.assertLessEqual(set(self.found), self.listed()[1])
+		for name in ("", " ", "%", "no such company"):
+			with self.subTest(name):
+				done = self.start(self.TOOL, frappe.local.site, name)
+				self.assertNotEqual(done.returncode, 0)
+				self.assertEqual(done.stdout, "")
+
+	def test_it_cannot_write(self):
+		code = f"""import runpy, frappe
+tool = runpy.run_path({self.TOOL!r})
+tool["Reader"].run = lambda self: frappe.db.sql("update tabCompany set modified = now()")
+tool["main"]({frappe.local.site!r})"""
+		done = self.start("-c", code)
+		self.assertIn("READ ONLY", done.stderr)
