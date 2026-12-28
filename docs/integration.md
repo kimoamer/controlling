@@ -318,13 +318,23 @@ of the actual cost belongs to it, and how much of that did it already get. The d
    previewed. Another person than its author approves a policy.
 2. **The cost of a month** is read entry by entry, by account and cost center, from entries of no finance book and of the
    default one. An entry whose center or amount is not proven stops it. What somebody keeps as cost of the period, with a
-   reason, stays there. The rest belongs to what was made in the month.
+   reason, stays there. The rest belongs to what was made in the month. A cost that goods carry and that has no entry at all
+   stops it too: it is not a cost of nothing, somebody has not booked it, or booked it on another account or center. A bill
+   and its credit note come to nothing and are entries. One entry does not prove that the month is complete: compare
+   *Ledger Entries* and *Actual Cost* with the ledger before the approval.
 3. **What goods already carry** comes from the additional cost of *Manufacture* entries, row by row, and only where an
    approved *Loading Evidence* says in full which cost it is. It is checked against the ledger and the stock ledger. No
    evidence, or evidence that adds up to another amount, stops the settlement; it is never taken as nothing.
 4. **The share of a receipt** is by quantity, by a weight or an amount entered for each receipt, or by a key figure of
    items. The difference of a receipt is its share less what it carries. It is never the net difference divided again: two
    receipts whose differences cancel out still move the value of the stock if only one of them was sold.
+   A cost with *Only Goods of* belongs to the goods of that group and the groups under it, in the template and in the
+   calculation. Every row of *Weights and Amounts* gives one receipt of one cost its value, or stops the settlement with its
+   number: another cost, another basis, the same receipt twice, a receipt that fits twice or belongs to other goods. A
+   receipt that already carries some of the cost needs a row, 0 included. One that carries nothing may be left out, and is
+   named under *Notes*. A file is read before the table is touched: numbers are cells of Excel, or digits with a point
+   before the decimals and nothing between the thousands. The page itself turns what is typed into a number before the
+   server sees it, so read the shares of the receipts again before the review.
 5. **The way of the goods.** The differences run beside the stock ledger in its own order, with the moving average ERPNext
    used: a sale takes the part of what it took, a transfer carries it to the other warehouse, a linked return brings back
    what its sale took. A way that cannot be told stops the settlement: goods used up or scrapped, a return without its sale,
@@ -343,6 +353,9 @@ of the actual cost belongs to it, and how much of that did it already get. The d
    A sale or a stock entry that began before the goods got another value, or lost it by a reversal, and is stored after
    that is refused as a whole and can be submitted again: ERPNext 15.62.0 would let the goods leave at the value from
    before.
+   A month is closed at its closing time, in an open period, when no *Repost Item Valuation* is waiting, also when all was
+   sold or nothing differs and no document is needed. The worker asks again before it completes such a settlement, and
+   *Confirm Review* asks as well.
 9. **One owner of a cost.** The key of every cost and stock is unique while a settlement holds it. Allocations, links to
    sales, retained cost and *Temporary Allocation* are refused on it, and stop it where they came first. Nothing is
    cancelled for the user: the message names the document and what to do. The cost of the period is free for an allocation
@@ -350,12 +363,21 @@ of the actual cost belongs to it, and how much of that did it already get. The d
 10. **Afterwards.** *Compare With the Books* reads the ledger and the stock again. A late entry, or a later movement dated in
     the month, puts the settlement on *Needs Review*; it is never settled again by itself. The two documents of ERPNext
     cannot be cancelled by themselves. *Reverse* cancels them, the last one first, waits for ERPNext's *Repost Item
-    Valuation*, compares quantity and value with those of before, and frees the cost. It is refused once goods left at the new
+    Valuation*, compares quantity, value and every batch with those the approval kept, asks that the cancelled documents
+    leave nothing in either ledger, and only then frees the cost. What differs, or was not kept, is *Reversal Failed*:
+    *Continue* compares again and cancels nothing twice. It is refused once goods left at the new
     value, and in a closed period. What was reversed is settled again by a new document or by *Amend*, which reads the books
     and the policy in force again and needs another approval, by someone who did not prepare it.
 11. **In the reports** the cost of goods sold of ERPNext stays as it is. The settled difference stands beside it with the
     event `COGS_SETTLEMENT`, and is taken off the cost of the period it came from. In a later month the goods leave at the new
-    value, and that part is shown as a component of its own.
+    value, and that part is shown as a component of its own. *Settled Production Cost* takes the cost of ERPNext from the
+    stock ledger of each sale, less what its returns up to the closing brought back.
+
+**Settlements approved with 0.14.0.** They are not worked out again and not rewritten. `docs/tools/settlements_to_check.py`
+lists, without writing anything, those a finding of 0.14.1 may concern: a cost that was loaded and had no entry, rows of
+weights that were not used, a month closed before its time, a sale whose cost in the report was too high. Whether one of
+them is reversed is decided by finance, after a look at what moved since. An open one is saved again as a draft, or stops
+at the approval or in the worker with the reason.
 
 What it needs from the site: *Valuation Rate* of *Stock Reconciliation Item* with a precision of 9 (*Customize Form*), a
 worker and the scheduler. ERPNext 15.62.0 leaves the company out of the bundle it makes for the batches that are there, so

@@ -2,6 +2,32 @@
 
 Versions follow [Semantic Versioning](https://semver.org). See [docs/integration.md](docs/integration.md) for what each number means here.
 
+## 0.14.1 - 2026-12-28
+
+### Fixed
+- *Production Cost Settlement* took a cost that goods carry and that has no entry in the ledger for a cost of nothing, and
+  took it off the goods again. It stops now with the company, the month, the account, the center and the amount
+  (`MISSING_ACTUAL`). Entries that come to nothing are settled as before.
+- A row of *Weights and Amounts* that named no cost or no receipt of the settlement was left out in silence. Every row is
+  used once or refused with its number. The template lists only the receipts a cost may belong to, by *Only Goods of*.
+- A file of weights with `0,5` was read as 5. Files and rows for a settlement are read strictly: a number has one way to be
+  read, a zero is written, and every line has the cells of the first one. A refused file leaves the table as it was. Other
+  imports read numbers as before.
+- The receipts that take nothing of a cost shared by weights or amounts are named under *Notes* and listed with a weight
+  of 0, before anybody approves.
+- A settlement that has nothing to post was completed before its closing time, in a frozen period, or while ERPNext still
+  worked out values. The same is asked now with and without documents, by the worker as well and by *Confirm Review*.
+- *Settled Production Cost* showed what a sale had cost before some of it came back. It takes off what the returns of the
+  month brought back, up to the closing time.
+- *Reverse* compared only the quantity and the value of an item. It compares every batch with the approval, and asks that
+  the cancelled documents leave nothing on any account or stock. What differs, or cannot be told, is *Reversal Failed*, and
+  the cost stays held.
+
+No figure of a settlement that was right changes, no document is posted differently, and nothing has to be migrated. A
+settlement under review or approved with 0.14.0 is worked out again before anything is posted, and stops if one of these
+applies to it. Completed ones are not touched: see "Settlements approved with 0.14.0" in
+[docs/integration.md](docs/integration.md).
+
 ## 0.14.0 - 2026-12-27
 
 ### Added
