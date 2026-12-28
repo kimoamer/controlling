@@ -12,7 +12,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from controlling import coverage, settled, settlement
+from controlling import channels, coverage, settled, settlement
 from controlling.controlling.report.cost_center_and_statement_coverage.cost_center_and_statement_coverage import (
 	column,
 	money,
@@ -61,7 +61,7 @@ def documents(filters):
 	rows = names and frappe.get_all(
 		SETTLEMENT,
 		{"name": ("in", names), "status": ("in", settled.DONE)},
-		["name", "from_date", "to_date"],
+		["name", "company", "from_date", "to_date", "closing_on"],
 		order_by="from_date, name",
 	)
 	return {row.name: row for row in rows or ()}
@@ -144,7 +144,8 @@ def goods_columns(names):
 
 
 def sold(found, digits):
-	"""A row for each row of sale: what ERPNext issued the goods at, and what the settlement added."""
+	"""A row for each row of sale: what ERPNext issued the goods at, less what it took back of them in the month, and what the
+	settlement added. The quantity and the difference are of the goods that stayed sold as well."""
 	if not found:
 		return []
 	rows = frappe.db.sql(
@@ -154,24 +155,50 @@ def sold(found, digits):
 		(tuple(found), SALE),
 		as_dict=True,
 	)
-	issued = defaultdict(float)
-	for start in range(0, len(rows), 1000):
-		for voucher, detail, item, warehouse, value in frappe.db.sql(
-			"""select voucher_no, voucher_detail_no, item_code, warehouse, sum(stock_value_difference)
-			from `tabStock Ledger Entry` where voucher_no in %s and is_cancelled = 0
-			group by voucher_no, voucher_detail_no, item_code, warehouse""",
-			({row.voucher_no for row in rows[start : start + 1000]},),
-		):
-			issued[voucher, detail, item, warehouse] = -flt(value)
+	cost = ledger_cost(rows, found)
 	units = uoms(rows)
 	for row in rows:
 		row.kind, row.month = SOLD, found[row.settlement].from_date
 		row.original = flt(
-			issued[row.voucher_no, row.voucher_detail_no, row.item_code, row.warehouse], digits
+			cost[row.voucher_type, row.voucher_no, row.voucher_detail_no, row.item_code], digits
 		)
 		row.cost = row.original + flt(row.settled)
 		row.stock_uom = units.get(row.item_code)
 	return rows
+
+
+def ledger_cost(rows, found):
+	"""{(type, voucher, row, item): cost} of rows of sale, from the entries of the stock ledger themselves: what the sale took,
+	less what its returns of the same month brought back, wherever they put it. A return of a later month belongs there."""
+	month = {
+		(row.voucher_type, row.voucher_no, row.voucher_detail_no, row.item_code): row.settlement
+		for row in rows
+	}
+	out = defaultdict(float)
+	for kind, original in channels.ORIGINAL.items():
+		names = sorted({key[1] for key in month if key[0] == kind})
+		for start in range(0, len(names), 1000):
+			for *key, company, moved_on, value in frappe.db.sql(
+				f"""select voucher_no, voucher_detail_no, item_code, company, posting_datetime, stock_value_difference
+				from `tabStock Ledger Entry` where voucher_type = %(kind)s and voucher_no in %(names)s and is_cancelled = 0
+				union all
+				select s.return_against, d.`{original}`, l.item_code, l.company, l.posting_datetime, l.stock_value_difference
+				from `tab{kind}` s join `tab{kind} Item` d on d.parent = s.name
+				join `tabStock Ledger Entry` l on l.voucher_type = %(kind)s and l.voucher_no = s.name
+					and l.voucher_detail_no = d.name and l.is_cancelled = 0
+				where s.return_against in %(names)s and s.is_return = 1 and s.docstatus = 1""",
+				{"kind": kind, "names": names[start : start + 1000]},
+			):
+				doc = found.get(month.get((kind, *key)))
+				# what moved after the closing time is not in the quantity of the settlement either
+				if (
+					doc
+					and company == doc.company
+					and doc.from_date <= getdate(moved_on)
+					and moved_on <= doc.closing_on
+				):
+					out[(kind, *key)] -= flt(value)
+	return out
 
 
 def left(found):
