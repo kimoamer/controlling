@@ -631,6 +631,15 @@ class Settlement:
 
 	def divide_cost(self):
 		for key, source in self.sources.items():
+			if source.loaded > 0 and not source.lines:
+				# no entry at all is no cost of nothing: entries that come to nothing are entries, and are compared
+				self.problem(
+					"MISSING_ACTUAL",
+					_(
+						"{0}, {1}, {2} on {3}: {4} was loaded but no actual expense entry was found. Check the ledger before settlement."
+					).format(self.company, self.from_date, *key, self.money(source.loaded)),
+				)
+				continue
 			if not source.loaded and not source.eligible:
 				continue
 			if not source.loaded and not source.rule.capitalize_unloaded:

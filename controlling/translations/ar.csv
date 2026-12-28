@@ -1220,9 +1220,8 @@ Weight of Each Receipt,وزن لكل إيصال
 Weight or Amount,الوزن أو المبلغ
 Weights and Amounts,الأوزان والمبالغ
 Weights and Amounts of the Receipts,أوزان ومبالغ الإيصالات
-"Weights, row {0}: a value is not less than nothing",الأوزان، الصف {0}: القيمة لا تقل عن صفر
 "Weights, row {0}: {1}",الأوزان، الصف {0}: {1}
-"Weights, row {0}: {1} already has a value for {2}",الأوزان، الصف {0}: {1} له قيمة بالفعل من أجل {2}
+"{0}, {1}, {2} on {3}: {4} was loaded but no actual expense entry was found. Check the ledger before settlement.",{0}، {1}، {2} على {3}: تم تحميل {4} ولا يوجد قيد مصروف فعلي. راجع دفتر الأستاذ قبل التسوية.
 What Changed Since the Approval,ما تغير منذ الاعتماد
 What It Holds,ما تحجزه
 What It Was Tested On,ما اختُبر عليه
@@ -1254,7 +1253,6 @@ more left the warehouse than it held,خرج من المستودع أكثر مم�
 {0} differences,{0} فروق
 {0} does not keep its stock in the ledger,{0} لا تمسك مخزونها في الأستاذ
 "{0} does not keep its stock in the ledger, so there is no value to settle",{0} لا تمسك مخزونها في الأستاذ، فلا توجد قيمة تُسوّى
-{0} finds no receipt it may belong to,{0} لا يجد إيصالًا يمكن أن يخصه
 "{0} fits several rows of the entry: name the item, the batch or the row",{0} يطابق أكثر من صف في المستند: حدد الصنف أو التشغيلة أو الصف
 "{0} gave cost of these sources to the goods it was spent on, so it is not allocated again. Of a cost it kept for the period, what was released there may be.",أعطت {0} تكلفة من هذه المصادر للبضاعة التي صُرفت عليها، فلا توزَّع مرة أخرى. وما أُبقي منها على الفترة لا يوزَّع إلا ما أُفرج عنه منه.
 "{0} gave the cost of {1} on {2} in this month to the goods it was spent on, so this row cannot belong to a sale as well. Reverse it first.",أعطت {0} تكلفة {1} على {2} في هذا الشهر للبضاعة التي صُرفت عليها، فلا يمكن أن يخص هذا الصف بيعًا أيضًا. اعكسها أولًا.
