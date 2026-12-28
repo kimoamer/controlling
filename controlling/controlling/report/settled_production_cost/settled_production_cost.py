@@ -4,15 +4,20 @@
 """What goods cost as they were first posted and as settlements left them, and where the ledger has the difference.
 
 The difference of goods already sold is no part of the ledger's cost of goods sold: the financial statement has it on the
-cost itself or on the account it was moved to. This report leads from one figure to the other, document by document."""
+cost itself or on the account it was moved to. This report leads from one figure to the other, document by document.
+
+What a sale cost before is read from the stock ledger as it is now, and the difference from the settlement as it was
+approved. The two are added only while the books are those of the approval. A settlement whose books changed has no figure
+here: a line names it and says why, in a file of the report as well, and no total is given without it."""
 
 from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.utils import flt, getdate
+from frappe.utils import escape_html, flt, getdate
 
 from controlling import channels, coverage, settled, settlement
+from controlling import settlement_posting as posting
 from controlling.controlling.report.cost_center_and_statement_coverage.cost_center_and_statement_coverage import (
 	column,
 	money,
@@ -37,20 +42,20 @@ def execute(filters=None):
 		if not filters.get(name):
 			frappe.throw(_("Select a company and a period"))
 	settlement.refuse_limited(filters.company)
-	found = documents(filters)
+	found, changed = documents(filters)
 	currency = frappe.get_cached_value("Company", filters.company, "default_currency")
 	digits = coverage.currency_precision(currency)
-	if filters.view == LEDGER:
-		columns, rows = bridge(found, filters, digits)
-	else:
-		columns, rows = goods(found, filters, digits)
+	columns, rows = (bridge if filters.view == LEDGER else goods)(found, filters, digits)
+	if changed:
+		columns, rows = without(columns, rows, changed)
 	for row in rows:
 		row["currency"] = currency
-	return columns, rows, note(found, filters), None, []
+	return columns, rows, note(filters, found, changed), None, []
 
 
 def documents(filters):
-	"""{name: settlement} of the settlements whose documents are posted and whose month is wholly in the period."""
+	"""({name: settlement}, [settlement]) of the settlements whose documents are posted and whose month is wholly in the
+	period: those whose figures go with the books as they are now, and those the books changed under, with `why`."""
 	names = [
 		name
 		for name, (start, end) in settled.in_effect(
@@ -58,13 +63,41 @@ def documents(filters):
 		).items()
 		if getdate(filters.from_date) <= start and end <= getdate(filters.to_date)
 	]
-	rows = names and frappe.get_all(
+	found, changed = {}, []
+	for name in names and frappe.get_all(
 		SETTLEMENT,
 		{"name": ("in", names), "status": ("in", settled.DONE)},
-		["name", "company", "from_date", "to_date", "closing_on"],
+		pluck="name",
 		order_by="from_date, name",
-	)
-	return {row.name: row for row in rows or ()}
+	):
+		doc = frappe.get_doc(SETTLEMENT, name)
+		if why := posting.since_approval(doc):
+			changed.append(frappe._dict(name=name, from_date=doc.from_date, why=why))
+		else:
+			found[name] = doc
+	return found, changed
+
+
+def without(columns, rows, changed):
+	"""The settlements that are left out, each in lines of its own that no file of the report loses, and no total: what is
+	left is not all there is."""
+	first = next(place for place, column in enumerate(columns) if column["fieldname"] in ("kind", "line"))
+	text, empty = columns[first]["fieldname"], {column["fieldname"]: None for column in columns}
+	columns.insert(first + 1, column("why", _("Why It Is Not Shown"), width=600))
+	out = [
+		{
+			**empty,
+			"month": doc.from_date,
+			text: _("{0} is not shown").format(doc.name),
+			"why": why,
+			"is_wrong": 1,
+		}
+		for doc in changed
+		for why in doc.why
+	]
+	rows = [row for row in rows if not (row.get("is_total") and text == "kind")]
+	out.append({**empty, text: _("No total: this is not all of it"), "is_total": 1, "is_wrong": 1})
+	return columns, [*rows, *out]
 
 
 def goods(found, filters, digits):
@@ -330,14 +363,33 @@ def kind_of(line, own):
 	return 1 if line.voucher_type == "Stock Entry" else 0
 
 
-def note(found, filters):
+def note(filters, found, changed):
+	"""What stands above the table: what is not in it, and why."""
+	out = []
+	if changed:
+		out.append(
+			_(
+				"The books changed after the approval of these settlements, so their figures are not shown and the rest is not complete. Compare With the Books on the settlement shows every change:"
+			)
+		)
+		for doc in changed:
+			out += [f"<b>{doc.name}</b>: {escape_html(why)}" for why in doc.why]
+	if marked := [name for name, doc in found.items() if doc.status == posting.CHANGED]:
+		out.append(
+			_(
+				"Marked as Needs Review, and the books say again what was approved. Confirm the review there: {0}"
+			).format(", ".join(marked))
+		)
+	left_out = {doc.name for doc in changed}
 	waiting = [
 		name
 		for name in settled.in_effect(filters.company, filters.from_date, filters.to_date)
-		if name not in found
+		if name not in found and name not in left_out
 	]
-	if not waiting:
-		return None
-	return _(
-		"Not shown, their documents are not all posted or their month is only partly in this period: {0}"
-	).format(", ".join(waiting))
+	if waiting:
+		out.append(
+			_(
+				"Not shown, their documents are not all posted or their month is only partly in this period: {0}"
+			).format(", ".join(waiting))
+		)
+	return "<br>".join(out) or None

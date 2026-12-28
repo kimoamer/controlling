@@ -1507,6 +1507,209 @@ class TestGoodsThatCameBack(SettlementCase):
 		)
 
 
+class TestChangedAfterTheApproval(SettlementCase):
+	"""Figures of the approval stand only beside the books of the approval. 80 sold at 992 and 128 more are 1,120; with 20 that
+	came back later the stock ledger says 744, and 744 with 128 is what nobody approved."""
+
+	APPROVED = ((80, 992, 128, 1120), (20, 248, 32, 280))
+	month = TestGoodsThatCameBack.month
+	WRONG = (872, 1088, 840, 744, 96)
+
+	def setUp(self):
+		super().setUp()
+		frappe.set_user("Administrator")
+
+	def both(self, factory, **more):
+		"""[(columns, rows, message)] of the two views."""
+		filters = {"company": factory.company, **factory.period, **more}
+		return [settled_cost.execute({**filters, "view": view})[:3] for view in settled_cost.VIEWS]
+
+	def exported(self, factory, view, kind):
+		"""The file somebody downloads, as text: no message of the page is in it."""
+		from frappe.desk import query_report
+		from frappe.utils.xlsxutils import read_xlsx_file_from_attached_file
+
+		frappe.local.form_dict = frappe._dict(
+			report_name="Settled Production Cost",
+			file_format_type=kind,
+			filters=json.dumps({"company": factory.company, **factory.period, "view": view}),
+			visible_idx="[]",
+			csv_delimiter=",",
+			csv_quoting="2",
+			csv_decimal_sep=".",
+			include_filters=0,
+		)
+		query_report.export_query()
+		content = frappe.response.get("filecontent") or frappe.response.get("result")
+		if kind == "Excel":
+			return read_xlsx_file_from_attached_file(fcontent=content)
+		return list(csv.reader(io.StringIO(content.decode() if isinstance(content, bytes) else content)))
+
+	def withheld(self, factory, doc, *words, **more):
+		"""Neither view, nor a file of it, has a figure of the settlement. Each says which it is, and why."""
+		before, status = factory.books(), frappe.db.get_value(doc.doctype, doc.name, "status")
+		for columns, rows, message in self.both(factory, **more):
+			amounts = [c["fieldname"] for c in columns if c["fieldtype"] in ("Currency", "Float")]
+			self.assertFalse([row for row in rows if any(row.get(name) for name in amounts)], rows)
+			text = " ".join(str(value) for row in rows for value in row.values())
+			for word in (doc.name, *words):
+				self.assertIn(word, text)
+				self.assertIn(word, message)
+		for view in settled_cost.VIEWS:
+			for kind in ("Excel", "CSV"):
+				table = self.exported(factory, view, kind)
+				text = " ".join(str(cell) for row in table for cell in row)
+				for word in (doc.name, *words):
+					self.assertIn(word, text)
+				figures = {
+					abs(flt(cell))
+					for row in table[1:]
+					for cell in row
+					if isinstance(cell, int | float) or str(cell).replace(".", "").isdigit()
+				}
+				self.assertFalse(figures - {0}, table)
+		self.assertEqual(factory.books(), before)
+		self.assertEqual(frappe.db.get_value(doc.doctype, doc.name, "status"), status)
+
+	def shown(self, factory):
+		TestGoodsThatCameBack.seen(self, factory, *self.APPROVED)
+
+	def test_a_return_that_was_entered_later(self):
+		for kind in ("Sales Invoice", "Delivery Note"):
+			for warehouse, status in (("Goods A", "Needs Review"), ("Goods B", None)):
+				with self.subTest(kind=kind, warehouse=warehouse):
+					factory = self.month(kind=kind)
+					doc = factory.settle()
+					self.assertEqual(doc.status, "Completed", doc.findings or doc.problems)
+					self.shown(factory)
+					late = factory.sell(-20, day=12, against=factory.sale, kind=kind, warehouse=warehouse)
+					frappe.db.commit()
+					if status:  # goods in a warehouse the settlement never saw leave its status as it is
+						self.assertEqual(doc.reload().status, status)
+					self.withheld(factory, doc, late.name)
+					# it is taken back: the books say again what was approved, and so does the report
+					late.reload().cancel()
+					frappe.db.commit()
+					self.shown(factory)
+
+	def test_a_return_that_was_cancelled_later(self):
+		for kind in ("Sales Invoice", "Delivery Note"):
+			for warehouse in ("Goods A", "Goods B"):
+				with self.subTest(kind=kind, warehouse=warehouse):
+					factory = self.month(back=[(20, {"day": 12, "warehouse": warehouse})], kind=kind)
+					doc = factory.settle()
+					self.assertEqual(doc.status, "Completed", doc.findings or doc.problems)
+					TestGoodsThatCameBack.seen(self, factory, (60, 744, 96, 840), (40, 496, 64, 560))
+					factory.returns[0].reload().cancel()
+					frappe.db.commit()
+					self.withheld(factory, doc, factory.returns[0].name)
+
+	def test_a_return_of_the_next_month(self):
+		factory = self.month()
+		doc = factory.settle()
+		late = factory.sell(-20, day="2026-04-10", against=factory.sale)
+		frappe.db.commit()
+		self.shown(factory)
+		late.reload().cancel()
+		frappe.db.commit()
+		self.shown(factory)
+		self.assertEqual(doc.reload().status, "Completed")
+
+	def test_goods_that_left_after_the_closing_time(self):
+		"""The month was closed at noon, and nothing had moved after that. What leaves that evening, once it is approved, is in no
+		figure of the settlement: it may come and go."""
+		factory = self.month()
+		doc = factory.settle(closing_on=f"{factory.period['to_date']} 12:00:00")
+		self.assertEqual(doc.status, "Completed", doc.findings or doc.problems)
+		evening = factory.sell(5, day=31, time="20:00:00")
+		frappe.db.commit()
+		self.assertEqual(factory.stock(), (15, 210))
+		for step in ("it left", "it came back"):
+			with self.subTest(step):
+				if step == "it came back":
+					evening.reload().cancel()
+					frappe.db.commit()
+				rows = self.both(factory, group_by="Item")[0][1]
+				self.assertEqual(
+					[
+						(row["qty"], row["original"], row["settled"], row["cost"])
+						for row in rows
+						if row.get("qty")
+					],
+					list(self.APPROVED),
+				)
+
+	def test_an_earlier_month_that_was_changed(self):
+		"""Goods that are said now to have been there before the month: what the sales took of them has another value."""
+		factory = self.month()
+		doc = factory.settle()
+		row = {"item_code": factory.item, "qty": 100, "basic_rate": 1, "t_warehouse": factory.n("Goods A")}
+		row.update(expense_account=factory.n("Temporary Opening"), cost_center=factory.n("Main"))
+		factory.stock_entry("Material Receipt", "2026-02-10", "09:00:00", [row])
+		frappe.db.commit()
+		self.withheld(factory, doc, factory.sale.name)
+
+	def test_a_cost_that_was_entered_later(self):
+		factory = self.month()
+		doc = factory.settle()
+		late = factory.spend(50)
+		frappe.db.commit()
+		self.withheld(factory, doc, late.name)
+
+	def test_a_status_alone_says_nothing(self):
+		factory = self.month()
+		doc = factory.settle()
+		settlement_posting.needs_review(doc.name, "test")
+		frappe.db.commit()
+		self.shown(factory)
+		self.assertIn(doc.name, self.both(factory)[0][2])
+		# and one whose record of the approval is gone cannot be compared
+		doc.reload().db_set("snapshot", None)
+		frappe.db.commit()
+		self.withheld(factory, doc)
+
+	def test_the_months_that_did_not_change(self):
+		"""They stay, and no total is given for what is not all there."""
+		factory = self.month()
+		march = factory.settle()
+		other = factory.make(qty=100, loaded=240, day="2026-04-05")
+		factory.spend(400, day="2026-04-20")
+		factory.month = "2026-04"
+		factory.prove(other, 240)
+		frappe.db.commit()
+		april = factory.settle()
+		self.assertEqual(april.status, "Completed", april.findings or april.problems)
+		late = factory.sell(-20, day="2026-03-12", against=factory.sale)
+		frappe.db.commit()
+		late.reload().cancel()
+		factory.sell(5, day="2026-04-25")
+		frappe.db.commit()
+		filters = {"company": factory.company, "from_date": "2026-03-01", "to_date": "2026-04-30"}
+		_columns, rows, message = settled_cost.execute({**filters, "group_by": "Item"})[:3]
+		self.assertIn(april.name, message)
+		self.assertNotIn(f"{march.name}:", message)
+		self.assertEqual({str(row["month"]) for row in rows if row.get("cost")}, {"2026-03-01"})
+		self.assertFalse([row for row in rows if row.get("is_total") and row.get("cost")])
+
+	def test_the_way_to_a_new_figure(self):
+		"""Not from the report: the return goes, the settlement is taken back, the return comes again and all is approved anew."""
+		factory = self.month()
+		doc = factory.settle()
+		late = factory.sell(-20, day=12, against=factory.sale)
+		frappe.db.commit()
+		self.withheld(factory, doc, late.name)
+		late.reload().cancel()
+		frappe.db.commit()
+		doc = factory.reverse(doc)
+		self.assertEqual(doc.status, "Reversed", doc.findings)
+		self.assertEqual(self.both(factory)[0][1], [])
+		factory.sell(-20, day=12, against=factory.sale)
+		frappe.db.commit()
+		again = factory.settle()
+		self.assertEqual(again.status, "Completed", again.findings or again.problems)
+		TestGoodsThatCameBack.seen(self, factory, (60, 744, 96, 840), (40, 496, 64, 560))
+
+
 class TestTakingBack(SettlementCase):
 	"""15 of one batch and 25 of the other are left. A reversal ends only when each of them is there again, and when nothing
 	of what was posted is left on any account."""

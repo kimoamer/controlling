@@ -520,45 +520,158 @@ def closing_stock(doc):
 	return out
 
 
+def compared(doc, figures):
+	"""[(table, key, values at the approval, values now)] of every entry that is not what it was, None where there is none."""
+	then = json.loads(doc.snapshot)
+	now = json.loads(json.dumps(figures.look_again([row[1] for row in then["movements"].values()])))
+	return [
+		(table, key, then[table].get(key), now[table].get(key))
+		for table in KINDS
+		for key in sorted(then[table].keys() | now[table].keys())
+		if then[table].get(key) != now[table].get(key)
+	]
+
+
 def changes(doc):
 	"""{rows: [{table, kind, voucher, before, after, text}], count, difference} of the books now beside those of the approval,
 	entry by entry: two changes that add up to nothing are two changes."""
-	then = json.loads(doc.snapshot)
 	figures = settlement.Settlement(doc)
-	now = json.loads(json.dumps(figures.look_again([row[1] for row in then["movements"].values()])))
 	rows, difference = [], 0
-	for table in KINDS:
-		before, after = then[table], now[table]
-		for key in sorted(before.keys() | after.keys()):
-			old, new = before.get(key), after.get(key)
-			if old == new:
-				continue
-			kind = (
-				_("New Entry")
-				if old is None
-				else _("Entry No Longer There")
-				if new is None
-				else _("Changed Entry")
-			)
-			whole = table in ("entries", "costs")
-			figure = [
-				None if row is None else figures.money(row[-1]) if whole else row[-1] for row in (old, new)
-			]
-			if table == "entries":
-				difference += (new[-1] if new else 0) - (old[-1] if old else 0)
-			voucher = (new or old)[0]
-			rows.append(
-				{
-					"table": KINDS[table],
-					"key": key,
-					"kind": kind,
-					"voucher": voucher,
-					"before": figure[0],
-					"after": figure[1],
-					"text": f"{kind}: {voucher}, {figure[0] if figure[0] is not None else '–'} → {figure[1] if figure[1] is not None else '–'}",
-				}
-			)
+	for table, key, old, new in compared(doc, figures):
+		kind = (
+			_("New Entry")
+			if old is None
+			else _("Entry No Longer There")
+			if new is None
+			else _("Changed Entry")
+		)
+		whole = table in ("entries", "costs")
+		figure = [None if row is None else figures.money(row[-1]) if whole else row[-1] for row in (old, new)]
+		if table == "entries":
+			difference += (new[-1] if new else 0) - (old[-1] if old else 0)
+		voucher = (new or old)[0]
+		rows.append(
+			{
+				"table": KINDS[table],
+				"key": key,
+				"kind": kind,
+				"voucher": voucher,
+				"before": figure[0],
+				"after": figure[1],
+				"text": f"{kind}: {voucher}, {figure[0] if figure[0] is not None else '–'} → {figure[1] if figure[1] is not None else '–'}",
+			}
+		)
 	return {"rows": rows, "count": len(rows), "difference": figures.money(difference)}
+
+
+def since_approval(doc):
+	"""Why the figures of an approved settlement cannot stand beside the books as they are now, as text, a line for each
+	document; nothing when they can. The status does not tell: goods that come back to a warehouse the settlement never saw,
+	or entries of an earlier month, leave it as it is. Nothing is written.
+
+	What moved after the closing time left at the new value, and is no change."""
+	try:
+		on_record = KINDS.keys() <= json.loads(doc.snapshot).keys()
+	except (TypeError, ValueError, AttributeError):
+		on_record = False
+	if not on_record:
+		return [_("what the books were at the approval is not on record")]
+	figures = settlement.Settlement(doc)
+	found = {}  # {(order, voucher): [what is different]}
+	for table, key, old, new in compared(doc, figures):
+		row = new or old
+		if table == "movements" and old is None and get_datetime(row[3]) > figures.closing:
+			continue
+		found.setdefault((0 if old is None else 1 if new is None else 2, row[0]), []).append(
+			(table, key, old, new)
+		)
+	out = []
+	for (order, voucher), rows in sorted(found.items()):
+		details = list(dict.fromkeys(filter(None, (what_changed(figures, *row) for row in rows))))
+		text = (
+			_("{0} came after the approval"),
+			_("{0} is no longer in effect"),
+			_("{0} is not what it was at the approval"),
+		)[order].format(voucher_text(voucher, rows[0]))
+		more = [_("{0} more").format(len(details) - 3)] if len(details) > 3 else []
+		out.append(f"{text}: {'; '.join([*details[:3], *more])}" if details else text)
+	out += effects_changed(doc, figures)
+	if len(out) > settlement.SHOWN:
+		out[settlement.SHOWN :] = [_("{0} more").format(len(out) - settlement.SHOWN)]
+	return out
+
+
+def voucher_text(voucher, row):
+	"""The document with its kind and its date, as somebody looks for it."""
+	table, key, old, new = row
+	values = new or old
+	if table == "entries":
+		kind, date = values[1], values[4]
+	elif table == "movements":
+		kind, date = frappe.db.get_value("Stock Ledger Entry", key, "voucher_type"), values[3][:10]
+	else:
+		kind, date = "Stock Entry", frappe.db.get_value("Stock Entry", voucher, "posting_date")
+	return " ".join(
+		filter(None, (kind and _(kind), voucher, date and f"({frappe.format(getdate(date), 'Date')})"))
+	)
+
+
+def what_changed(figures, table, key, old, new):
+	"""The goods or the account an entry is of, and its figures at the approval and now."""
+	values = new or old
+	if table == "movements":
+		place = _("{0} in {1}").format(values[1], values[2])
+		said = [row and _("{0} worth {1}").format(row[4], row[5]) for row in (old, new)]
+	elif table == "entries":
+		place = f"{values[2]}, {values[3]}"
+		said = [row and str(figures.money(row[-1])) for row in (old, new)]
+	else:  # what the entry made or loaded: its movement and its credit say the rest
+		return ""
+	return f"{place}: {' → '.join(filter(None, said))}"
+
+
+def effects_changed(doc, figures):
+	"""What the documents of the settlement do to the stock now, where it is not what was approved: ERPNext works them out
+	again when an entry is put before them, in an earlier month as well."""
+	out = [
+		_("{0} {1} is not in effect").format(_(row.document_type), row.document)
+		for row in doc.documents
+		if row.document and frappe.db.get_value(row.document_type, row.document, "docstatus") != 1
+	]
+	documents = {row.step: row.document for row in doc.documents if row.document_type == RECONCILIATION}
+	for row in doc.balances:
+		(moved,) = frappe.db.sql(
+			"""select sum(actual_qty), sum(stock_value_difference) from `tabStock Ledger Entry`
+			where voucher_no = %s and item_code = %s and warehouse = %s and is_cancelled = 0""",
+			(documents.get(row.step), row.item_code, row.warehouse),
+		)
+		qty, value = at(figures, {"item_code": row.item_code, "warehouse": row.warehouse})
+		if figures.units(moved[1]) != figures.units(row.difference):
+			out.append(
+				_("{0} changes the value of {1} in {2} by {3} now, and {4} was approved").format(
+					documents.get(row.step),
+					row.item_code,
+					row.warehouse,
+					flt(moved[1], figures.digits),
+					row.difference,
+				)
+			)
+		elif (
+			flt(moved[0], 6)
+			or flt(qty - row.qty, 6)
+			or figures.units(value) != figures.units(row.value_after)
+		):
+			out.append(
+				_("{0} in {1}: {2} worth {3}, and the settlement left {4} worth {5}").format(
+					row.item_code,
+					row.warehouse,
+					flt(qty, 6),
+					flt(value, figures.digits),
+					flt(row.qty, 6),
+					flt(row.value_after, figures.digits),
+				)
+			)
+	return out
 
 
 def all_posted(doc):
