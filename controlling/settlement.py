@@ -1251,26 +1251,12 @@ class Settlement:
 		)
 
 	def check_posting(self):
-		"""What stands in the way of posting figures that are right."""
+		"""What stands in the way of figures that are right: of posting them, and of closing the month on them."""
 		self.check_policy()
+		self.check_time()
 		if not self.documents:
 			return
-		day = self.closing.date()
 		places = [(row.item_code, row.warehouse) for row in self.balances]
-		if self.closing > now_datetime():
-			self.close("FUTURE", _("{0} is not over yet").format(frappe.utils.format_datetime(self.closing)))
-		self.check_frozen(day)
-		if pending := frappe.get_all(
-			"Repost Item Valuation",
-			{"company": self.company, "docstatus": 1, "status": ("in", ("Queued", "In Progress", "Failed"))},
-			["name", "status"],
-		):
-			self.close(
-				"REPOST",
-				_("The value of stock is still being worked out: {0}").format(
-					names(f"{r.name} ({_(r.status)})" for r in pending)
-				),
-			)
 		if places:
 			self.check_places(places)
 		divided = coverage.get_allocations(self.company)
@@ -1283,6 +1269,27 @@ class Settlement:
 					),
 				)
 		self.check_statement()
+
+	def check_time(self):
+		"""Whether the month may be closed now. It is asked as well where no document is needed: a settlement of nothing says
+		that the figures of the month are final."""
+		if self.closing > now_datetime():
+			self.close("FUTURE", _("{0} is not over yet").format(frappe.utils.format_datetime(self.closing)))
+		self.check_frozen(self.closing.date())
+		self.check_reposts()
+
+	def check_reposts(self):
+		if pending := frappe.get_all(
+			"Repost Item Valuation",
+			{"company": self.company, "docstatus": 1, "status": ("in", ("Queued", "In Progress", "Failed"))},
+			["name", "status"],
+		):
+			self.close(
+				"REPOST",
+				_("The value of stock is still being worked out: {0}").format(
+					names(f"{r.name} ({_(r.status)})" for r in pending)
+				),
+			)
 
 	def accounts_used(self):
 		policy = self.policy

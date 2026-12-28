@@ -194,11 +194,9 @@ def patiently(work, *args):
 			time.sleep(attempt / 2)
 
 
-def post_step(name, step):
-	doc = lock(name)
-	row = next(row for row in doc.documents if row.step == step)
-	if row.document:
-		return frappe.db.commit()
+def as_approved(doc):
+	"""The figures as the books give them now. Raises Stopped when they are not those of the approval, or when the month may
+	not be closed on them."""
 	figures = settlement.compute(doc, lock=True)
 	if figures.problems or figures.fingerprint != doc.fingerprint:
 		raise Stopped(
@@ -218,6 +216,15 @@ def post_step(name, step):
 		)
 	if figures.closed:
 		raise Stopped(" ".join(text for _code, text in figures.closed))
+	return figures
+
+
+def post_step(name, step):
+	doc = lock(name)
+	row = next(row for row in doc.documents if row.step == step)
+	if row.document:
+		return frappe.db.commit()
+	figures = as_approved(doc)
 	frappe.flags.posting_settlement = name
 	try:
 		made = (post_stock if step.startswith(STOCK_STEP) else post_sold)(doc, row, figures)
@@ -437,7 +444,8 @@ def pending(company):
 
 
 def finish(name):
-	"""Completed only when every document stands, no value is still being worked out, and the books say what was approved."""
+	"""Completed only when every document stands, no value is still being worked out, and the books say what was approved.
+	Where no document was needed nothing asked yet whether the month may be closed now: it is asked here."""
 	doc = lock(name)
 	if (
 		doc.docstatus != 1
@@ -450,9 +458,16 @@ def finish(name):
 		text = _("ERPNext has not finished: {0}").format(
 			settlement.names(n for found in waits.values() for n in found)
 		)
-		doc.db_set({"status": PARTLY if "Failed" in waits else WAITING, "findings": text})
+		stopped = PARTLY if doc.documents else FAILED
+		doc.db_set({"status": stopped if "Failed" in waits else WAITING, "findings": text})
 		return frappe.db.commit()
 	wrong = differences(doc)
+	if not wrong and not doc.documents:
+		try:
+			as_approved(doc)
+		except Stopped as e:
+			doc.db_set({"status": FAILED, "findings": cstr(e)})
+			return frappe.db.commit()
 	doc.db_set(
 		{
 			"status": CHANGED if wrong else COMPLETED,
@@ -558,6 +573,16 @@ def confirm(name):
 	if wrong := differences(doc):
 		frappe.db.rollback()
 		frappe.throw("<br>".join(wrong), title=_("The books still differ"))
+	figures = settlement.Settlement(doc)
+	if doc.documents:  # they stand in the books since before the period was closed
+		figures.check_reposts()
+	else:
+		figures.check_time()
+	if figures.closed:
+		frappe.db.rollback()
+		frappe.throw(
+			"<br>".join(text for _code, text in figures.closed), title=_("The month cannot be closed now")
+		)
 	doc.db_set({"status": COMPLETED, "findings": None})
 	frappe.db.commit()
 
