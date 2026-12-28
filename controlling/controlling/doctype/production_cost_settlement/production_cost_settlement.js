@@ -155,12 +155,12 @@
 				// what is wrong with the file is in the message of the server, in red: nothing is added to it here
 				const count = await run(frm, "import_basis", { file_url: file.file_url }).catch(() => null);
 				if (count === null) return;
-				const blocked = frm.doc.status === "Blocked";
+				const stopped = frm.doc.status !== "Ready";
 				frappe.show_alert({
 					message: [__("{0} rows imported", [count]),
-						...(blocked ? [__("Something else still stops the settlement. It is written on the page.")] : [])].join("<br>"),
-					indicator: blocked ? "orange" : "green",
-				}, blocked ? 15 : 7);
+						...(stopped ? [__("Something else still stops the settlement. It is written on the page.")] : [])].join("<br>"),
+					indicator: stopped ? "orange" : "green",
+				}, stopped ? 15 : 7);
 			},
 		}), __("Weights and Amounts"));
 	};

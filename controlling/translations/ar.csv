@@ -1372,12 +1372,12 @@ Something else still stops the settlement. It is written on the page.,ما زا�
 Weights count only beside each other: write whole numbers in the same proportion for the same cost. An amount has the decimals of the currency.,الأوزان تُقاس ببعضها فقط: اكتب أعدادًا صحيحة بنفس النسبة لنفس التكلفة. أما المبلغ فمنازله العشرية هي منازل العملة.
 Why It Is Not Shown,سبب عدم العرض
 what the books were at the approval is not on record,ما كانت عليه الدفاتر وقت الاعتماد غير مسجل
-{0} came after the approval,{0} سُجِّل بعد الاعتماد
+{0} came after the approval,المستند {0} سُجِّل بعد الاعتماد
 "{0} changes the value of {1} in {2} by {3} now, and {4} was approved",{0} يغيّر الآن قيمة {1} في {2} بمقدار {3}، والمعتمد {4}
 {0} in {1},{0} في {1}
-{0} is no longer in effect,{0} لم يعد ساريًا
+{0} is no longer in effect,المستند {0} لم يعد ساريًا
 {0} is not shown,{0} غير معروضة
-{0} is not what it was at the approval,{0} تغيّر عمّا كان عليه وقت الاعتماد
+{0} is not what it was at the approval,المستند {0} تغيّر عمّا كان عليه وقت الاعتماد
 {0} valued other goods than the settlement has for it: {1},{0} أعاد تقييم أرصدة غير المسجلة له في التسوية: {1}
 {0} worth {1},{0} بقيمة {1}
 {0}: {1} is too large to be kept,{0}: {1} أكبر من أن يُحفظ
