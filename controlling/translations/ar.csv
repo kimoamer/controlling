@@ -1221,7 +1221,23 @@ Weight or Amount,الوزن أو المبلغ
 Weights and Amounts,الأوزان والمبالغ
 Weights and Amounts of the Receipts,أوزان ومبالغ الإيصالات
 "Weights, row {0}: {1}",الأوزان، الصف {0}: {1}
+a value is not less than nothing,القيمة لا تقل عن صفر
+{0} on {1}: these receipts take nothing of it: {2},{0} على {1}: هذه الإيصالات لا تأخذ منه شيئًا: {2}
+"{0} already has a value for {1}, in row {2}",{0} له قيمة بالفعل من {1}، في الصف {2}
+Line {0}: {1},السطر {0}: {1}
+{0} on {1} is no cost of this settlement,{0} على {1} ليس من تكاليف هذه التسوية
+"{0} on {1} is divided by {2}, which takes no value of a receipt",{0} على {1} يُوزَّع على أساس {2}، ولا يأخذ قيمة لكل إيصال
+{0} finds no receipt of this month it may belong to,{0} لا يطابق أي إيصال إنتاج في هذا الشهر
+"{0} made none of {1}, the only goods {2} belongs to",{0} لم ينتج شيئًا من {1}، وهي وحدها المنتجات التي يخصها {2}
 "{0}, {1}, {2} on {3}: {4} was loaded but no actual expense entry was found. Check the ledger before settlement.",{0}، {1}، {2} على {3}: تم تحميل {4} ولا يوجد قيد مصروف فعلي. راجع دفتر الأستاذ قبل التسوية.
+{0}: there is no value. Write 0 for a receipt that takes nothing.,{0}: لا توجد قيمة. اكتب 0 للإيصال الذي لا يأخذ شيئًا.
+"{0}: {1} is no number that can be read in only one way. Write it as 1234.5, with a point before the decimals and nothing between the thousands, and not less than 0.",{0}: {1} ليس رقمًا يُقرأ بطريقة واحدة. اكتبه بالشكل 1234.5: نقطة قبل الكسور، وبلا فاصل للآلاف، ولا يقل عن 0.
+{0}: {1} is too large or too small to be kept,{0}: {1} أكبر أو أصغر مما يمكن حفظه
+"Line {0}: its cells do not fit the columns of the first line. A comma in a number parts it in two: write 0.5, not 0,5.","السطر {0}: خلاياه لا تطابق أعمدة السطر الأول. الفاصلة داخل الرقم تقسمه إلى خليتين: اكتب 0.5 وليس 0,5."
+Line {0},السطر {0}
+Line {0}: {1} is missing,السطر {0}: {1} غير مكتوب
+"Weights, row {0}",الأوزان، الصف {0}
+Nothing was imported,لم يُستورد شيء
 What Changed Since the Approval,ما تغير منذ الاعتماد
 What It Holds,ما تحجزه
 What It Was Tested On,ما اختُبر عليه

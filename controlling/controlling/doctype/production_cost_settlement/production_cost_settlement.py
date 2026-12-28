@@ -3,7 +3,17 @@ import json
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint, cstr, flt, get_datetime, get_first_day, get_last_day, getdate, now_datetime
+from frappe.utils import (
+	cint,
+	cstr,
+	escape_html,
+	flt,
+	get_datetime,
+	get_first_day,
+	get_last_day,
+	getdate,
+	now_datetime,
+)
 
 from controlling import monthly, settled, settlement
 from controlling import settlement_posting as posting
@@ -51,6 +61,8 @@ class ProductionCostSettlement(Document):
 
 	def validate(self):
 		settlement.refuse_limited(self.company)
+		for row in self.basis:  # before Frappe makes a number of whatever the page or another program sent
+			row.value = monthly.plain_number(row.value, _("Weights, row {0}").format(row.idx))
 		stored = self.get_doc_before_save()
 		for field in OWN:
 			self.set(field, stored.get(field) if stored else None)
@@ -140,7 +152,7 @@ class ProductionCostSettlement(Document):
 	def receipt_rows(self, figures):
 		out = []
 		for receipt in figures.receipts.values():
-			for key in sorted({*receipt.difference, *receipt.loaded}):
+			for key in sorted({*receipt.difference, *receipt.loaded, *receipt.left_out}):
 				out.append(
 					{
 						"posting_date": receipt.posting_date,
@@ -288,14 +300,15 @@ class ProductionCostSettlement(Document):
 
 	@frappe.whitelist()
 	def import_basis(self, file_url):
-		"""Put the rows of an attached file in the place of the weights and amounts entered."""
+		"""Put the rows of an attached file in the place of the weights and amounts entered: all of them, or none when one does
+		not name a cost of this settlement and one of its receipts. The table stays as it was then."""
 		self.check_permission("write")
 		self.check_draft()
 		file = frappe.get_doc(
 			"File", {"file_url": file_url, "attached_to_name": self.name, "attached_to_doctype": self.doctype}
 		)
 		file.check_permission("read")
-		rows = monthly.read_file(
+		rows = monthly.read_whole_file(
 			file.file_name,
 			file.get_content(),
 			"Production Settlement Basis",
@@ -303,28 +316,43 @@ class ProductionCostSettlement(Document):
 			("expense_account", "cost_center", "stock_entry", "value"),
 			("value",),
 		)
-		self.set("basis", rows)
-		self.save()
+		before = self.basis
+		try:
+			self.set("basis", [])
+			for line, row in rows:
+				self.append("basis", row).flags.line = line
+			figures = settlement.compute(self)
+			if not figures.policy or figures.wrong_rows:
+				frappe.throw(
+					"<br>".join(
+						map(escape_html, figures.wrong_rows or [text for _code, text in figures.problems])
+					),
+					title=_("Nothing was imported"),
+				)
+			self.save()
+		except Exception:
+			self.basis = before
+			raise
 		return len(rows)
 
 	@frappe.whitelist()
 	def basis_template(self):
-		"""A CSV with a line for every receipt of each cost that is shared by a value of its own."""
+		"""A CSV with a line for every receipt that each cost shared by such values may belong to."""
 		self.check_permission("read")
 		figures = settlement.compute(self)
 		rows = [
 			{
-				"expense_account": row.expense_account,
-				"cost_center": row.cost_center,
+				"expense_account": key[0],
+				"cost_center": key[1],
 				"stock_entry": receipt.stock_entry,
 				"item_code": receipt.item_code,
 				"batch_no": min(receipt.batches, default=""),
 				"stock_entry_row": receipt.name,
 				"value": "",
 			}
-			for row in self.sources
-			if row.basis in (settlement.WEIGHT, settlement.AMOUNT)
-			for receipt in figures.receipts.values()
+			for key, source in figures.sources.items()
+			if source.basis in settlement.OWN_VALUES
+			for receipt in figures.receipts_of(source).values()
 		]
 		return monthly.write_rows(BASIS, rows)
 

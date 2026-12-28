@@ -44,6 +44,7 @@ QUANTITY, WEIGHT, AMOUNT, KEY_FIGURE = (
 	"Amount of Each Receipt",
 	"Key Figure",
 )
+OWN_VALUES = (WEIGHT, AMOUNT)  # a value for each receipt, entered or imported
 PLAIN, POOLED = "No Batches", "Batches of One Value"
 SOURCE, BALANCE = "Source", "Balance"  # what a claim holds
 EXPENSE, LOADING, MOVEMENT, SALE, STOCK = "Expense", "Loading", "Movement", "Sale", "Stock"  # kinds of line
@@ -139,6 +140,7 @@ class Settlement:
 			self.read_costs()
 			self.read_receipts()
 			self.divide_loading()
+			self.read_basis()
 			self.divide_cost()
 			if not self.found:
 				self.follow()
@@ -557,6 +559,7 @@ class Settlement:
 		for row in rows:
 			row.batches = {row.batch_no, *batches.get(row.bundle, ())} - {None, ""}
 			row.weight, row.loaded, row.due, row.difference = {}, defaultdict(int), {}, {}
+			row.left_out = set()
 			self.receipts[row.name] = row
 
 	def divide_loading(self):
@@ -674,25 +677,42 @@ class Settlement:
 				receipt = self.receipts[name]
 				receipt.weight[key] = weights[name]
 				receipt.difference[key], receipt.due[key] = units, units + loaded[name]
+			if source.basis in OWN_VALUES:
+				self.show_left_out(source, weights)
+
+	def show_left_out(self, source, weights):
+		"""The receipts that take nothing of a cost because somebody said so, or left them out: whoever approves sees them."""
+		out = [name for name in self.receipts_of(source) if not weights.get(name)]
+		for name in out:
+			self.receipts[name].left_out.add(source.key)
+		if out:
+			self.notes.append(
+				_("{0} on {1}: these receipts take nothing of it: {2}").format(
+					*source.key, names(self.receipts[name].stock_entry for name in out)
+				)
+			)
+
+	def receipts_of(self, source):
+		"""{name: receipt} of the month that the cost may belong to: the goods of its rule, the groups under theirs included.
+		The template is made of the same ones."""
+		group = source.rule.item_group
+		if not group:
+			return self.receipts
+		left, right = frappe.get_cached_value("Item Group", group, ["lft", "rgt"])
+		groups = set(frappe.get_all("Item Group", {"lft": (">=", left), "rgt": ("<=", right)}, pluck="name"))
+		return {name: receipt for name, receipt in self.receipts.items() if receipt.item_group in groups}
 
 	def weights(self, source):
 		"""{receipt: Fraction}, or None after saying what is wrong with the basis."""
-		key, rule = source.key, source.rule
-		inside = self.receipts
-		if rule.item_group:
-			left, right = frappe.get_cached_value("Item Group", rule.item_group, ["lft", "rgt"])
-			groups = set(
-				frappe.get_all("Item Group", {"lft": (">=", left), "rgt": ("<=", right)}, pluck="name")
-			)
-			inside = {name: receipt for name, receipt in inside.items() if receipt.item_group in groups}
+		key, inside = source.key, self.receipts_of(source)
 		if not inside:
 			self.problem(
 				"NO_RECEIPTS",
 				_("{0} on {1}: nothing was made this month that it could belong to").format(*key),
 			)
 			return None
-		if source.basis in (WEIGHT, AMOUNT):
-			return self.own_weights(source, inside)
+		if source.basis in OWN_VALUES:
+			return self.own_weights(source)
 		if source.basis == QUANTITY:
 			if len({receipt.uom for receipt in inside.values()}) > 1:
 				self.problem(
@@ -734,47 +754,71 @@ class Settlement:
 			name: found.weights[r.item_code] * exact(r.qty) / made[r.item_code] for name, r in inside.items()
 		}
 
-	def own_weights(self, source, inside):
-		"""The values entered or imported for the receipts of the source."""
-		out, wrong = {}, False
+	def read_basis(self):
+		"""Every value entered or imported for a receipt, looked at once and before any cost is divided: which cost it is of,
+		and which receipt. A row that fits nowhere stops the settlement, it is never left out."""
+		self.given, self.wrong_rows, seen = {key: {} for key in self.sources}, [], {}
+		inside = {}
 		for row in self.doc.basis:
-			if (row.expense_account, row.cost_center) != source.key:
+			key = row.expense_account, row.cost_center
+			source = self.sources.get(key)
+			if source and source.basis in OWN_VALUES and key not in inside:
+				inside[key] = self.receipts_of(source)
+			receipt, why = self.receipt_of(row, source, inside.get(key))
+			if not why and (key, receipt) in seen:
+				why = _("{0} already has a value for {1}, in row {2}").format(
+					row.stock_entry, key[0], seen[key, receipt]
+				)
+			if not why:
+				seen[key, receipt] = row.flags.line or row.idx
+				self.given[key][receipt] = exact(row.value)
 				continue
-			found = [
-				receipt.name
-				for receipt in inside.values()
-				if receipt.stock_entry == cstr(row.stock_entry).strip()
-				and row.stock_entry_row in (None, "", receipt.name)
-				and row.item_code in (None, "", receipt.item_code)
-				and (not row.batch_no or row.batch_no in receipt.batches)
-			]
-			if len(found) != 1:
-				text = (
-					_("{0} finds no receipt it may belong to")
-					if not found
-					else _("{0} fits several rows of the entry: name the item, the batch or the row")
-				)
-				self.problem(
-					"BASIS_ROW", _("Weights, row {0}: {1}").format(row.idx, text.format(row.stock_entry))
-				)
-				wrong = True
-			elif found[0] in out:
-				self.problem(
-					"BASIS_TWICE",
-					_("Weights, row {0}: {1} already has a value for {2}").format(
-						row.idx, row.stock_entry, source.key[0]
-					),
-				)
-				wrong = True
-			elif flt(row.value) < 0:
-				self.problem(
-					"BASIS_ROW", _("Weights, row {0}: a value is not less than nothing").format(row.idx)
-				)
-				wrong = True
-			else:
-				out[found[0]] = exact(row.value)
-		if wrong:
+			text = (_("Line {0}: {1}") if row.flags.line else _("Weights, row {0}: {1}")).format(
+				row.flags.line or row.idx, why
+			)
+			self.wrong_rows.append(text)
+			self.problem("BASIS_ROW", text)
+			if source:
+				source.wrong_basis = True
+
+	def receipt_of(self, row, source, inside):
+		"""(receipt, None) the row gives a value to, or (None, why there is none)."""
+		if not source:
+			return None, _("{0} on {1} is no cost of this settlement").format(
+				row.expense_account, row.cost_center
+			)
+		if source.basis not in OWN_VALUES:
+			return None, _("{0} on {1} is divided by {2}, which takes no value of a receipt").format(
+				*source.key, _(source.basis)
+			)
+		if flt(row.value) < 0:
+			return None, _("a value is not less than nothing")
+		found = [
+			receipt.name
+			for receipt in self.receipts.values()
+			if receipt.stock_entry == cstr(row.stock_entry).strip()
+			and row.stock_entry_row in (None, "", receipt.name)
+			and row.item_code in (None, "", receipt.item_code)
+			and (not row.batch_no or row.batch_no in receipt.batches)
+		]
+		if not found:
+			return None, _("{0} finds no receipt of this month it may belong to").format(row.stock_entry)
+		own = [name for name in found if name in inside]
+		if not own:
+			return None, _("{0} made none of {1}, the only goods {2} belongs to").format(
+				row.stock_entry, source.rule.item_group, source.key[0]
+			)
+		if len(own) > 1:
+			return None, _("{0} fits several rows of the entry: name the item, the batch or the row").format(
+				row.stock_entry
+			)
+		return own[0], None
+
+	def own_weights(self, source):
+		"""The values entered or imported for the receipts of the source."""
+		if source.wrong_basis:
 			return None
+		out = self.given[source.key]
 		if source.basis == AMOUNT:
 			total = sum(self.units(float(value)) for value in out.values())
 			if total != source.eligible or any(value * 10**self.digits % 1 for value in out.values()):
