@@ -119,6 +119,14 @@ CUSTOM_FIELDS = {
 			"description": "A sales order, delivery note or sales invoice is not submitted while a row has no Sales Channel.",
 		},
 		{
+			"fieldname": "controlling_require_brand_center",
+			"label": "Require a Selling Cost Center for Every Brand",
+			"fieldtype": "Check",
+			"default": "0",
+			"insert_after": "controlling_require_sales_channel",
+			"description": "A mapped brand always requires its selling cost center for this company. Also reject items without a brand or without its mapping.",
+		},
+		{
 			"fieldname": "controlling_classification_mode",
 			"label": "Cost Classification",
 			"fieldtype": "Select",

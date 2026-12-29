@@ -231,6 +231,26 @@ class TestWeightsOfAChannel(ChannelCase):
 
 
 class TestChannelOnDocuments(ChannelCase):
+	def test_invoice_rejects_a_different_valid_center_for_the_brand(self):
+		brand = frappe.get_doc(
+			doctype="Brand",
+			brand="_Test Sc Brand",
+			brand_defaults=[{
+				"company": self.company,
+				"default_warehouse": frappe.db.get_value("Warehouse", {"company": self.company, "is_group": 0}),
+				"selling_cost_center": self.full(SELLING),
+			}],
+		).insert()
+		frappe.db.set_value("Item", H, "brand", brand.name)
+		self.addCleanup(frappe.clear_document_cache, "Item", H)
+		draft = self.sell(NILE, (H, 1, 10, LOCAL), submit=False)
+		draft.items[0].cost_center = self.full(SHIPPING)
+		with self.assertRaisesRegex(frappe.ValidationError, self.full(SELLING)):
+			draft.save()
+		draft.reload()
+		self.assertEqual(draft.items[0].cost_center, self.full(SELLING))
+		draft.submit()
+
 	def order(self, code):
 		return frappe.get_doc(
 			doctype="Sales Order",
