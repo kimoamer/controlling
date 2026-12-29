@@ -400,6 +400,18 @@ is said and the table stays: a row that fits no cost or receipt, a receipt that 
 cost, weights of nothing, a heading nobody knows with values under it, and a value that nine decimals do not keep. Weights
 count only beside each other, so 14 and 6 stand for 0.0000000014 and 0.0000000006.
 
+This is asked of every cost shared by such values, also of one that is not divided now (0.14.3):
+
+| The cost | Amounts | Weights |
+|---|---|---|
+| nothing was spent, or all of it is of the period, and no goods carry it | come to zero, or there are none | not asked |
+| goods carry it and its entry is missing | a value for each receipt that carries it; the sum is asked once the entry is there | the same, and not all of them zero |
+| nothing of it was loaded, and the policy does not let it onto goods | come to what belongs to goods, or there are none | not all of them zero, or there are none |
+| its cost of the month is a credit, or its period cost is wrong | a value for each receipt that carries it | the same, and not all of them zero |
+
+What is in the way for another reason is said on the page and refuses no file: the closing time, frozen books, the missing
+entry itself. The settlement cannot be sent for review before all of it is put right.
+
 ## How an amount finds its sale
 
 Every Profit and Loss line of the ledger is divided over sales rows, or stays *Not Attributed*. Nothing is
