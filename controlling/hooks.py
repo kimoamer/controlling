@@ -69,7 +69,12 @@ doc_events = {
 	"Cost Center": {"after_rename": "controlling.classification.renamed"},
 	"Customer Group": {"after_rename": "controlling.management_lines.group_renamed"},
 	"Cost Center Allocation": {"before_submit": "controlling.monthly.before_split_rule"},
-	"Sales Order": {"before_submit": "controlling.channels.require"},
+	"Sales Order": {
+		"validate": "controlling.selling_centers.validate",
+		"before_submit": "controlling.channels.require",
+	},
+	"POS Invoice": {"validate": "controlling.selling_centers.validate"},
+	"Customer Revenue Budget": {"validate": "controlling.selling_centers.validate"},
 	"User Permission": dict.fromkeys(
 		("after_insert", "on_update", "on_trash"), "controlling.permissions.limits_changed"
 	),
@@ -85,7 +90,7 @@ doc_events = {
 	},
 	**{
 		doctype: {
-			"validate": "controlling.channels.fill_returns",
+			"validate": ["controlling.channels.fill_returns", "controlling.selling_centers.validate"],
 			"before_submit": "controlling.channels.require",
 		}
 		for doctype in ("Delivery Note", "Sales Invoice")
