@@ -59,7 +59,14 @@ override_whitelisted_methods = {
 }
 
 # The channel of a sale is on its own row
+override_doctype_class = {"Stock Entry": "controlling.production_cost.ProductionStockEntry"}
+
 doc_events = {
+	"Stock Entry": {
+		"before_validate": "controlling.production_cost.prepare",
+		"before_submit": "controlling.production_cost.verify",
+		"before_cancel": "controlling.production_cost.protect_consumption",
+	},
 	"Account": {
 		"before_validate": "controlling.classification.before_account",
 		"validate": "controlling.classification.check_account",
@@ -90,8 +97,14 @@ doc_events = {
 	},
 	**{
 		doctype: {
+			**(
+				{"before_validate": "controlling.selling_centers.restore_delivery_centers"}
+				if doctype == "Delivery Note" else {}
+			),
 			"validate": ["controlling.channels.fill_returns", "controlling.selling_centers.validate"],
 			"before_submit": "controlling.channels.require",
+			"on_update": "controlling.batch_issues.prepare",
+			"on_submit": "controlling.batch_issues.check_posting",
 		}
 		for doctype in ("Delivery Note", "Sales Invoice")
 	},

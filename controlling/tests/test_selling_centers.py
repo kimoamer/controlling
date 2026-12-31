@@ -105,3 +105,36 @@ class TestSellingCenters(TestCase):
 			row.item_code = "C"
 			with self.assertRaises(frappe.ValidationError):
 				centers.validate(self.doc)
+
+	def test_linked_delivery_return_restores_only_blank_or_default(self):
+		self.doc.doctype = "Delivery Note"
+		self.doc.is_return = 1
+		self.doc.return_against = "Original"
+		row = self.doc.items[0]
+		row.dn_detail = "source"
+		self.originals = [frappe._dict(name="source", item_code="T", cost_center="Historic")]
+		with (
+			patch.object(frappe.db, "exists", return_value=True),
+			patch.object(frappe, "get_cached_value", return_value="Administrative"),
+		):
+			for previous in ("", "Administrative", "Historic"):
+				row.cost_center = previous
+				centers.restore_delivery_centers(self.doc)
+				centers.validate(self.doc)
+				self.assertEqual(row.cost_center, "Historic")
+			row.cost_center = "Other"
+			centers.restore_delivery_centers(self.doc)
+			with self.assertRaises(frappe.ValidationError):
+				centers.validate(self.doc)
+			for bad, code in (("source", "C"), ("missing", "T"), (None, "T")):
+				row.dn_detail, row.item_code = bad, code
+				with self.assertRaises(frappe.ValidationError):
+					centers.restore_delivery_centers(self.doc)
+
+	def test_unlinked_delivery_keeps_existing_brand_checks(self):
+		self.doc.doctype = "Delivery Note"
+		self.doc.is_return = 1
+		self.doc.items[0].cost_center = "Wrong"
+		centers.restore_delivery_centers(self.doc)
+		with self.assertRaises(frappe.ValidationError):
+			centers.validate(self.doc)

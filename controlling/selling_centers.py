@@ -12,6 +12,20 @@ RETURN_LINE = {
 }
 
 
+def restore_delivery_centers(doc, method=None):
+	"""v15 may populate the company default on a mapped return before validation."""
+	if doc.doctype != "Delivery Note" or not doc.get("is_return") or not doc.get("return_against"):
+		return
+	sources = original_rows(doc)
+	default = frappe.get_cached_value("Company", doc.company, "cost_center")
+	for row in doc.items:
+		source = sources.get(row.get("dn_detail"))
+		if not source or source.item_code != row.item_code:
+			frappe.throw(_("Row {0}: select the matching line of the original Delivery Note.").format(row.idx))
+		if source.cost_center and (not row.get("cost_center") or row.cost_center == default):
+			row.cost_center = source.cost_center
+
+
 def validate(doc, method=None):
 	"""Read the item master, never the editable brand label or a fallback on the invoice."""
 	if not doc.company or not doc.items:

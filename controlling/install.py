@@ -102,7 +102,38 @@ CUSTOM_FIELDS = {
 			"description": "Blank: the company's default cost center counts as unassigned, every other one as a responsible center.",
 		}
 	],
+	"Stock Entry": [
+		{
+			"fieldname": "controlling_use_consumption",
+			"label": "Include Earlier Consumption",
+			"fieldtype": "Check",
+			"insert_after": "work_order",
+			"read_only": 1,
+			"hidden": 1,
+			"no_copy": 1,
+			"default": "0",
+			"description": "This receipt takes prior material issues into account, including on repost.",
+		},
+	],
 	"Company": [
+		{
+			"fieldname": "controlling_guard_batch_issues",
+			"label": "Check Pooled Batch Sales",
+			"fieldtype": "Check",
+			"default": "0",
+			"no_copy": 1,
+			"insert_after": "controlling_require_brand_center",
+			"description": "Prepare outward batches before posting. Check the configured order and reject zero-cost issues of batch-only moving-average goods.",
+		},
+		{
+			"fieldname": "controlling_cost_prior_issues",
+			"label": "Include Earlier Consumption in Final Manufacture",
+			"fieldtype": "Check",
+			"default": "0",
+			"no_copy": 1,
+			"insert_after": "controlling_guard_batch_issues",
+			"description": "Include separate raw material issues in one final Manufacture receipt for a work order. Partial receipts after separate consumption need review.",
+		},
 		{
 			"fieldname": "controlling_separate_approver",
 			"label": "Separate Allocation Approver",
