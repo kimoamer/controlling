@@ -1,10 +1,11 @@
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import frappe
 
 from controlling import production_cost as cost
+from controlling import stock_entry_controller
 
 
 class TestEarlierIssues(TestCase):
@@ -75,9 +76,118 @@ class TestEarlierIssues(TestCase):
 	def test_late_issues_or_cancellation_require_reversing_the_receipt(self):
 		self.doc.purpose = cost.CONSUME
 		with (
+			patch.object(cost, "active", return_value=True),
 			patch.object(cost, "lock_order", return_value=self.order),
 			patch.object(cost, "receipts", return_value=[frappe._dict(controlling_use_consumption=1)]),
 		):
 			for method in (cost.protect_consumption, cost.verify):
 				with self.assertRaises(frappe.ValidationError):
 					method(self.doc)
+
+	def test_disabled_company_never_locks_or_loads_consumption(self):
+		with (
+			patch.object(cost, "enabled", return_value=False),
+			patch.object(frappe, "get_single") as settings,
+			patch.object(frappe.db, "exists", return_value=None) as lookup,
+			patch.object(cost, "lock_order") as lock,
+			patch.object(cost, "receipts") as receipts,
+			patch.object(cost, "issues") as issues,
+		):
+			for purpose in (cost.FINISH, cost.CONSUME):
+				self.doc.purpose = purpose
+				self.doc.controlling_use_consumption = 1
+				cost.prepare(self.doc)
+				self.assertEqual(self.doc.controlling_use_consumption, 0)
+				cost.verify(self.doc)
+				cost.protect_consumption(self.doc)
+			self.assertEqual(lookup.call_args.args[1]["controlling_use_consumption"], 1)
+			self.assertEqual(lookup.call_args.args[1]["company"], "A")
+			self.assertEqual(lookup.call_args.args[1]["work_order"], "Order")
+			for method in (settings, lock, receipts, issues):
+				method.assert_not_called()
+
+	def test_previous_receipt_is_still_protected_and_repriced_after_opt_out(self):
+		with (
+			patch.object(cost, "enabled", return_value=False),
+			patch.object(frappe.db, "exists", return_value="Prior"),
+			patch.object(cost, "lock_order") as lock,
+			patch.object(cost, "issues", return_value=[self.charge]),
+		):
+			rate = cost.ProductionStockEntry.get_basic_rate_for_manufactured_item
+			self.assertEqual(rate(self.doc, 50, 400), 12)
+			with self.assertRaises(frappe.ValidationError):
+				cost.verify(self.doc)
+			self.doc.purpose = cost.CONSUME
+			for method in (cost.verify, cost.protect_consumption):
+				with self.assertRaises(frappe.ValidationError):
+					method(self.doc)
+			lock.assert_not_called()
+
+	def test_unmarked_receipt_always_delegates_to_erpnext(self):
+		receipt = object.__new__(cost.ProductionStockEntry)
+		with (
+			patch.object(cost.ProductionStockEntry, "get", return_value=0),
+			patch.object(cost.StockEntry, "get_basic_rate_for_manufactured_item", return_value=8) as native,
+			patch.object(cost, "issues") as issues,
+		):
+			self.assertEqual(receipt.get_basic_rate_for_manufactured_item(50, 400), 8)
+			native.assert_called_once_with(50, 400)
+			issues.assert_not_called()
+
+	def test_inactive_native_mode_and_unrelated_entries(self):
+		with (
+			patch.object(cost, "enabled", return_value=True),
+			patch.object(frappe, "get_single", return_value=frappe._dict(
+				material_consumption=1, get_rm_cost_from_consumption_entry=1)) as settings,
+			patch.object(cost, "has_costed_receipt", return_value=False) as history,
+			patch.object(cost, "lock_order") as lock,
+		):
+			cost.prepare(self.doc)
+			cost.verify(self.doc)
+			history.assert_called_once()
+			settings.reset_mock()
+			self.doc.purpose = "Material Transfer for Manufacture"
+			cost.prepare(self.doc)
+			cost.verify(self.doc)
+			cost.protect_consumption(self.doc)
+			settings.assert_not_called()
+			history.assert_called_once()
+			lock.assert_not_called()
+
+	def test_controller_selection_does_not_displace_an_existing_app_or_leak_across_sites(self):
+		ours = "controlling.stock_entry_controller.StockEntry"
+		other = "custom_app.stock.MyStockEntry"
+		with (
+			patch.object(frappe, "get_hooks") as hooks,
+			patch.object(frappe, "get_attr") as resolve,
+		):
+			hooks.return_value = {"Stock Entry": [other, ours]}
+			self.assertIs(stock_entry_controller.StockEntry, resolve.return_value)
+			resolve.assert_called_once_with(other)
+			hooks.return_value = {"Stock Entry": [ours]}
+			self.assertIs(stock_entry_controller.StockEntry, cost.ProductionStockEntry)
+			hooks.return_value = {"Stock Entry": [ours, other]}
+			self.assertIs(stock_entry_controller.StockEntry, resolve.return_value)
+
+	def test_activation_checks_controller_and_manufacturing_mode_only_on_enabling(self):
+		company = frappe._dict(controlling_cost_prior_issues=0, has_value_changed=Mock(return_value=True))
+		settings = frappe._dict(material_consumption=1, get_rm_cost_from_consumption_entry=0)
+		with (
+			patch("frappe.model.base_document.get_controller", return_value=cost.StockEntry) as controller,
+			patch.object(frappe, "get_single", return_value=settings),
+		):
+			cost.validate_company(company)
+			controller.assert_not_called()
+			company.controlling_cost_prior_issues = 1
+			with self.assertRaises(frappe.ValidationError):
+				cost.validate_company(company)
+			controller.return_value = cost.ProductionStockEntry
+			cost.validate_company(company)
+			settings.get_rm_cost_from_consumption_entry = 1
+			with self.assertRaises(frappe.ValidationError):
+				cost.validate_company(company)
+			settings.get_rm_cost_from_consumption_entry = settings.material_consumption = 0
+			with self.assertRaises(frappe.ValidationError):
+				cost.validate_company(company)
+			company.has_value_changed.return_value = False
+			cost.validate_company(company)

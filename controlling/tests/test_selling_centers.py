@@ -115,7 +115,8 @@ class TestSellingCenters(TestCase):
 		self.originals = [frappe._dict(name="source", item_code="T", cost_center="Historic")]
 		with (
 			patch.object(frappe.db, "exists", return_value=True),
-			patch.object(frappe, "get_cached_value", return_value="Administrative"),
+			patch.object(frappe, "get_cached_value", side_effect=lambda dt, name, field:
+				1 if field == "controlling_restore_delivery_center" else "Administrative"),
 		):
 			for previous in ("", "Administrative", "Historic"):
 				row.cost_center = previous
@@ -130,6 +131,23 @@ class TestSellingCenters(TestCase):
 				row.dn_detail, row.item_code = bad, code
 				with self.assertRaises(frappe.ValidationError):
 					centers.restore_delivery_centers(self.doc)
+
+	def test_restore_is_opt_in_and_keeps_original_validation(self):
+		self.doc.doctype = "Delivery Note"
+		self.doc.is_return = 1
+		self.doc.return_against = "Original"
+		row = self.doc.items[0]
+		row.dn_detail = "source"
+		row.cost_center = "Administrative"
+		self.originals = [frappe._dict(name="source", item_code="T", cost_center="Historic")]
+		with patch.object(frappe.db, "exists", return_value=True) as lookup:
+			centers.restore_delivery_centers(self.doc)
+			lookup.assert_not_called()
+			self.assertEqual(row.cost_center, "Administrative")
+			with self.assertRaises(frappe.ValidationError):
+				centers.validate(self.doc)
+			row.cost_center = "Historic"
+			centers.validate(self.doc)
 
 	def test_unlinked_delivery_keeps_existing_brand_checks(self):
 		self.doc.doctype = "Delivery Note"

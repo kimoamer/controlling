@@ -1,4 +1,4 @@
-"""Do not let a pooled-batch sale reach the v15 late bundle creation path."""
+"""Optional early batch selection and independent ledger checks on pooled v15 sales."""
 
 from collections import defaultdict
 
@@ -8,6 +8,9 @@ from frappe.utils import cint, flt
 
 from erpnext.stock.doctype.batch.batch import get_available_batches
 from erpnext.stock.utils import get_valuation_method
+
+AUTO = "Auto Only"
+STRICT = "Enforce Picking Order"
 
 
 def take(stock, qty, precision):
@@ -27,12 +30,10 @@ def take(stock, qty, precision):
 	return chosen
 
 
-def guarded(doc):
-	if doc.docstatus != 1 or doc.get("is_return"):
+def sale_to_check(doc):
+	if doc.docstatus != 1 or cint(doc.get("is_return")) or not doc.company:
 		return False
-	if doc.doctype != "Delivery Note" and not cint(doc.get("update_stock")):
-		return False
-	return cint(frappe.get_cached_value("Company", doc.company, "controlling_guard_batch_issues"))
+	return doc.doctype == "Delivery Note" or (doc.doctype == "Sales Invoice" and cint(doc.get("update_stock")))
 
 
 def issue_rows(doc):
@@ -52,45 +53,77 @@ def batch_only(code):
 
 def prepare(doc, method=None):
 	# on_update on submit: voucher and line IDs exist, but ERPNext has not yet made SLEs.
-	if not guarded(doc):
+	doc.flags.pop("controlling_batch_issues", None)
+	if not sale_to_check(doc):
+		return
+	check = cint(frappe.get_cached_value("Company", doc.company, "controlling_guard_batch_issues"))
+	mode = frappe.get_cached_value("Company", doc.company, "controlling_batch_picking")
+	pick = mode in (AUTO, STRICT)
+	if not check and not pick:
 		return
 	settings = frappe.get_cached_doc("Stock Settings")
 	if not settings.do_not_use_batchwise_valuation:
 		return
 
 	watch = defaultdict(float)
-	stock = {}
-	precision = frappe.get_precision("Stock Ledger Entry", "actual_qty")
+	groups = defaultdict(list)
 	for row, parent, qty, warehouse in issue_rows(doc):
 		code = row.item_code
 		if not batch_only(code) or get_valuation_method(code) != "Moving Average":
 			continue
-		watch[(parent.name, code, warehouse)] += qty
-		fixed = row.get("serial_and_batch_bundle") or row.get("batch_no")
-		# An existing picking/reservation assignment has priority over a fresh pick.
-		if parent.get("pick_list_item") or parent.get("so_detail") or parent.get("sales_order_item"):
-			if parent.get("pick_list_item") and fixed:
-				continue
-			if frappe.db.exists("Stock Reservation Entry", {
-				"docstatus": 1, "item_code": code, "warehouse": warehouse,
-				"reservation_based_on": "Serial and Batch", "status": ("not in", ["Delivered", "Cancelled"]),
-			}):
-				if fixed:
-					continue
-				frappe.throw(_("Row {0}: select the reserved batches before submission.").format(row.idx))
+		if check:
+			watch[(parent.name, code, warehouse)] += qty
+		if pick:
+			groups[(code, warehouse)].append((row, parent, qty))
+	for (code, warehouse), lines in groups.items():
+		pick_batches(doc, settings, mode, code, warehouse, lines)
+	if watch:
+		doc.flags.controlling_batch_issues = dict(watch)
 
-		key = (code, warehouse)
-		if key not in stock:
-			stock[key] = get_available_batches(frappe._dict(
-				item_code=code, warehouse=warehouse, posting_date=doc.posting_date,
-				posting_time=doc.posting_time, based_on=settings.pick_serial_and_batch_based_on,
-				qty=0,
-			))
-		chosen = take(stock[key], qty, precision)
+
+def assigned(parent, code, warehouse):
+	if parent.get("pick_list_item"):
+		return True
+	detail = parent.get("so_detail") or parent.get("sales_order_item")
+	return detail and frappe.db.exists("Stock Reservation Entry", {
+		"docstatus": 1, "item_code": code, "warehouse": warehouse,
+		"voucher_type": "Sales Order", "voucher_detail_no": detail,
+		"reservation_based_on": "Serial and Batch", "status": ("not in", ["Delivered", "Cancelled"]),
+	})
+
+
+def pick_batches(doc, settings, mode, code, warehouse, lines):
+	auto = settings.auto_create_serial_and_batch_bundle_for_outward
+	if mode == AUTO and not auto:
+		return
+	candidates = []
+	for row, parent, qty in lines:
+		fixed = row.get("serial_and_batch_bundle") or row.get("batch_no")
+		# Leave the whole item/warehouse to ERPNext for mixed assignments. An early
+		# pick on an empty line must not consume a later row's explicit batch.
+		if mode == AUTO and fixed:
+			return
+		if assigned(parent, code, warehouse):
+			if mode == AUTO:
+				return
+			if not fixed:
+				frappe.throw(_("Row {0}: select the assigned batches before submission.").format(row.idx))
+			continue
+		candidates.append((row, parent, qty, fixed))
+	if not candidates:
+		return
+
+	precision = frappe.get_precision("Stock Ledger Entry", "actual_qty")
+	stock = get_available_batches(frappe._dict(
+		item_code=code, warehouse=warehouse, posting_date=doc.posting_date,
+		posting_time=doc.posting_time, based_on=settings.pick_serial_and_batch_based_on, qty=0,
+	))
+	for row, parent, qty, fixed in candidates:
+		chosen = take(stock, qty, precision)
 		if fixed:
 			check_choice(row, chosen, qty, precision)
 			continue
-		if not settings.auto_create_serial_and_batch_bundle_for_outward:
+		if not auto:
 			frappe.throw(_("Row {0}: select a batch or bundle before submission.").format(row.idx))
 		# Supply stock units, even if the sales UOM differs. Never write ledger values.
 		doc.create_serial_batch_bundle({
@@ -99,7 +132,6 @@ def prepare(doc, method=None):
 			"posting_date": doc.posting_date, "posting_time": doc.posting_time,
 			"type_of_transaction": "Outward", "batches": chosen, "do_not_submit": True,
 		}, row)
-	doc.flags.controlling_batch_issues = dict(watch)
 
 
 def check_choice(row, chosen, qty, precision):

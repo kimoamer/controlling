@@ -58,8 +58,8 @@ override_whitelisted_methods = {
 	"frappe.desk.query_report.export_query": "controlling.query_report.export_query",
 }
 
-# The channel of a sale is on its own row
-override_doctype_class = {"Stock Entry": "controlling.production_cost.ProductionStockEntry"}
+# Keep existing site overrides in charge. Frappe resolves this once per site.
+override_doctype_class = {"Stock Entry": "controlling.stock_entry_controller.StockEntry"}
 
 doc_events = {
 	"Stock Entry": {
@@ -72,7 +72,9 @@ doc_events = {
 		"validate": "controlling.classification.check_account",
 		"after_rename": "controlling.classification.renamed",
 	},
-	"Company": {"validate": "controlling.classification.check_company"},
+	"Company": {
+		"validate": ["controlling.classification.check_company", "controlling.production_cost.validate_company"],
+	},
 	"Cost Center": {"after_rename": "controlling.classification.renamed"},
 	"Customer Group": {"after_rename": "controlling.management_lines.group_renamed"},
 	"Cost Center Allocation": {"before_submit": "controlling.monthly.before_split_rule"},

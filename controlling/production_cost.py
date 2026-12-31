@@ -11,7 +11,29 @@ FINISH = "Manufacture"
 
 
 def enabled(company):
-	return cint(frappe.get_cached_value("Company", company, "controlling_cost_prior_issues"))
+	return company and cint(frappe.get_cached_value("Company", company, "controlling_cost_prior_issues"))
+
+
+def compatible_settings():
+	settings = frappe.get_single("Manufacturing Settings")
+	return settings.material_consumption and not settings.get_rm_cost_from_consumption_entry
+
+
+def active(company):
+	return enabled(company) and compatible_settings()
+
+
+def validate_company(doc, method=None):
+	"""Refuse incompatible activation without interfering with other company edits."""
+	field = "controlling_cost_prior_issues"
+	if not cint(doc.get(field)) or not doc.has_value_changed(field):
+		return
+	from frappe.model.base_document import get_controller
+
+	if not issubclass(get_controller("Stock Entry"), ProductionStockEntry):
+		frappe.throw(_("Another app controls Stock Entry. Review its controller before enabling earlier consumption."))
+	if not compatible_settings():
+		frappe.throw(_("Earlier consumption requires Material Consumption enabled and ERPNext consumption costing disabled."))
 
 
 def lock_order(doc):
@@ -31,6 +53,15 @@ def receipts(doc):
 		and name != %s for update""",
 		(doc.work_order, doc.company, doc.name or ""), as_dict=True,
 	)
+
+
+def has_costed_receipt(doc):
+	# Even after opt-out, prior posted receipts still rely on their consumption.
+	# A non-locking existence check replaces the order and receipt locks when off.
+	return frappe.db.exists("Stock Entry", {
+		"company": doc.company, "work_order": doc.work_order, "purpose": FINISH,
+		"docstatus": 1, "controlling_use_consumption": 1, "name": ("!=", doc.name or ""),
+	})
 
 
 def issues(doc, *, lock=False):
@@ -70,14 +101,12 @@ def prior_value(rows):
 
 def prepare(doc, method=None):
 	# Stamp from server-side data. Never apply a new policy to a historic receipt during a repost.
-	doc.controlling_use_consumption = 0
+	if doc.get("controlling_use_consumption"):
+		doc.controlling_use_consumption = 0
 	if not doc.work_order or doc.purpose not in (FINISH, CONSUME):
 		return
-	if not enabled(doc.company):
+	if not active(doc.company):
 		return
-	settings = frappe.get_single("Manufacturing Settings")
-	if not settings.material_consumption or settings.get_rm_cost_from_consumption_entry:
-		return  # ERPNext already has its own full-consumption path.
 	submitting = doc.docstatus == 1
 	if submitting:
 		lock_order(doc)
@@ -129,29 +158,33 @@ def verify(doc, method=None):
 		return
 	if not doc.meta.has_field("controlling_use_consumption"):
 		return
+	if not active(doc.company):
+		if has_costed_receipt(doc):
+			frappe.throw(_("Reverse the final manufacture receipt before changing this work order's consumption."))
+		return
 	order = lock_order(doc)
 	previous = receipts(doc)
 	if any(cint(r.controlling_use_consumption) for r in previous):
 		frappe.throw(_("Reverse the final manufacture receipt before changing this work order's consumption."))
-	if not enabled(doc.company):
-		return
-	settings = frappe.get_single("Manufacturing Settings")
-	if not settings.material_consumption or settings.get_rm_cost_from_consumption_entry:
-		return
 	if doc.purpose == CONSUME:
 		if previous:
 			frappe.throw(_("Separate material issues must precede the single final receipt."))
 		return
 	rows = issues(doc, lock=True)
-	if not rows and not doc.controlling_use_consumption:
+	if not rows and not doc.get("controlling_use_consumption"):
 		return
-	if previous or not doc.controlling_use_consumption or not isinstance(doc, ProductionStockEntry):
+	if previous or not doc.get("controlling_use_consumption") or not isinstance(doc, ProductionStockEntry):
 		frappe.throw(_("Check the prior receipts and the Stock Entry controller before finishing."))
 	check_receipt(doc, order, rows)
 
 
 def protect_consumption(doc, method=None):
-	if doc.purpose == CONSUME and doc.work_order and doc.meta.has_field("controlling_use_consumption"):
+	if doc.purpose != CONSUME or not doc.work_order or not doc.meta.has_field("controlling_use_consumption"):
+		return
+	if active(doc.company):
 		lock_order(doc)
-		if any(cint(r.controlling_use_consumption) for r in receipts(doc)):
-			frappe.throw(_("Cancel the final manufacture receipt before cancelling its material consumption."))
+		protected = any(cint(r.controlling_use_consumption) for r in receipts(doc))
+	else:
+		protected = has_costed_receipt(doc)
+	if protected:
+		frappe.throw(_("Cancel the final manufacture receipt before cancelling its material consumption."))

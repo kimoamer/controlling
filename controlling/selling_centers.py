@@ -16,6 +16,8 @@ def restore_delivery_centers(doc, method=None):
 	"""v15 may populate the company default on a mapped return before validation."""
 	if doc.doctype != "Delivery Note" or not doc.get("is_return") or not doc.get("return_against"):
 		return
+	if not doc.company or not cint(frappe.get_cached_value("Company", doc.company, "controlling_restore_delivery_center")):
+		return
 	sources = original_rows(doc)
 	default = frappe.get_cached_value("Company", doc.company, "cost_center")
 	for row in doc.items:
