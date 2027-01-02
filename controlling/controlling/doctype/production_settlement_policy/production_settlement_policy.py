@@ -82,12 +82,7 @@ class ProductionSettlementPolicy(Document):
 		return found
 
 	def before_submit(self):
-		if frappe.session.user == self.owner:
-			frappe.throw(
-				_("Someone other than its author approves a policy: it opens entries in the ledger."),
-				frappe.PermissionError,
-				title=_("Another person is needed"),
-			)
+		rules.check_approver(self, error=frappe.PermissionError)
 		if permissions.unnamed():
 			frappe.throw(
 				_("Your access is limited, and the policy is of the whole company."), frappe.PermissionError

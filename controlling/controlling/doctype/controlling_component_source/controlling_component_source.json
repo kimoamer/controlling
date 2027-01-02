@@ -1,0 +1,51 @@
+{
+ "actions": [],
+ "creation": "2027-01-02 20:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "expense_account",
+  "cost_center",
+  "percentage"
+ ],
+ "fields": [
+  {
+   "fieldname": "expense_account",
+   "label": "Source Expense Account",
+   "fieldtype": "Link",
+   "options": "Account",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 4
+  },
+  {
+   "fieldname": "cost_center",
+   "label": "Source Cost Center",
+   "fieldtype": "Link",
+   "options": "Cost Center",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 4
+  },
+  {
+   "fieldname": "percentage",
+   "label": "Share",
+   "fieldtype": "Percent",
+   "in_list_view": 1,
+   "columns": 2,
+   "precision": "6"
+  }
+ ],
+ "links": [],
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Controlling Component Source",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1,
+ "modified": "2027-01-02 20:00:00.000000"
+}

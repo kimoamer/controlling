@@ -1,0 +1,162 @@
+{
+ "actions": [],
+ "creation": "2027-01-02 20:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "company",
+  "loading_account",
+  "valid_from",
+  "valid_to",
+  "reference",
+  "variable",
+  "sources",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "label": "Component Name",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "loading_account",
+   "label": "Account Credited",
+   "fieldtype": "Link",
+   "options": "Account",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "valid_from",
+   "label": "Valid From",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "valid_to",
+   "label": "Valid To",
+   "fieldtype": "Date",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "reference",
+   "label": "Source Document or Approved Policy",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "variable",
+   "label": "Amounts Vary by Entry",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Leave percentages blank for variable amounts. Enter the amounts from the supporting document in Split."
+  },
+  {
+   "fieldname": "sources",
+   "label": "Expense Sources",
+   "fieldtype": "Table",
+   "options": "Controlling Component Source",
+   "reqd": 1,
+   "description": "Fixed percentages must total 100. Each source is classified by the existing account and cost center rules on the posting date."
+  },
+  {
+   "fieldname": "amended_from",
+   "label": "Amended From",
+   "fieldtype": "Link",
+   "options": "Controlling Cost Component",
+   "read_only": 1,
+   "no_copy": 1,
+   "print_hide": 1
+  }
+ ],
+ "links": [],
+ "modified_by": "Administrator",
+ "module": "Controlling",
+ "name": "Controlling Cost Component",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "email": 1,
+   "share": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1,
+   "delete": 1,
+   "role": "Accounts Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "email": 1,
+   "share": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1,
+   "delete": 1,
+   "role": "System Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "email": 1,
+   "share": 1,
+   "role": "Accounts User"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "role": "Auditor"
+  },
+  {
+   "role": "Stock User",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Manufacturing User",
+   "read": 1,
+   "select": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "is_submittable": 1,
+ "autoname": "CCOMP-.#####",
+ "naming_rule": "Expression (old style)",
+ "track_changes": 1,
+ "title_field": "title",
+ "show_title_field_in_link": 1,
+ "search_fields": "title,loading_account,company",
+ "modified": "2027-01-02 20:00:00.000000"
+}

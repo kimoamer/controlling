@@ -31,6 +31,7 @@ TABLES = {
 	"Allocation Run Share": ("Allocation Run",),
 	OF_CUSTOMERS: ("Allocation Run",),
 	"Key Figure Reading Value": ("Key Figure Reading",),
+	"Controlling Component Source": ("Controlling Cost Component",),
 	"Loading Evidence Row": ("Loading Evidence",),
 	"Monthly Allocation Source": ("Monthly Cost Allocation",),
 	"Monthly Allocation Detail": ("Monthly Cost Allocation",),

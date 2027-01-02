@@ -2,6 +2,7 @@
 
 import frappe
 from frappe import _
+from frappe.utils import cint
 
 
 def check_target(doctype, name, company, where):
@@ -19,14 +20,20 @@ def check_target(doctype, name, company, where):
 		frappe.throw(_("{0}: {1} is a group; choose the centers under it").format(where, name))
 
 
-def check_approver(doc):
-	"""Whoever prepared a policy, a reading or a run does not approve it, unless the company allows it."""
-	if frappe.session.user == doc.owner and frappe.db.get_value(
-		"Company", doc.company, "controlling_separate_approver"
-	):
+def separate_approver(company):
+	"""Company policy only. This never grants any document right."""
+	return bool(cint(frappe.db.get_value("Company", company, "controlling_separate_approver")))
+
+
+def check_approver(doc, *, prepared_by=(), error=frappe.ValidationError):
+	"""Check the persisted owner, even when the approval came from a copy sent by a client."""
+	before = doc.get_doc_before_save()
+	owner = before.owner if before else doc.owner
+	if frappe.session.user in {owner, *prepared_by} and separate_approver(doc.company):
 		frappe.throw(
 			_(
 				"{0} prepared this document, so someone else must approve it. The company setting Separate Allocation Approver controls this."
-			).format(frappe.utils.get_fullname(doc.owner)),
+			).format(frappe.utils.get_fullname(frappe.session.user)),
+			error,
 			title=_("Another approver is needed"),
 		)

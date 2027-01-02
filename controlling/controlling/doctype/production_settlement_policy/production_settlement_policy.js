@@ -14,7 +14,7 @@ frappe.ui.form.on("Production Settlement Policy", {
 	refresh(frm) {
 		frm.set_intro("");
 		if (frm.doc.docstatus === 0) {
-			frm.set_intro(__("Posting stays closed until it is opened here, for the kind of goods that was tested, and someone else approves the policy."), "blue");
+			frm.set_intro(__("Posting requires an approved policy with posting enabled for the tested goods. Company approval rules apply."), "blue");
 		} else if (frm.doc.docstatus === 1 && !frm.doc.post_plain_items && !frm.doc.post_pooled_batches) {
 			frm.set_intro(__("Settlements of this policy are previews: posting is not open."), "orange");
 		}

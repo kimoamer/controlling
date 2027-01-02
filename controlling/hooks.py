@@ -34,6 +34,7 @@ _TABLES = (
 	"Allocation Run Customer Share",
 	"Key Figure Reading Value",
 	"Loading Evidence Row",
+	"Controlling Component Source",
 	"Monthly Allocation Source",
 	"Monthly Allocation Detail",
 	"Monthly Allocation Retention",
@@ -61,9 +62,11 @@ override_whitelisted_methods = {
 # Keep existing site overrides in charge. Frappe resolves this once per site.
 override_doctype_class = {"Stock Entry": "controlling.stock_entry_controller.StockEntry"}
 
+
 doc_events = {
 	"Stock Entry": {
 		"before_validate": "controlling.production_cost.prepare",
+		"validate": "controlling.loading_sources.validate_stock",
 		"before_submit": "controlling.production_cost.verify",
 		"before_cancel": "controlling.production_cost.protect_consumption",
 	},
@@ -73,7 +76,10 @@ doc_events = {
 		"after_rename": "controlling.classification.renamed",
 	},
 	"Company": {
-		"validate": ["controlling.classification.check_company", "controlling.production_cost.validate_company"],
+		"validate": [
+			"controlling.classification.check_company",
+			"controlling.production_cost.validate_company",
+		],
 	},
 	"Cost Center": {"after_rename": "controlling.classification.renamed"},
 	"Customer Group": {"after_rename": "controlling.management_lines.group_renamed"},
@@ -101,7 +107,8 @@ doc_events = {
 		doctype: {
 			**(
 				{"before_validate": "controlling.selling_centers.restore_delivery_centers"}
-				if doctype == "Delivery Note" else {}
+				if doctype == "Delivery Note"
+				else {}
 			),
 			"validate": ["controlling.channels.fill_returns", "controlling.selling_centers.validate"],
 			"before_submit": "controlling.channels.require",
@@ -203,6 +210,7 @@ controlling_voucher_sources = {
 
 # Offers the link on the documents that carry the cost
 doctype_js = {
+	"Stock Entry": "public/js/stock_loading.js",
 	"Account": "public/js/account.js",
 	"Purchase Invoice": "public/js/sales_cost_source.js",
 	"Journal Entry": "public/js/sales_cost_source.js",

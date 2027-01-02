@@ -137,7 +137,82 @@
 		dialog.show();
 	};
 
+	async function generate(frm) {
+		if (frm.is_dirty()) await frm.save();
+		const eligible = frm.doc.sources.filter((row) => ["Weight of Each Receipt", "Amount of Each Receipt"].includes(row.basis));
+		const selected = new Set(frm.fields_dict.sources.grid.get_selected_children().map((r) => r.name));
+		const choices = eligible.map((row) => ({ value: row.name, label: text(`${row.expense_account} · ${row.cost_center} · ${__(row.basis)}`),
+			checked: eligible.length === 1 || selected.has(row.name) }));
+		const dialog = new frappe.ui.Dialog({
+			title: __("Generate Weights & Amounts"), size: "large",
+			fields: [
+				{ fieldname: "sources", label: __("Expense Sources"), fieldtype: "MultiCheck", columns: 1, select_all: true, options: choices },
+				{ fieldname: "method_name", fieldtype: "Select", label: __("Data Source"), reqd: 1, default: "Stock Quantity",
+					options: ["Stock Quantity", "Approved Key Figure", "Job Card Hours"] },
+				{ fieldname: "unit", fieldtype: "Link", options: "UOM", label: __("Common Unit"),
+					depends_on: "eval:doc.method_name == 'Stock Quantity'" },
+				{ fieldname: "figure", fieldtype: "Link", options: "Statistical Key Figure", label: __("Key Figure"),
+					depends_on: "eval:doc.method_name == 'Approved Key Figure'",
+					get_query: () => ({ filters: { target_type: "Item", source: "Approved Readings" } }) },
+			],
+			primary_action_label: __("Preview"),
+			primary_action: async (args) => {
+				if (!args.sources?.length) frappe.throw(__("Select at least one expense source"));
+				const call = async (values) => (await frappe.call({
+					method: "run_doc_method", args: { dt: DOCTYPE, dn: frm.docname, method: "generate_basis", args: values }, freeze: true,
+				})).message;
+				const out = await call(args);
+				const { money, qty } = writer(frm.doc.currency);
+				const sums = table([__("Expense Account"), __("Cost Center"), __("Receipts"), __("Eligible"), __("Loaded"),
+					__("Difference"), __("Values"), __("Remaining")], out.summary.map((r) => [
+					text(r.account), text(r.center), r.receipts, money(r.eligible), money(r.loaded), money(r.difference), qty(r.values), money(r.remaining),
+				]));
+				if (out.problems.length) {
+					return frappe.msgprint({ title: __("Check the basis"), indicator: "orange", wide: true,
+						message: sums + out.problems.map((p) => text(p)).join("<br>") });
+				}
+				const sample = table([__("Stock Entry"), __("Item"), __("Source Reference"), __("Value"), __("Difference")],
+					out.sample.map((r) => [text(r.stock_entry), text(r.item_code), text(r.source_reference), qty(r.value), money(r.adjustment)]));
+				const preview = new frappe.ui.Dialog({
+					title: __("Preview"), size: "extra-large",
+					fields: [{ fieldtype: "HTML", options: sums + "<p>" + __("Amount includes existing loading. Only the difference is added or deducted.")
+						+ "</p>" + __("First 10 receipts") + sample + __("Replace {0} existing rows of the selected sources, including their exceptions?", [out.replace]) }],
+					primary_action_label: __("Apply to Draft"),
+					primary_action: async () => {
+						await call({ ...args, preview_token: out.token });
+						preview.hide();
+						dialog.hide();
+						await frm.reload_doc();
+					},
+				});
+				preview.show();
+			},
+		});
+		dialog.show();
+	}
+
+	const add_exceptions = (frm) => {
+		frm.add_custom_button(__("Download Exceptions Template"), async () => {
+			const link = document.createElement("a");
+			link.href = URL.createObjectURL(new Blob([await run(frm, "exception_template")], { type: "text/csv;charset=utf-8" }));
+			link.download = `${frm.docname}-exceptions.csv`;
+			link.click();
+			URL.revokeObjectURL(link.href);
+		}, __("Weights and Amounts"));
+		frm.add_custom_button(__("Import Exceptions"), () => new frappe.ui.FileUploader({
+			doctype: DOCTYPE, docname: frm.docname, frm, folder: "Home/Attachments", make_attachments_public: false,
+			restrictions: { allowed_file_types: [".csv", ".xlsx"], max_number_of_files: 1 },
+			on_success: async (file) => {
+				const count = await run(frm, "import_exceptions", { file_url: file.file_url });
+				frappe.show_alert(__("{0} rows imported", [count]));
+			},
+		}), __("Weights and Amounts"));
+	};
+
 	const add_file_buttons = (frm) => {
+		if (frm.doc.status === "Under Review") return;
+		frm.add_custom_button(__("Generate Weights & Amounts"), () => generate(frm), __("Weights and Amounts"));
+		if ((frm.doc.basis || []).some((r) => r.generated_from)) return add_exceptions(frm);
 		frm.add_custom_button(__("Download Template"), async () => {
 			const link = document.createElement("a");
 			link.href = URL.createObjectURL(new Blob([await run(frm, "basis_template")], { type: "text/csv;charset=utf-8" }));
@@ -229,7 +304,7 @@
 			Blocked: [__("This cannot be settled yet. What stops it is written below."), "red"],
 			"Preview Only": [__("These figures are to look at. Posting is closed for the reasons written below."), "orange"],
 			Ready: [__("The figures are complete. Look at them, then send them for review."), "blue"],
-			"Under Review": [__("Someone who did not prepare it approves it with Submit. ERPNext documents are posted then."), "blue"],
+			"Under Review": [__("Submit approves the reviewed figures and starts posting. Company approval rules apply."), "blue"],
 			Approved: [__("The documents of ERPNext are posted in the background in a moment. If nothing changes, choose Continue."), "blue"],
 			Posting: [__("The documents of ERPNext are being posted."), "blue"],
 			"Waiting for Repost": [__("ERPNext is still valuing the stock again. The rest follows by itself."), "orange"],
