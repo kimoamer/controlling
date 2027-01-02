@@ -148,6 +148,10 @@ class Settlement:
 			self.read_costs()
 			self.read_receipts()
 			self.divide_loading()
+			if any(row.generated_from for row in self.doc.basis):
+				from controlling.receipt_basis import verify
+
+				verify(self)
 			self.read_basis()
 			self.divide_cost()
 			if not self.found:
@@ -263,6 +267,24 @@ class Settlement:
 			)
 			source.eligible = source.actual - source.period
 			self.check_lines(source)
+			if not source.actual and source.component:
+				outside = {
+					line.cost_center
+					for line in self.lines
+					if line.account == key[0]
+					and line.cost_center
+					and (line.account, line.cost_center) not in listed
+					and line.name not in self.credits
+					and self.units(line.amount) > 0
+					and kinds.of(line.account, line.cost_center, line.posting_date).loading_component
+					== source.component
+				}
+				if outside:
+					self.notes.append(
+						_(
+							"{0} on {1} has zero actual cost. Review entries on {2} outside the policy."
+						).format(*key, names(outside))
+					)
 			if source.period and not source.reason:
 				self.problem(
 					"REASON",
@@ -546,7 +568,7 @@ class Settlement:
 
 	def read_receipts(self):
 		rows = frappe.db.sql(
-			"""select d.name, d.parent stock_entry, s.posting_date, d.item_code, i.item_group, d.t_warehouse warehouse,
+			"""select d.name, d.parent stock_entry, s.posting_date, s.work_order, d.item_code, i.item_group, d.t_warehouse warehouse,
 				d.transfer_qty qty, d.stock_uom uom, d.basic_amount, d.additional_cost, d.batch_no,
 				d.serial_and_batch_bundle bundle
 			from `tabStock Entry Detail` d join `tabStock Entry` s on s.name = d.parent join `tabItem` i on i.name = d.item_code
@@ -795,6 +817,9 @@ class Settlement:
 		and which receipt. A row that fits nowhere stops the settlement, it is never left out."""
 		self.given, seen = {key: {} for key in self.sources}, {}
 		inside = {}
+		self.receipts_by_entry = defaultdict(list)
+		for receipt in self.receipts.values():
+			self.receipts_by_entry[receipt.stock_entry].append(receipt)
 		for row in self.doc.basis:
 			key = row.expense_account, row.cost_center
 			source = self.sources.get(key)
@@ -831,7 +856,7 @@ class Settlement:
 			return None, _("a value is not less than nothing")
 		found = [
 			receipt.name
-			for receipt in self.receipts.values()
+			for receipt in self.receipts_by_entry[cstr(row.stock_entry).strip()]
 			if receipt.stock_entry == cstr(row.stock_entry).strip()
 			and row.stock_entry_row in (None, "", receipt.name)
 			and row.item_code in (None, "", receipt.item_code)
@@ -1513,7 +1538,24 @@ class Settlement:
 		"""What was decided and what came out of it, as plain text and numbers. With the books it is what an approval is of:
 		two readings are the same settlement only when all of it is the same."""
 		policy = self.policy
+		audit = sorted(
+			[
+				r.expense_account,
+				r.cost_center,
+				r.stock_entry,
+				r.stock_entry_row,
+				r.generated_from,
+				r.source_reference,
+				r.generation_options,
+				flt(r.generated_value, 9),
+				self.units(r.adjustment),
+				cstr(r.exception_reason),
+			]
+			for r in self.doc.basis
+			if r.generated_from
+		)
 		return {
+			**({"receipt_basis": audit} if audit else {}),
 			"version": VERSION,
 			"company": self.company,
 			"month": [str(self.from_date), str(self.to_date), str(self.closing)],

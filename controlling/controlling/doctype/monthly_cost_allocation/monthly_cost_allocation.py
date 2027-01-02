@@ -124,6 +124,71 @@ class MonthlyCostAllocation(Document):
 		return monthly.document(self, monthly.RUN)
 
 	@frappe.whitelist()
+	def preview_shares(self, gl_entry, shares=None):
+		"""Trial the same pool that will be consumed, including sources beyond the displayed rows."""
+		self.check_permission("write")
+		self.check_draft()
+		original = self.details
+		try:
+			self.set("details", [row.as_dict() for row in original])
+			sheet = monthly.calculate(self)
+			selected = next((r for r in sheet.sources() if r["gl_entry"] == gl_entry), None)
+			if not selected or not selected["cost_center"]:
+				frappe.throw(_("Select one expense source before adding shares"))
+			account, center = selected["account"], selected["cost_center"]
+			if isinstance(shares, str):
+				shares = frappe.parse_json(shares)
+			for part in shares or []:
+				row = self.append(
+					"details",
+					{
+						name: part.get(name)
+						for name in (
+							"cost_center",
+							"item_code",
+							"customer",
+							"sales_channel",
+							"value",
+							"basis",
+							"uom",
+							"evidence",
+						)
+					},
+				)
+				row.update(
+					{"expense_account": account, "source_cost_center": center, "source_gl_entry": gl_entry}
+				)
+			if shares:
+				sheet = monthly.calculate(self)
+			if sheet.problems:
+				frappe.throw("<br>".join(map(frappe.utils.escape_html, sheet.problems)))
+			check = next(
+				(c for c in sheet.checks if (c["account"], c["cost_center"]) == (account, center)), None
+			)
+			if not check:
+				sheet.trial({(account, center): []}, {})
+				pool = sheet.pools[account, center]
+				sheet.add_check((account, center), pool, 0, "Analytical Only")
+				check = sheet.checks[-1]
+			return dict(
+				check,
+				rows=[
+					{k: r.get(k) for k in (*monthly.COLUMNS, "source_gl_entry", "amount")}
+					for r in self.details[len(original) :]
+				],
+			)
+		finally:
+			self.details = original
+
+	@frappe.whitelist()
+	def ledger_preview(self, cost_center, valid_from):
+		self.check_permission("write")
+		self.check_draft()
+		if not valid_from:
+			frappe.throw(_("Choose Valid From"))
+		return monthly.center_split(self, cost_center, valid_from, preview=True)
+
+	@frappe.whitelist()
 	def import_file(self, file_url):
 		"""Put the rows of an attached file in the place of those of the sheet. The file stays attached."""
 		self.check_permission("write")

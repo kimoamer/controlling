@@ -66,7 +66,7 @@ class ControllingClassificationVersion(Document):
 		mine = [
 			row for row in added if row.prepared_by == frappe.session.user and (row.kind == OF_RULE or before)
 		]
-		if mine and cint(frappe.db.get_value("Company", self.company, "controlling_separate_approver")):
+		if mine and rules.separate_approver(self.company):
 			frappe.throw(
 				_("You wrote {0}, so someone else must approve it.").format(say(mine[0])),
 				title=_("Another approver is needed"),

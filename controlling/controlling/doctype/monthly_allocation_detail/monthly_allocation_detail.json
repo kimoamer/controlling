@@ -19,15 +19,15 @@
   "tariff",
   "value",
   "amount",
-  "evidence"
+  "evidence",
+  "source_gl_entry"
  ],
  "fields": [
   {
-   "description": "From the file. It stays the same in every version of the file.",
+   "description": "Leave blank to generate a stable ID from the source and beneficiary.",
    "fieldname": "row_id",
    "fieldtype": "Data",
    "label": "Row ID",
-   "reqd": 1,
    "in_list_view": 1,
    "columns": 1
   },
@@ -130,11 +130,18 @@
    "fieldname": "evidence",
    "fieldtype": "Data",
    "label": "Evidence"
+  },
+  {
+   "fieldname": "source_gl_entry",
+   "label": "Selected Ledger Entry",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "description": "Identifies the selected source. All eligible entries of the same account and center share one balance."
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-12-26 12:00:00.000000",
+ "modified": "2027-01-02 22:34:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Monthly Allocation Detail",

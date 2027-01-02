@@ -15,7 +15,7 @@ from frappe.utils import (
 	now_datetime,
 )
 
-from controlling import monthly, settled, settlement
+from controlling import monthly, receipt_basis, settled, settlement
 from controlling import settlement_posting as posting
 from controlling.settlement import CLAIM, KEY_FIGURE, POLICY, SETTLEMENT
 
@@ -66,6 +66,7 @@ class ProductionCostSettlement(Document):
 		for row, value in zip(self.basis, monthly.plain_numbers(values), strict=True):
 			row.value = value
 		stored = self.get_doc_before_save()
+		receipt_basis.protect(self, stored)
 		for field in OWN:
 			self.set(field, stored.get(field) if stored else None)
 		self.set("claims", [])
@@ -299,6 +300,32 @@ class ProductionCostSettlement(Document):
 					},
 				)
 		self.save()
+
+	@frappe.whitelist()
+	def generate_basis(self, sources, method_name, unit=None, figure=None, preview_token=None):
+		return receipt_basis.generate(self, sources, method_name, unit, figure, preview_token)
+
+	@frappe.whitelist()
+	def exception_template(self):
+		self.check_permission("read")
+		settlement.refuse_limited(self.company)
+		return monthly.write_rows(
+			receipt_basis.EXCEPTIONS,
+			[{key: r.get(key) for key in receipt_basis.EXCEPTIONS} for r in self.basis if r.generated_from],
+		)
+
+	@frappe.whitelist()
+	def import_exceptions(self, file_url):
+		self.check_permission("write")
+		self.check_draft()
+		settlement.refuse_limited(self.company)
+		if self.status == posting.REVIEW:
+			frappe.throw(_("Save an editable draft first"))
+		file = frappe.get_doc(
+			"File", {"file_url": file_url, "attached_to_name": self.name, "attached_to_doctype": self.doctype}
+		)
+		file.check_permission("read")
+		return receipt_basis.apply_exceptions(self, file)
 
 	@frappe.whitelist()
 	def import_basis(self, file_url):

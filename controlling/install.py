@@ -102,6 +102,37 @@ CUSTOM_FIELDS = {
 			"description": "Blank: the company's default cost center counts as unassigned, every other one as a responsible center.",
 		}
 	],
+	"Landed Cost Taxes and Charges": [
+		{
+			"fieldname": "controlling_cost_component",
+			"label": "Cost Component",
+			"fieldtype": "Link",
+			"options": "Controlling Cost Component",
+			"insert_after": "base_amount",
+			"depends_on": "eval:doc.parenttype == 'Stock Entry'",
+			"no_copy": 1,
+			"description": "Optional approved source rule for manual loading. Does not change the account credited.",
+		},
+		{
+			"fieldname": "controlling_source_account",
+			"label": "Source Expense Account",
+			"fieldtype": "Link",
+			"options": "Account",
+			"insert_after": "controlling_cost_component",
+			"depends_on": "eval:doc.parenttype == 'Stock Entry'",
+			"no_copy": 1,
+		},
+		{
+			"fieldname": "controlling_source_center",
+			"label": "Source Cost Center",
+			"fieldtype": "Link",
+			"options": "Cost Center",
+			"insert_after": "controlling_source_account",
+			"depends_on": "eval:doc.parenttype == 'Stock Entry'",
+			"no_copy": 1,
+			"description": "Center of the original expense. The default center of the loading credit is not evidence.",
+		},
+	],
 	"Stock Entry": [
 		{
 			"fieldname": "controlling_use_consumption",
@@ -159,7 +190,7 @@ CUSTOM_FIELDS = {
 			"fieldtype": "Check",
 			"default": "1",
 			"insert_after": "cost_center",
-			"description": "Whoever prepares an allocation sheet, an allocation cycle, a key figure reading, a loading evidence, an activity price or an allocation run cannot approve it.",
+			"description": "Require a different approver for Controlling documents, including classification, loading, allocation and production settlement policies. Also applies to settlement review, release, posting and reversal. Submit and Cancel rights are always required for their respective actions.",
 		},
 		{
 			"fieldname": "controlling_require_sales_channel",

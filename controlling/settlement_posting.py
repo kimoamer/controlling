@@ -14,7 +14,7 @@ import frappe
 from frappe import _
 from frappe.utils import cstr, flt, get_datetime, getdate, now_datetime
 
-from controlling import capabilities, coverage, management_lines, settled, settlement
+from controlling import capabilities, coverage, management_lines, rules, settled, settlement
 from controlling.settlement import (
 	BALANCE,
 	CLAIM,
@@ -121,20 +121,16 @@ def hold(name):
 
 
 def refuse_preparer(doc):
-	"""Whoever prepared the figures neither approves nor reverses them, whatever the company allows for allocations: these
-	documents change the ledger."""
-	if frappe.session.user in {doc.owner, doc.sent_by, *cstr(doc.prepared_by).split()}:
-		frappe.throw(
-			_("{0} prepared this settlement, so someone else must approve or reverse it.").format(
-				frappe.utils.get_fullname(frappe.session.user)
-			),
-			frappe.PermissionError,
-			title=_("Another person is needed"),
-		)
+	"""When separation is on, include all editors and the sender in the decision."""
+	rules.check_approver(
+		doc, prepared_by=(doc.sent_by, *cstr(doc.prepared_by).split()), error=frappe.PermissionError
+	)
 
 
 def check_rights(doc, right):
 	"""right: submit to post, cancel to take back. ERPNext's own rights on its documents count as well."""
+	# A client may send a stale or edited copy to a button. Decide rights on the saved record.
+	doc = doc.get_doc_before_save() or frappe.get_doc(SETTLEMENT, doc.name)
 	doc.check_permission(right)
 	refuse_preparer(doc)
 	settlement.refuse_limited(doc.company)

@@ -28,6 +28,68 @@
 		},
 	});
 
+	const text = (s) => frappe.utils.escape_html(String(s ?? ""));
+	const money = (frm, n) => format_number(n, get_number_format(frm.doc.currency));
+	const summary = (frm, out) => [
+		[__("Available"), out.eligible], [__("Distributed"), out.given], [__("Remaining"), out.remaining],
+	].map(([label, value]) => `${label} <b dir="ltr">${money(frm, value)}</b>`).join(" · ");
+
+	async function add_shares(frm) {
+		const selected = frm.fields_dict.sources.grid.get_selected_children();
+		if (selected.length > 1) frappe.throw(__("Select one expense source before adding shares"));
+		if (frm.is_dirty()) await frm.save();
+		const sources = (frm.doc.sources || []).filter((r) => r.cost_center && flt(r.open_amount));
+		const unique = new Map(sources.map((r) => [JSON.stringify([r.account, r.cost_center]), r]));
+		const show = async (source) => {
+			const preview = async (shares) => (await frm.call({
+				doc: frm.doc, method: "preview_shares", args: { gl_entry: source.gl_entry, shares }, freeze: true,
+			})).message;
+			const before = await preview([]);
+			const rows = frm.doc.details.filter((r) => r.expense_account === source.account && r.source_cost_center === source.cost_center);
+			const header = `<p><b>${text(source.account)} · ${text(source.cost_center)}</b></p>
+				<p>${__("All eligible entries of this account and center share one balance.")}</p>`;
+			const dialog = new frappe.ui.Dialog({
+				title: __("Add Shares"), size: "extra-large",
+				fields: [
+					{ fieldtype: "HTML", fieldname: "summary", options: header + summary(frm, before) },
+					{ fieldtype: "Select", fieldname: "basis", label: __("Basis"), options: ["Weight", "Percent", "Amount"],
+						default: rows[0]?.basis || "Percent", read_only: rows.length ? 1 : 0, reqd: 1 },
+					{ fieldtype: "Table", fieldname: "parts", label: __("Beneficiaries"), in_place_edit: true, data: [], fields: [
+						{ fieldtype: "Link", fieldname: "cost_center", options: "Cost Center", label: __("Receiving Cost Center"),
+							in_list_view: 1, columns: 3, get_query: () => ({ filters: { company: frm.doc.company, is_group: 0, disabled: 0 } }) },
+						{ fieldtype: "Link", fieldname: "item_code", options: "Item", label: __("Item"), in_list_view: 1, columns: 2 },
+						{ fieldtype: "Link", fieldname: "customer", options: "Customer", label: __("Customer"), in_list_view: 1, columns: 2 },
+						{ fieldtype: "Link", fieldname: "sales_channel", options: "Sales Channel", label: __("Sales Channel"), in_list_view: 1, columns: 1 },
+						{ fieldtype: "Float", fieldname: "value", label: __("Share"), reqd: 1, in_list_view: 1, columns: 2 },
+					] },
+				],
+				primary_action_label: __("Preview"),
+				primary_action: async ({ basis, parts }) => {
+					if (!parts?.length) frappe.throw(__("Add beneficiaries first"));
+					const result = await preview(parts.map((r) => ({ ...r, basis, uom: rows[0]?.uom })));
+					const list = result.rows.map((r) => `<li>${[r.cost_center, r.item_code, r.customer, r.sales_channel].filter(Boolean).map(text).join(" · ")}
+						— ${text(r.value)} ${text(__(r.basis))} · <b dir="ltr">${money(frm, r.amount)}</b></li>`).join("");
+					frappe.confirm(header + summary(frm, result) + `<ul>${list}</ul>` + __("Add these shares to the draft?"), async () => {
+						result.rows.forEach((r) => frm.add_child("details", r));
+						frm.refresh_field("details");
+						frm.dirty();
+						dialog.hide();
+						await frm.save();
+					});
+				},
+			});
+			dialog.show();
+		};
+		if (selected.length) return show(selected[0]);
+		if (!unique.size) return frappe.msgprint(__("Get Expense Sources"));
+		if (unique.size === 1 && frm.doc.sources.length < 2000) return show(sources[0]);
+		const options = [{ value: "", label: "" }, ...sources.map((s) => ({
+			value: s.gl_entry, label: text(`${s.account} · ${s.cost_center} · ${s.voucher_no} · ${money(frm, s.open_amount)}`),
+		}))];
+		frappe.prompt([{ fieldname: "entry", label: __("Expense Source"), fieldtype: "Select", options, reqd: 1 }],
+			({ entry }) => show(sources.find((r) => r.gl_entry === entry)), __("Select one expense source before adding shares"));
+	}
+
 	const split_center = (frm) => {
 		const centers = [...new Set((frm.doc.details || []).filter((row) => !row.item_code)
 			.map((row) => row.source_cost_center))];
@@ -42,10 +104,17 @@
 			],
 			primary_action_label: __("Continue"),
 			primary_action: async (values) => {
-				dialog.hide();
-				const out = await run(frm, "split_center", values);
-				if (out.message) frappe.msgprint({ title: __(out.treatment), message: out.message });
-				else frappe.set_route("Form", "Cost Center Allocation", out.document);
+				if (frm.is_dirty()) await frm.save();
+				const { message: check } = await frm.call({ doc: frm.doc, method: "ledger_preview",
+					args: { cost_center: values.cost_center, valid_from: values.valid_from } });
+				if (check.message) return frappe.msgprint({ title: __(check.treatment), message: check.message });
+				const parts = Object.entries(check.percentages || {}).map(([name, part]) => `<li>${text(name)} · ${part}%</li>`).join("");
+				frappe.confirm(`<b>${text(__(check.treatment))}</b><ul>${parts}</ul>${__("Continue?")}`, async () => {
+					dialog.hide();
+					const out = await run(frm, "split_center", values);
+					if (out.message) frappe.msgprint({ title: __(out.treatment), message: out.message });
+					else frappe.set_route("Form", "Cost Center Allocation", out.document);
+				});
 			},
 		});
 		dialog.show();
@@ -150,6 +219,7 @@
 			if (frm.is_new()) return;
 			const draft = frm.doc.docstatus === 0;
 			if (draft && frm.perm[0].write) {
+				if (frm.doc.sources?.length) frm.add_custom_button(__("Add Shares"), () => add_shares(frm));
 				frm.add_custom_button(__("Get Expense Sources"), () => run(frm, "reconcile"));
 				frm.add_custom_button(__("Download Template"), async () => {
 					const text = await run(frm, "file_template");

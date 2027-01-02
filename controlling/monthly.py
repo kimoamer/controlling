@@ -76,6 +76,7 @@ class Sheet:
 	def run(self):
 		self.lines = self.read_ledger()
 		self.groups = defaultdict(list)
+		self.bind_sources()
 		for row in self.doc.details:
 			row.amount = 0
 			self.groups[row.expense_account, row.source_cost_center].append(row)
@@ -178,6 +179,60 @@ class Sheet:
 		return out
 
 	# the file
+
+	def bind_sources(self):
+		"""One GL name pins a selection, never a second pool. Old fully specified files remain valid."""
+		if not self.doc.details:
+			return
+		requested = {row.source_gl_entry for row in self.doc.details if row.source_gl_entry}
+		by_entry = (
+			{line.name: (line.account, line.cost_center) for line in self.lines if line.name in requested}
+			if requested
+			else {}
+		)
+		options = None
+		for row in self.doc.details:
+			key = row.expense_account, row.source_cost_center
+			if row.source_gl_entry:
+				found = by_entry.get(row.source_gl_entry)
+				if not found or any(
+					asked and asked != actual for asked, actual in zip(key, found, strict=True)
+				):
+					frappe.throw(
+						_("Row {0}: the selected ledger entry does not match this source").format(row.idx)
+					)
+				row.expense_account, row.source_cost_center = found
+			elif not all(key):
+				if options is None:
+					self.kept = {}
+					options = {
+						(r["account"], r["cost_center"]): r["gl_entry"]
+						for r in self.sources()
+						if r["cost_center"] and r["open_amount"]
+					}
+				if len(options) != 1:
+					frappe.throw(_("Select one expense source before adding shares"))
+				pair, entry = next(iter(options.items()))
+				if any(asked and asked != actual for asked, actual in zip(key, pair, strict=True)):
+					frappe.throw(
+						_("Row {0}: the selected ledger entry does not match this source").format(row.idx)
+					)
+				row.expense_account, row.source_cost_center = pair
+				row.source_gl_entry = entry
+			if not cstr(row.row_id).strip():
+				# Stable when a file is re-sorted or the share value changes. Never replace a supplied ID.
+				row.row_id = (
+					"S-"
+					+ digest(
+						[
+							row.expense_account,
+							row.source_cost_center,
+							row.item_code or row.cost_center,
+							row.customer or "",
+							row.sales_channel or "",
+						]
+					)[:16]
+				)
 
 	def check_rows(self):
 		seen, same = {}, {}
@@ -928,7 +983,7 @@ def follow(run):
 # a division in the ledger itself, before anything is posted
 
 
-def center_split(doc, center, valid_from, every_cost=False, submit=False):
+def center_split(doc, center, valid_from, every_cost=False, submit=False, preview=False):
 	"""{treatment, document, message}: ERPNext's own Cost Center Allocation for a center of the file.
 
 	It divides every cost of the center from its date on, whatever the account, so it is made only when nothing is
@@ -960,7 +1015,8 @@ def center_split(doc, center, valid_from, every_cost=False, submit=False):
 		)
 	wanted = next(iter(percents.values()))
 	valid_from = getdate(valid_from)
-	one_rule_at_a_time(center)
+	if not preview:
+		one_rule_at_a_time(center)
 	current = frappe.get_all(
 		SPLIT_RULE,
 		{
@@ -993,6 +1049,8 @@ def center_split(doc, center, valid_from, every_cost=False, submit=False):
 				"{0} already has {1} entries on or after {2}. The ledger stays as it is; allocate the difference with this sheet."
 			).format(center, posted, frappe.format(valid_from, "Date")),
 		)
+	if preview:
+		return frappe._dict(treatment="Before posting only", percentages=wanted)
 	draft = frappe.db.get_value(
 		SPLIT_RULE,
 		{"company": doc.company, "main_cost_center": center, "docstatus": 0},
@@ -1070,7 +1128,7 @@ def before_split_rule(doc, method=None):
 # the file
 
 
-NEEDED = ("row_id", "expense_account", "source_cost_center", "value")
+NEEDED = ("expense_account", "source_cost_center", "value")
 
 
 def read_cells(name, content):

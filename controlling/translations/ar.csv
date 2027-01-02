@@ -1382,3 +1382,92 @@ what the books were at the approval is not on record,ما كانت عليه ال
 {0} valued other goods than the settlement has for it: {1},{0} أعاد تقييم أرصدة غير المسجلة له في التسوية: {1}
 {0} worth {1},{0} بقيمة {1}
 {0}: {1} is too large to be kept,{0}: {1} أكبر من أن يُحفظ
+Controlling Cost Component,مكوّن تكلفة التحميل
+Controlling Component Source,مصدر مكوّن التكلفة
+Component Name,اسم مكوّن التكلفة
+Cost Component,مكوّن التكلفة
+Source Expense Account,حساب المصروف الأصلي
+Source Document or Approved Policy,المستند المؤيد أو السياسة المعتمدة
+Amounts Vary by Entry,المبالغ تختلف من حركة لأخرى
+Leave percentages blank for variable amounts. Enter the amounts from the supporting document in Split.,اترك النسب فارغة عند تغيّر المبالغ وأدخل المبالغ من المستند المؤيد عند التقسيم.
+Fixed percentages must total 100. Each source is classified by the existing account and cost center rules on the posting date.,يجب أن يكون مجموع النسب الثابتة ١٠٠٪. يحدّد التصنيفَ حسابُ المصروف ومركز تكلفته في تاريخ القيد.
+Optional approved source rule for manual loading. Does not change the account credited.,قاعدة اختيارية معتمدة لتحديد مصادر التحميل اليدوي. لا تغيّر الحساب الدائن.
+Center of the original expense. The default center of the loading credit is not evidence.,مركز تسجيل المصروف الأصلي. لا يكفي ظهور المركز الافتراضي في قيد التحميل لإثبات المصدر.
+Original Loading,مبلغ التحميل الأصلي
+Previously Proven,المثبت سابقًا
+Classification Version,نسخة تصنيف التكلفة
+Reason for Different Sources or Amounts,سبب اختلاف المصادر أو المبالغ
+Split,تقسيم
+Share,الحصة
+Split Additional Cost,تقسيم التكلفة الإضافية
+Original,الأصل
+Distributed,الموزع
+Remaining,المتبقي
+Apply Split,تطبيق التقسيم
+"Give an expense, a center and a positive amount for each part",حدد حساب المصروف ومركز التكلفة ومبلغًا موجبًا لكل جزء
+A source occurs twice,أحد المصادر مكرر
+Select one additional cost,اختر سطر تكلفة إضافية واحدًا
+Additional Cost,تكلفة إضافية
+This cost has no balance left for evidence,لا يوجد مبلغ متبقٍ لإثباته
+{0} rows added. Use Split to review {1} unresolved costs.,أضيف {0} سطر. استخدم «تقسيم» لمراجعة {1} من مبالغ التحميل التي تحتاج إثباتًا.
+Original source not recorded,لم يُسجّل المصدر الأصلي
+Component outside its approved scope,مكوّن التكلفة خارج النطاق المعتمد
+Conflicting original sources,تعارض بين مصادر المصروف
+Invalid component percentages,نسب مكوّن التكلفة غير صحيحة
+Missing classification on the posting date,لا يوجد تصنيف صالح في تاريخ القيد
+Enter amounts from the source document,أدخل المبالغ من المستند المؤيد
+Check the remaining split against previous evidence,طابق توزيع المتبقي مع الإثباتات السابقة
+Check the amounts after rounding,راجع المبالغ بعد التقريب
+Row {0}: explain the difference from the original loading source,السطر {0}، اذكر سبب الاختلاف عن مصدر التحميل المسجل
+Add Shares,إضافة حصص
+Available,المتاح
+All eligible entries of this account and center share one balance.,لجميع القيود المؤهلة لهذا الحساب والمركز رصيد واحد للتوزيع.
+Add beneficiaries first,أضف المستفيدين أولًا
+Add these shares to the draft?,هل تريد إضافة هذه الحصص إلى المسودة؟
+Select one expense source before adding shares,اختر مصدر مصروف واحدًا قبل إضافة الحصص
+Expense Source,مصدر المصروف
+Selected Ledger Entry,سطر الأستاذ المختار
+Identifies the selected source. All eligible entries of the same account and center share one balance.,يحدّد المصدر المختار. القيود المؤهلة للحساب والمركز نفسيهما لها رصيد واحد.
+Row {0}: the selected ledger entry does not match this source,السطر {0}، قيد الأستاذ المختار لا يطابق المصدر
+Before posting only,قبل تسجيل القيود فقط
+Generate Weights & Amounts,توليد الأوزان والمبالغ
+Data Source,مصدر البيانات
+Stock Quantity,كمية المخزون
+Job Card Hours,ساعات بطاقات العمل
+Approved Key Figure,مؤشر إحصائي معتمد
+Common Unit,الوحدة الموحدة
+Select at least one expense source,اختر مصدر مصروف واحدًا على الأقل
+Source Reference,مرجع المصدر
+Generated Value,القيمة المولّدة
+Generated Difference,الفرق الموزّع
+Generation Settings,إعدادات التوليد
+Exception Reason,سبب الاستثناء
+Apply to Draft,تطبيق على المسودة
+Amount includes existing loading. Only the difference is added or deducted.,المبلغ يشمل التحميل السابق. يُضاف أو يُخصم الفرق وحده.
+First 10 receipts,أول ١٠ استلامات
+"Replace {0} existing rows of the selected sources, including their exceptions?",هل تستبدل {0} سطرًا للمصادر المختارة، بما فيها الاستثناءات؟
+Download Exceptions Template,تنزيل نموذج الاستثناءات
+Import Exceptions,استيراد الاستثناءات
+Check the basis,مراجعة أساس التوزيع
+Choose a common unit with a conversion for every item,اختر وحدة موحدة لها معامل تحويل لكل صنف
+Missing unit conversion for {0},معامل تحويل الوحدة غير متاح للأصناف {0}
+Choose an approved item key figure,اختر مؤشرًا معتمدًا للأصناف
+Every receipt needs a Work Order for Job Card hours,استخدام ساعات بطاقات العمل يستلزم أمر تصنيع لكل استلام
+Incomplete or out-of-period Job Card {0},بطاقة العمل {0} ناقصة أو خارج الفترة
+Job Cards do not cover all operations and receipts of {0},بطاقات العمل لا تغطي جميع عمليات واستلامات أمر التصنيع {0}
+A loaded receipt is outside the eligible item group,أحد الاستلامات المحمّلة خارج مجموعة الأصناف المؤهلة
+"Check the actual cost, loading evidence and settlement policy first",راجع أولًا التكلفة الفعلية وسندات التحميل وسياسة التسوية
+The reduction exceeds the amount loaded on {0}. Review the basis.,التخفيض يتجاوز المبلغ المحمّل على {0}. راجع أساس التوزيع.
+"Weights, row {0}: give a reason for changing the generated value",سطر الأوزان {0}، أدخل سبب تعديل القيمة المولّدة
+Regenerate the source instead of deleting individual generated receipts,أعد توليد المصدر عند الحاجة لتغيير قائمة الاستلامات المولّدة
+The generated basis for {0} on {1} changed. Preview it again.,تغيّر أساس التوزيع المولّد للحساب {0} على المركز {1}. أعد المعاينة.
+Save an editable draft first,احفظ مسودة قابلة للتعديل أولًا
+The preview changed. Generate a new preview first.,تغيّرت نتائج المعاينة. أعد المعاينة أولًا.
+Line {0}: duplicate or unknown generated receipt,السطر {0}، الاستلام مكرر أو غير موجود ضمن الاستلامات المولّدة
+{0} on {1} has zero actual cost. Review entries on {2} outside the policy.,التكلفة الفعلية للحساب {0} في المركز {1} تساوي صفرًا. راجع القيود المسجلة في {2} خارج السياسة.
+Submit approves the reviewed figures and starts posting. Company approval rules apply.,يؤدي الاعتماد إلى إقرار الأرقام بعد المراجعة وبدء الترحيل. تُطبّق ضوابط اعتماد الشركة.
+Posting requires an approved policy with posting enabled for the tested goods. Company approval rules apply.,الترحيل يتطلب سياسة معتمدة تسمح بالترحيل للمنتجات المختبرة. تُطبّق ضوابط اعتماد الشركة.
+Everyone who saved it before approval. When Separate Allocation Approver is enabled they cannot approve or reverse it.,كل من حفظ المستند قبل الاعتماد. يمنعهم تفعيل المعتمد المستقل من اعتماده أو عكسه.
+"Require a different approver for Controlling documents, including classification, loading, allocation and production settlement policies. Also applies to settlement review, release, posting and reversal. Submit and Cancel rights are always required for their respective actions.",يشترط معتمدًا مستقلًا لمستندات التكاليف، ومنها التصنيف والتحميل والتوزيع وسياسات التسوية. يشمل مراجعة التسوية وتحرير التكلفة وترحيلها وعكسها. تظل صلاحيات الاعتماد والإلغاء مطلوبة لكل إجراء.
+Leave blank to generate a stable ID from the source and beneficiary.,اترك الحقل فارغًا لإنشاء معرّف ثابت من المصدر والمستفيد.
+A stock entry is no longer submitted in this company and period,تغيّرت حالة إحدى حركات المخزون. راجع الاعتماد والشركة والفترة.

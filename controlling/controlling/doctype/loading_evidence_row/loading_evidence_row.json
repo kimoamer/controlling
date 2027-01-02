@@ -15,7 +15,12 @@
   "cost_center",
   "component",
   "amount",
-  "note"
+  "note",
+  "original_amount",
+  "previously_proven",
+  "source_rule",
+  "classification_version",
+  "exception_reason"
  ],
  "fields": [
   {
@@ -25,14 +30,17 @@
    "in_list_view": 1,
    "label": "Stock Entry",
    "options": "Stock Entry",
-   "reqd": 1
+   "reqd": 1,
+   "search_index": 1
   },
   {
    "description": "The row of Additional Costs on the stock entry.",
    "fieldname": "cost_row",
    "fieldtype": "Data",
    "label": "Cost Row",
-   "reqd": 1
+   "reqd": 1,
+   "search_index": 1,
+   "hidden": 1
   },
   {
    "fieldname": "item_code",
@@ -101,11 +109,41 @@
    "fieldname": "note",
    "fieldtype": "Small Text",
    "label": "Evidence"
+  },
+  {
+   "fieldname": "original_amount",
+   "label": "Original Loading",
+   "fieldtype": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "previously_proven",
+   "label": "Previously Proven",
+   "fieldtype": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_rule",
+   "label": "Cost Component",
+   "fieldtype": "Link",
+   "options": "Controlling Cost Component",
+   "read_only": 1
+  },
+  {
+   "fieldname": "classification_version",
+   "label": "Classification Version",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "exception_reason",
+   "label": "Reason for Different Sources or Amounts",
+   "fieldtype": "Small Text"
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-12-26 12:00:00.000000",
+ "modified": "2027-01-02 22:23:00.000000",
  "modified_by": "Administrator",
  "module": "Controlling",
  "name": "Loading Evidence Row",

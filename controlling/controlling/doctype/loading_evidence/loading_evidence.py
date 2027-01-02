@@ -1,9 +1,12 @@
+from collections import defaultdict
+from math import isfinite
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt, getdate
 
-from controlling import classification, coverage, loading, rules, settled
+from controlling import classification, coverage, loading, loading_sources, permissions, rules, settled
 
 
 class LoadingEvidence(Document):
@@ -21,6 +24,8 @@ class LoadingEvidence(Document):
 		)
 		found = {row.cost_row: row for row in loading.cost_rows(self.company, self.from_date, self.to_date)}
 		policy, seen, given = classification.Policy(self.company, lock=self._action == "submit"), set(), {}
+		suggestions = loading_sources.Suggestions(self.company, found.values(), policy)
+		by_cost, checked = defaultdict(list), set()
 		for row in self.rows:
 			where = _("Row {0}").format(row.idx)
 			cost = found.get(row.cost_row)
@@ -41,7 +46,12 @@ class LoadingEvidence(Document):
 						"{0}: choose the expense account the cost was first posted on, not the one credited"
 					).format(where)
 				)
-			rules.check_target("Cost Center", row.cost_center, self.company, where)
+			pair = row.expense_account, row.cost_center
+			if pair not in checked:
+				rules.check_target("Cost Center", row.cost_center, self.company, where)
+				loading_sources.check_source(self.company, cost.loading_account, *pair)
+				checked.add(pair)
+			by_cost[row.cost_row].append(row)
 			component = policy.of(row.expense_account, row.cost_center, cost.posting_date).loading_component
 			if not component:
 				frappe.throw(
@@ -54,7 +64,7 @@ class LoadingEvidence(Document):
 					)
 				)
 			row.amount = flt(row.amount, digits)
-			if row.amount <= 0:
+			if not isfinite(row.amount) or row.amount <= 0:
 				frappe.throw(_("{0}: the amount must be more than zero").format(where))
 			key = (row.cost_row, row.expense_account, row.cost_center)
 			if key in seen:
@@ -67,6 +77,10 @@ class LoadingEvidence(Document):
 					"item_code": cost.item_code,
 					"batch_no": cost.batch_no,
 					"component": component,
+					"original_amount": cost.amount,
+					"previously_proven": cost.proven,
+					"source_rule": suggestions.origins.get(cost.cost_row, [None])[0],
+					"classification_version": policy.version,
 				}
 			)
 		for name, amount in given.items():
@@ -79,12 +93,50 @@ class LoadingEvidence(Document):
 					title=_("More than the cost itself"),
 				)
 
+			if name in suggestions.origins:
+				parts, issue = suggestions.parts(cost)
+				expected = {
+					(part["expense_account"], part["cost_center"]): part.get("amount") for part in parts
+				}
+				for row in by_cost[name]:
+					key = row.expense_account, row.cost_center
+					if (
+						key not in expected or (not issue and flt(row.amount - expected[key], digits))
+					) and not (row.exception_reason or "").strip():
+						frappe.throw(
+							_("Row {0}: explain the difference from the original loading source").format(
+								row.idx
+							)
+						)
+
 	def before_submit(self):
 		rules.check_approver(self)
 		# two people approving evidence of one entry wait for each other, so its cost is never proven twice
 		names = sorted({row.stock_entry for row in self.rows})
-		frappe.db.sql("select name from `tabStock Entry` where name in %s order by name for update", (names,))
+		locked = frappe.db.sql(
+			"""select name from `tabStock Entry` where name in %s and company=%s and docstatus=1
+			and posting_date between %s and %s order by name for update""",
+			(names, self.company, self.from_date, self.to_date),
+		)
+		if len(locked) != len(names):
+			frappe.throw(_("A stock entry is no longer submitted in this company and period"))
+		# A current read after the lock also sees an approval committed while we waited.
 		self.check_rows()
+		given = defaultdict(float)
+		for row in self.rows:
+			given[row.cost_row] += row.amount
+		for name, amount in frappe.db.sql(
+			"""select cost_row, amount from `tabLoading Evidence Row`
+			where stock_entry in %s and docstatus=1 for update""",
+			(names,),
+		):
+			given[name] += flt(amount)
+		digits = coverage.currency_precision(
+			frappe.get_cached_value("Company", self.company, "default_currency")
+		)
+		for row in self.rows:
+			if flt(given[row.cost_row] - row.original_amount, digits) > 0:
+				frappe.throw(_("More than the cost itself"))
 
 	def before_cancel(self):
 		names = {row.stock_entry for row in self.rows}
@@ -116,16 +168,8 @@ def unproven_rows(company: str, from_date: str, to_date: str):
 	"""The additional costs of the dates that nothing proves, each with the amount that is left."""
 	frappe.has_permission("Loading Evidence", "create", throw=True)
 	frappe.has_permission("Company", "read", company, throw=True)
-	return [
-		{
-			"stock_entry": row.stock_entry,
-			"cost_row": row.cost_row,
-			"item_code": row.item_code,
-			"batch_no": row.batch_no,
-			"loading_account": row.loading_account,
-			"amount": row.amount - row.proven,
-			"note": row.description,
-		}
-		for row in loading.cost_rows(company, from_date, to_date)
-		if not row.marked and row.amount - row.proven > 0.004
-	]
+	if permissions.limits_of_whole():
+		frappe.throw(
+			_("The loading preview requires access to all sources of the company"), frappe.PermissionError
+		)
+	return loading_sources.offer(company, from_date, to_date)
